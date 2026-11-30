@@ -1,0 +1,22 @@
+# .dockerignore — denegar todo y permitir solo lo necesario (§9.3)
+**
+!apps/**
+!libs/**
+!package.json
+!package-lock.json
+!go.work
+!go.work.sum
+!pom.xml
+!pyproject.toml
+!uv.lock
+apps/**/node_modules
+apps/**/dist
+apps/**/target
+apps/**/coverage
+apps/**/.venv
+libs/**/node_modules
+libs/**/dist
+**/*.md
+**/.git
+**/*.test.*
+**/__pycache__
