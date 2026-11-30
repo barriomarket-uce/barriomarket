@@ -13,7 +13,8 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 100). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H0 — Fundación
-- **Rama activa:** `feat/nx-workspace`
+- **Rama activa:** `feat/nx-workspace` (PR hacia `qa`)
+- **Requerimiento en curso:** REQ-01 — scaffold del workspace Nx listo; pendiente evidencia `EV-H0-01` (se graba al cerrar H0)
 - **Microservicio en construcción:** `order-command-service` (`feat/order-command-service`) — tras cerrar H0
 - **Consumo AWS Academy acumulado:** USD 0.00 / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-11-30
@@ -38,6 +39,8 @@
 - 2026-11-17: v1.1 — Perfil AWS Academy (Capítulo 13, Anexo C, ADR-013).
 - 2026-11-30: Creación de `docs/PROGRESS.md` como tablero de control del monorepo.
 - 2026-11-30: Decisión — QA y PROD se despliegan exclusivamente en AWS Academy Learner Lab. Los Capítulos 1–12 de la propuesta quedan como diseño de referencia; los criterios de aceptación se miden en los entornos QA y PROD definidos en la Sección 2.
+- 2026-11-30: Creada la rama `qa` desde `main` como rama de integración.
+- 2026-11-30: REQ-01 (en curso, `feat/nx-workspace`) — workspace Nx 24.0.6 inicializado: `nx.json` (defaultBase `qa`, `namedInputs.production` sin tests ni `*.md`), estructura base (`apps/`, `libs/contracts/`, `infra/`, `deploy/compose/`, `scripts/academy/`, `tools/`, `docs/adr/`, `docs/evidence/`), toolchains fijados (`.nvmrc` 22, `.java-version` 21, `.python-version` 3.12, `go.work` 1.23), `.dockerignore` del §9.3 y commitlint + Husky. Decisión: `@nx-go/nx-go`, `@jnxplus/nx-maven` y `@nxlv/python` quedan instalados pero se registran en `nx.json` con el primer servicio de cada lenguaje (requieren `go`, `pom.xml` raíz y `pyproject.toml`).
 
 ---
 
@@ -71,7 +74,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: monorepo Nx, convenciones, CI base, ADR-001…ADR-010. Se demuestra en local (no requiere nube).
 
-- [ ] **[REQ-01] Mono Repo:** Workspace Nx raíz (`nx.json`, `apps/`, `libs/`) con plugins `@nx-go/nx-go`, `@nx/node`, `@nxlv/python`, `@jnxplus/nx-maven`, tags por dominio, `@nx/enforce-module-boundaries` y caché remoto. | Branch: `feat/nx-workspace` | Evidencia: `EV-H0-01`
+- [ ] **[REQ-01] Mono Repo:** Workspace Nx raíz (`nx.json`, `apps/`, `libs/`) con plugins `@nx-go/nx-go`, `@nx/node`, `@nxlv/python`, `@jnxplus/nx-maven`, tags por dominio, `@nx/enforce-module-boundaries` y caché remoto. | Branch: `feat/nx-workspace` | Evidencia: `EV-H0-01` | **Estado: en curso** — scaffold Nx 24.0.6 con plugins instalados; faltan tags por dominio, `@nx/enforce-module-boundaries`, caché remoto y la evidencia `EV-H0-01`.
   - [ ] QA: `nx graph` sin ciclos; en cada PR hacia `qa`, `nx affected:build` ejecuta solo los proyectos impactados.
   - [ ] PROD: `main` compila de forma hermética; hit-rate de caché remoto ≥ 70%.
 - [ ] **[REQ-07] DevOps & CI/CD:** GitHub Actions + Nx Cloud con `nx affected -t lint test build`, flujo `feat/* → qa → main` y publicación a ECR (`.github/workflows/ci.yml`, `academy-publish.yml`). | Branch: `ci/github-actions-nx-affected` | Evidencia: `EV-H0-01`
