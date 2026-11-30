@@ -47,6 +47,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - Una rama por microservicio, módulo de infraestructura o feature (`feat/order-command-service`, `infra/academy-terraform`).
 - Commits con Conventional Commits: `feat(order): add kafka producer adapter`.
 - Nunca hacer commit directo a `qa` ni a `main`.
+- Sin atribución de IA: no agregar Co-Authored-By, "Generated with Claude Code", enlaces de sesión ni ninguna mención a Claude o a IA en commits, descripciones de PR, código, comentarios ni documentación.
 
 ## Al cerrar cada paso
 
