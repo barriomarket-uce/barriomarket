@@ -1,0 +1,67 @@
+# CLAUDE.md — BarrioMarket / LocalDelivery Engine
+
+Proyecto final de Programación Distribuida (UCE). Plataforma multi-tenant de delivery de última milla para comercios locales en Ecuador. Monorepo Nx políglota.
+
+## Fuentes de verdad (leer antes de decidir, no pedir que se repitan)
+
+- `docs/PROGRESS.md` — estado real del avance. **Leerlo al iniciar cada sesión** para saber qué hito, requerimiento y rama están en curso.
+- `docs/requirements.md` — matriz de los 25 requerimientos (REQ-01 … REQ-25) con su verificación en QA y PROD.
+- `docs/architecture-proposal.md` (BM-ARCH-PROP-001) — diseño técnico. Los Capítulos 1–12 son diseño de referencia; lo que se construye y despliega es el **Capítulo 13 y el Anexo C**. Consultar solo la sección necesaria, no el documento completo.
+
+## Entornos: QA y PROD viven en AWS Academy Learner Lab
+
+No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentro de AWS Academy.
+
+| | QA | PROD |
+|---|---|---|
+| Rama | `qa` | `main` |
+| Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
+| Nodos EKS | 2 × t3.medium, subredes públicas, sin NAT ni NLB (acceso por `kubectl port-forward`) | 3–4 × t3.medium, subredes privadas, 1 NAT, NLB público delante de Kong |
+| Servicios | Subconjunto del hito | Los 16 microservicios |
+
+- Ambos entornos son **efímeros**: `up.sh` → validar → grabar evidencia → `down.sh`. Nunca dejar el clúster encendido.
+- Tope de gasto: USD 20 de los USD 100 del laboratorio (`scripts/academy/cost-meter.sh` corta en USD 18).
+- Desarrollo diario: local con Docker Compose (`deploy/compose/`).
+
+## Restricciones de AWS Academy (obligatorias en todo Terraform, Helm y código)
+
+- Región `us-east-1`.
+- No se pueden crear roles, usuarios, políticas IAM ni proveedores OIDC. Clúster, nodos y pods usan `LabRole` (`data "aws_iam_role" "lab" { name = "LabRole" }`). Sin IRSA ni Pod Identity (ADR-013).
+- Secretos como Kubernetes Secrets. No usar Secrets Manager.
+- Instancias hasta tamaño medium (t3.medium / t4g.medium). Managed Node Group, sin Karpenter.
+- Sin Transit Gateway, MSK, ElastiCache, Amazon MQ ni OpenSearch. Sustitutos in-cluster: Kafka (Strimzi, KRaft), RabbitMQ (Cluster Operator), Mosquitto, Redis (imagen oficial), Apicurio Registry.
+- No usar charts ni imágenes de Bitnami.
+- Datos: 1 RDS PostgreSQL 16 `db.t4g.micro` con 13 esquemas aislados por rol (`infra/sql/bm-schemas.sql`) + DynamoDB + Redis.
+
+## Arquitectura obligatoria
+
+- **Lenguajes:** Java 21 + Spring Boot 3.x (Order, Payment, Inventory, Auth, Merchant), Go 1.23 (Fleet Dispatch, Tracking), Node 22 + TypeScript (Billing SRI ACL, Catalog, BFF), Python 3.12 (Notification, Reporting, AI Vision), n8n.
+- **Comunicación:** gRPC entre servicios (`libs/contracts/proto`), Kafka para eventos de dominio (`order-ready-topic`, `order-events`, `billing-events`), RabbitMQ para colas de trabajo con DLQ, MQTT para repartidores, WebSockets para clientes, REST/GraphQL a través de Kong.
+- **Estilos:** Microservicios, Hexagonal, Event-Driven, CQRS con Transactional Outbox en Core Order.
+- **Hexagonal en todos los servicios:** `domain` (sin dependencias externas) / `ports` (in y out) / `adapters` (Kafka, JPA, Redis, gRPC, REST). El dominio nunca importa frameworks ni adaptadores.
+- **Principios:** SOLID, DRY, KISS, YAGNI, Encapsulación, GRASP.
+
+## Flujo de Git
+
+- Ramas: `feat/*`, `infra/*`, `ci/*`, `docs/*`, `test/*` → PR a `qa` → PR a `main`.
+- Una rama por microservicio, módulo de infraestructura o feature (`feat/order-command-service`, `infra/academy-terraform`).
+- Commits con Conventional Commits: `feat(order): add kafka producer adapter`.
+- Nunca hacer commit directo a `qa` ni a `main`.
+
+## Al cerrar cada paso
+
+1. Ejecutar `npx nx affected -t lint test build` y que pase.
+2. Actualizar `docs/PROGRESS.md` en el mismo PR: marcar `[REQ-XX]` solo si cumple la Definición de Hecho (Sección 6), registrar rama, evidencia y log de arquitectura.
+3. Commit con Conventional Commits y PR hacia `qa`.
+
+## Reglas al generar código
+
+- Sin código parcial ni placeholders: archivos completos, con imports y tipos.
+- Cada microservicio o adaptador nuevo incluye su prueba unitaria inicial (`*Test.java`, `*_test.go`, `*.spec.ts`, `test_*.py`).
+- Contratos (`.proto`, Avro, OpenAPI, GraphQL) en `libs/contracts/`; generar código, no duplicarlo.
+
+## Entorno de desarrollo (Windows)
+
+- El desarrollador trabaja en Windows nativo con PowerShell y Git Bash.
+- Los scripts `.sh`, `.tf`, YAML y Dockerfiles deben quedar con fin de línea LF (`.gitattributes`). No introducir CRLF.
+- Ofrecer comandos de PowerShell cuando el usuario deba ejecutar algo a mano; los scripts del proyecto se ejecutan con Git Bash.
