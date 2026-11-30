@@ -1,12 +1,11 @@
 # Matriz de Requerimientos Técnicos
-
+ 
 **Entornos:** QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (`us-east-1`, LabRole, crédito USD 100, tope interno USD 20). Ambos son efímeros (`apply → validar → destroy`). El desarrollo diario es local con Docker Compose.
-
+ 
 - **QA** = `scripts/academy/up.sh --profile integration` — rama `qa`, 2 nodos EKS t3.medium, sin NAT ni balanceador (acceso por `kubectl port-forward`), servicios del hito en curso.
 - **PROD** = `scripts/academy/up.sh --profile full` — rama `main`, 3–4 nodos EKS t3.medium, 1 NAT, NLB público delante de Kong, los 16 microservicios, HPA bajo carga.
-
 Los Capítulos 1–12 de `docs/architecture-proposal.md` (Karpenter, Transit Gateway, 3 AZ, MSK, ElastiCache, OpenSearch, Secrets Manager, Cloudflare) son el diseño de referencia; lo que se construye y evalúa es lo descrito en el Capítulo 13 y el Anexo C.
-
+ 
 | ID | Requerimiento | Descripción / Tecnología | Verificación QA (AWS Academy) | Verificación PROD (AWS Academy) | Estado |
 |---|---|---|---|---|---|
 | REQ-01 | Mono Repo | Gestión unificada mediante Nx | `nx graph` sin ciclos; `nx affected` solo construye lo impactado | `main` compila hermético; caché remoto ≥ 70% | ⏳ En curso |
