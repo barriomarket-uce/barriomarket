@@ -47,6 +47,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - Una rama por microservicio, módulo de infraestructura o feature (`feat/order-command-service`, `infra/academy-terraform`).
 - Commits con Conventional Commits: `feat(order): add kafka producer adapter`.
 - Nunca hacer commit directo a `qa` ni a `main`.
+- Idioma: commits, títulos y descripciones de PR, nombres de ramas, código, comentarios (incluidos YAML, Terraform y Dockerfiles), mensajes de log y README en inglés. La documentación en `docs/`, CLAUDE.md y los ADRs va en español. Responder al desarrollador en español.
 - Sin atribución de IA: no agregar Co-Authored-By, "Generated with Claude Code", enlaces de sesión ni ninguna mención a Claude o a IA en commits, descripciones de PR, código, comentarios ni documentación.
 
 ## Al cerrar cada paso

@@ -13,8 +13,8 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 100). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H0 — Fundación
-- **Rama activa:** `ci/github-actions-nx-affected` (PR hacia `qa`)
-- **Requerimiento en curso:** REQ-07 — workflow de CI (`ci.yml`) creado; REQ-01 con scaffold listo y pendiente de la evidencia `EV-H0-01` (se graba al cerrar H0)
+- **Rama activa:** `docs/adr-and-conventions` (PR hacia `qa`)
+- **Requerimiento en curso:** REQ-21 — ADRs, índice de evidencias, plantilla de PR y convención de idioma; REQ-01 y REQ-07 pendientes de la evidencia `EV-H0-01` (se graba al cerrar H0)
 - **Microservicio en construcción:** `order-command-service` (`feat/order-command-service`) — tras cerrar H0
 - **Consumo AWS Academy acumulado:** USD 0.00 / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-11-30
@@ -42,6 +42,7 @@
 - 2026-11-30: Creada la rama `qa` desde `main` como rama de integración.
 - 2026-11-30: REQ-01 (en curso, `feat/nx-workspace`) — workspace Nx 24.0.6 inicializado: `nx.json` (defaultBase `qa`, `namedInputs.production` sin tests ni `*.md`), estructura base (`apps/`, `libs/contracts/`, `infra/`, `deploy/compose/`, `scripts/academy/`, `tools/`, `docs/adr/`, `docs/evidence/`), toolchains fijados (`.nvmrc` 22, `.java-version` 21, `.python-version` 3.12, `go.work` 1.23), `.dockerignore` del §9.3 y commitlint + Husky. Decisión: `@nx-go/nx-go`, `@jnxplus/nx-maven` y `@nxlv/python` quedan instalados pero se registran en `nx.json` con el primer servicio de cada lenguaje (requieren `go`, `pom.xml` raíz y `pyproject.toml`).
 - 2026-11-30: REQ-07 (en curso, `ci/github-actions-nx-affected`) — CI con `nx affected` y commitlint en PRs hacia `qa` y `main`; los setups de los demás lenguajes (Java, Go, Python) se difieren hasta el primer servicio de cada uno.
+- 2026-11-30: REQ-21 (en curso, `docs/adr-and-conventions`) — ADR-001 a ADR-013 registrados en `docs/adr/`, redactados según la implementación en AWS Academy (las opciones del diseño de referencia quedan como alternativas descartadas); ADR-007 pasa a "Managed Node Group con HPA" y ADR-008 a "1 VPC en 2 AZ con 1 NAT Gateway". Convención de idioma definida: commits, PRs, ramas, código, comentarios, logs y README en inglés; `docs/`, CLAUDE.md y ADRs en español. Agregados `docs/evidence/EVIDENCE.md` y `.github/pull_request_template.md`.
 
 ---
 
@@ -73,7 +74,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 ### H0 — Fundación
 
-> Entregable verificable: monorepo Nx, convenciones, CI base, ADR-001…ADR-010. Se demuestra en local (no requiere nube).
+> Entregable verificable: monorepo Nx, convenciones, CI base, ADR-001…ADR-013. Se demuestra en local (no requiere nube).
 
 - [ ] **[REQ-01] Mono Repo:** Workspace Nx raíz (`nx.json`, `apps/`, `libs/`) con plugins `@nx-go/nx-go`, `@nx/node`, `@nxlv/python`, `@jnxplus/nx-maven`, tags por dominio, `@nx/enforce-module-boundaries` y caché remoto. | Branch: `feat/nx-workspace` | Evidencia: `EV-H0-01` | **Estado: en curso** — scaffold Nx 24.0.6 con plugins instalados; faltan tags por dominio, `@nx/enforce-module-boundaries`, caché remoto y la evidencia `EV-H0-01`.
   - [ ] QA: `nx graph` sin ciclos; en cada PR hacia `qa`, `nx affected:build` ejecuta solo los proyectos impactados.
@@ -84,7 +85,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 - [ ] **[REQ-10] Principios de Diseño:** SOLID, DRY, KISS, YAGNI, Encapsulación y GRASP según §5.3, verificados con reglas de arquitectura automatizadas (diseño definido; falta la verificación en CI). | Branch: `ci/architecture-rules` | Evidencia: `EV-H0-01`
   - [ ] QA: ArchUnit (Java), go-arch-lint (Go), import-linter (Python) y `@nx/enforce-module-boundaries` (TS) corren en cada PR hacia `qa`.
   - [ ] PROD: `main` sin violaciones de reglas de arquitectura; ADRs revisados por sprint.
-- [ ] **[REQ-21] Documentación:** OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en `docs/adr/`, Conventional Commits, PRs descritos y `docs/evidence/EVIDENCE.md`. | Branch: `docs/adr-and-conventions` | Evidencia: `EV-H0-01`
+- [ ] **[REQ-21] Documentación:** OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en `docs/adr/`, Conventional Commits, PRs descritos y `docs/evidence/EVIDENCE.md`. | Branch: `docs/adr-and-conventions` | Evidencia: `EV-H0-01` | **Estado: en curso** — hecho: ADR-001 a ADR-013 en `docs/adr/` (índice y plantilla), índice de evidencias `docs/evidence/EVIDENCE.md`, plantilla de PR y convención de idioma en CLAUDE.md; faltan OpenAPI 3.1 y Spectral (llegan con el primer servicio) y la evidencia `EV-H0-01`.
   - [ ] QA: commitlint + Husky en CI; Spectral lint de OpenAPI sin errores.
   - [ ] PROD: Swagger UI de los servicios publicado por Kong en PROD; `EVIDENCE.md` al día por release.
 
@@ -274,21 +275,21 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
 | ADR | Decisión | Estado | REQ relacionados |
 |---|---|---|---|
-| ADR-001 | Monorepo Nx políglota | Aceptada | REQ-01 |
-| ADR-002 | Arquitectura hexagonal obligatoria en todos los servicios | Aceptada | REQ-10, REQ-16 |
-| ADR-003 | CQRS + Transactional Outbox en Core Order | Aceptada | REQ-16 |
-| ADR-004 | Go para Fleet Dispatch y Tracking | Aceptada | REQ-02, REQ-15 |
-| ADR-005 | Kafka para eventos de dominio, RabbitMQ para colas de trabajo | Aceptada | REQ-15 |
-| ADR-006 | MQTT (EMQX) para repartidores, WebSockets para clientes | Aceptada | REQ-15 |
-| ADR-007 | Karpenter en lugar de Cluster Autoscaler | Aceptada (diseño de referencia; no se despliega en AWS Academy) | REQ-22 |
-| ADR-008 | VPC Peering inicial con migración planificada a Transit Gateway | Aceptada (diseño de referencia; no se despliega en AWS Academy) | REQ-13, REQ-18 |
-| ADR-009 | ACL hacia proveedor SRI autorizado en lugar de integración SOAP directa | Aceptada | REQ-06 |
-| ADR-010 | Kong como API Gateway en EKS detrás de Cloudflare | Aceptada | REQ-05, REQ-14 |
-| ADR-011 | n8n para orquestación de flujos de negocio | Aceptada | REQ-20 |
-| ADR-012 | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
-| ADR-013 | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero | Aceptada — rige QA y PROD | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
+| [ADR-001](adr/ADR-001-monorepo-nx-poliglota.md) | Monorepo Nx políglota | Aceptada | REQ-01, REQ-07 |
+| [ADR-002](adr/ADR-002-arquitectura-hexagonal.md) | Arquitectura hexagonal obligatoria en todos los servicios | Aceptada | REQ-10, REQ-16 |
+| [ADR-003](adr/ADR-003-cqrs-outbox-order-read.md) | CQRS con Transactional Outbox en Core Order y modelo de lectura en el esquema `order_read` | Aceptada | REQ-16, REQ-11 |
+| [ADR-004](adr/ADR-004-go-fleet-dispatch-tracking.md) | Go para Fleet Dispatch y Tracking | Aceptada | REQ-02, REQ-15 |
+| [ADR-005](adr/ADR-005-kafka-strimzi-rabbitmq-operator.md) | Kafka (Strimzi) para eventos de dominio y RabbitMQ (Cluster Operator) para colas de trabajo | Aceptada | REQ-15, REQ-16 |
+| [ADR-006](adr/ADR-006-mqtt-mosquitto-websockets.md) | MQTT (Mosquitto) para repartidores y WebSockets para clientes | Aceptada | REQ-15 |
+| [ADR-007](adr/ADR-007-managed-node-group-hpa.md) | Managed Node Group con HPA | Aceptada | REQ-22, REQ-18 |
+| [ADR-008](adr/ADR-008-vpc-2az-nat-gateway.md) | 1 VPC en 2 AZ con 1 NAT Gateway | Aceptada | REQ-13, REQ-18 |
+| [ADR-009](adr/ADR-009-acl-proveedor-sri.md) | Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa | Aceptada | REQ-06 |
+| [ADR-010](adr/ADR-010-kong-api-gateway-nlb.md) | Kong como API Gateway en EKS detrás de 1 NLB | Aceptada | REQ-05, REQ-14 |
+| [ADR-011](adr/ADR-011-n8n-orquestacion.md) | n8n para orquestación de flujos de negocio | Aceptada | REQ-20 |
+| [ADR-012](adr/ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
+| [ADR-013](adr/ADR-013-perfil-aws-academy.md) | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero (rige QA y PROD) | Aceptada | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
 
-Archivo de cada decisión: `docs/adr/ADR-XXX-<slug>.md`. ADR-001 a ADR-010 forman parte del entregable de H0.
+Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0.
 
 ---
 
