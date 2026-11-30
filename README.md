@@ -1,85 +1,87 @@
 # BarrioMarket — LocalDelivery Engine
 
-Plataforma multi-tenant de delivery de última milla para comercios locales en Ecuador. Proyecto final de Programación Distribuida (UCE).
+Multi-tenant last-mile delivery platform for local merchants in Ecuador. Final project for the Distributed Programming course (UCE).
 
-El sistema se compone de 16 microservicios organizados por Bounded Context (DDD), con arquitectura hexagonal en todos los servicios, eventos de dominio en Kafka, CQRS con Transactional Outbox en Core Order y facturación electrónica SRI a través de una capa anticorrupción. QA y PROD se despliegan de forma efímera en AWS Academy Learner Lab; el desarrollo diario es local con Docker Compose.
+The system is made up of 16 microservices organized by Bounded Context (DDD), with hexagonal architecture in every service, domain events on Kafka, CQRS with a Transactional Outbox in Core Order, and SRI electronic invoicing through an anti-corruption layer. QA and PROD are deployed ephemerally on AWS Academy Learner Lab; day-to-day development runs locally with Docker Compose.
 
-- Diseño técnico: [`docs/architecture-proposal.md`](docs/architecture-proposal.md) (BM-ARCH-PROP-001; lo que se construye es el Capítulo 13 y el Anexo C).
-- Requerimientos: [`docs/requirements.md`](docs/requirements.md) (REQ-01 … REQ-25).
-- Estado del avance: [`docs/PROGRESS.md`](docs/PROGRESS.md).
+- Technical design: [`docs/architecture-proposal.md`](docs/architecture-proposal.md) (BM-ARCH-PROP-001; what gets built is Chapter 13 and Annex C).
+- Requirements: [`docs/requirements.md`](docs/requirements.md) (REQ-01 … REQ-25).
+- Progress status: [`docs/PROGRESS.md`](docs/PROGRESS.md).
+- Architecture decisions: [`docs/adr/`](docs/adr/README.md).
 
-## Estructura del monorepo
+## Monorepo structure
 
-Monorepo [Nx](https://nx.dev) políglota (Java, Go, TypeScript y Python).
+Polyglot [Nx](https://nx.dev) monorepo (Java, Go, TypeScript and Python).
 
 ```text
 barriomarket/
-├── nx.json                 # targetDefaults, namedInputs, plugins Nx
-├── package.json            # Nx, plugins y herramientas JS
-├── go.work                 # workspace Go multi-módulo
-├── apps/                   # microservicios y clientes (uno por carpeta)
+├── nx.json                 # targetDefaults, namedInputs, Nx plugins
+├── package.json            # Nx, plugins and JS tooling
+├── go.work                 # multi-module Go workspace
+├── apps/                   # microservices and clients (one per folder)
 ├── libs/
 │   └── contracts/
-│       ├── proto/          # contratos gRPC (.proto + buf)
-│       ├── avro/           # esquemas de eventos Kafka
-│       ├── graphql/        # esquemas GraphQL
-│       └── mqtt/           # JSON Schemas de tópicos MQTT
+│       ├── proto/          # gRPC contracts (.proto + buf)
+│       ├── avro/           # Kafka event schemas
+│       ├── graphql/        # GraphQL schemas
+│       └── mqtt/           # JSON Schemas for MQTT topics
 ├── infra/
-│   ├── terraform/          # pilas persistente y efímera de AWS Academy
-│   ├── helm/               # chart genérico bm-service y values
-│   ├── k8s/                # manifiestos de plataforma in-cluster
-│   ├── sql/                # esquemas y roles por servicio (bm-schemas.sql)
-│   └── k6/                 # escenarios de carga
-├── deploy/compose/         # entorno local con Docker Compose
+│   ├── terraform/          # AWS Academy persistent and ephemeral stacks
+│   ├── helm/               # generic bm-service chart and values
+│   ├── k8s/                # in-cluster platform manifests
+│   ├── sql/                # per-service schemas and roles (bm-schemas.sql)
+│   └── k6/                 # load test scenarios
+├── deploy/compose/         # local environment with Docker Compose
 ├── scripts/academy/        # bootstrap.sh, up.sh, down.sh, cost-meter.sh
-├── tools/                  # generadores Nx propios
+├── tools/                  # custom Nx generators
 └── docs/
     ├── adr/                # Architecture Decision Records
-    └── evidence/           # índice de evidencias (EVIDENCE.md)
+    └── evidence/           # evidence index (EVIDENCE.md)
 ```
 
-## Requisitos
+## Requirements
 
-| Herramienta | Versión | Archivo que la fija |
+| Tool | Version | Pinned in |
 |---|---|---|
 | Node.js | 22 | `.nvmrc` |
 | Java (JDK) | 21 | `.java-version` |
 | Go | 1.23 | `go.work` |
 | Python | 3.12 | `.python-version` |
-| Docker (con Compose v2) | reciente | — |
+| Docker (with Compose v2) | recent | — |
 | Git | ≥ 2.40 | — |
 
-En Windows, los scripts `.sh` del proyecto se ejecutan con Git Bash. El repositorio fuerza fin de línea LF (`.gitattributes`).
+On Windows, the project's `.sh` scripts run with Git Bash. The repository enforces LF line endings (`.gitattributes`).
 
-## Comandos básicos
+## Basic commands
 
 ```bash
-# Instalar dependencias (también instala el hook commit-msg de Husky)
+# Install dependencies (also installs the Husky commit-msg hook)
 npm ci
 
-# Ver el grafo de proyectos
+# View the project graph
 npx nx graph
 
-# Exportar el grafo a JSON (no se versiona)
+# Export the graph to JSON (not versioned)
 npx nx graph --file=graph.json
 
-# Lint, test y build solo de lo afectado respecto de qa
+# Lint, test and build only what is affected relative to qa
 npx nx affected -t lint test build --base=origin/qa
 
-# Ejecutar un target de un proyecto concreto
-npx nx run <proyecto>:<target>
+# Run a target of a specific project
+npx nx run <project>:<target>
 
-# Entorno local (cuando exista deploy/compose/)
+# Local environment (once deploy/compose/ exists)
 docker compose -f deploy/compose/docker-compose.yml up -d
 ```
 
-## Flujo de trabajo
+## Workflow
 
-- Ramas: `feat/*`, `infra/*`, `ci/*`, `docs/*`, `test/*` → PR a `qa` → PR a `main`. Nunca se hace commit directo a `qa` ni a `main`.
-- Commits con [Conventional Commits](https://www.conventionalcommits.org), validados por commitlint en el hook `commit-msg`:
+- Branches: `feat/*`, `infra/*`, `ci/*`, `docs/*`, `test/*` → PR to `qa` → PR to `main`. Never commit directly to `qa` or `main`.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org), validated by commitlint in the `commit-msg` hook:
 
   ```text
   feat(order): add kafka producer adapter
   ```
 
-- Antes de abrir un PR: `npx nx affected -t lint test build` en verde y `docs/PROGRESS.md` actualizado.
+- Before opening a PR: `npx nx affected -t lint test build` passes and `docs/PROGRESS.md` is updated.
+- Language: commits, PRs, branch names, code, comments and this README in English; documentation under `docs/` and ADRs in Spanish.
