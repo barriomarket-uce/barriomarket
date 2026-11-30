@@ -19,13 +19,19 @@
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
+    "@eslint/js": "10.0.1",
     "@jnxplus/nx-maven": "2.3.0",
     "@nx-go/nx-go": "24.0.0",
     "@nx/devkit": "24.0.6",
     "@nx/eslint": "24.0.6",
+    "@nx/eslint-plugin": "24.0.6",
     "@nx/js": "24.0.6",
     "@nxlv/python": "23.6.0",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
     "husky": "9.1.7",
-    "nx": "24.0.6"
+    "nx": "24.0.6",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
   }
 }
