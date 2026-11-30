@@ -19,6 +19,11 @@ jobs:
   affected:
     name: affected
     runs-on: ubuntu-latest
+    env:
+      # Nx Cloud remote cache: read-write token only on pushes to protected branches (qa/main);
+      # pull requests use a read-only token, so their writes stay in a branch-isolated cache.
+      # Fork PRs receive no secrets and fall back to the workspace's unauthenticated access (read-only).
+      NX_CLOUD_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CLOUD_ACCESS_TOKEN || secrets.NX_CLOUD_ACCESS_TOKEN_READ_ONLY }}
     steps:
       - uses: actions/checkout@v4
         with:
