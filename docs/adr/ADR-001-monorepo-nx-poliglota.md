@@ -1,0 +1,39 @@
+# ADR-001 — Monorepo Nx políglota
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-11-17
+- **Requerimientos relacionados:** REQ-01, REQ-07
+
+## Contexto
+
+BarrioMarket se compone de 16 microservicios escritos en cuatro runtimes (Java 21, Go 1.23, Node 22 + TypeScript y Python 3.12) más clientes web, móviles y de escritorio. Los servicios comparten contratos (`.proto`, Avro, GraphQL y JSON Schemas de MQTT) y deben compilarse, probarse y empaquetarse en un único pipeline de GitHub Actions. Los ciclos en AWS Academy son efímeros y con tope de gasto, por lo que cada imagen publicada en ECR debe corresponder a un commit verificado de forma hermética (propuesta §9.1–9.2).
+
+## Decisión
+
+Se usa un único repositorio administrado con **Nx** (`nx.json` en la raíz):
+
+- `apps/` contiene un proyecto por microservicio o cliente; `libs/` contiene librerías compartidas por lenguaje y `libs/contracts/` (proto, avro, graphql, mqtt), de las que se **genera** código en lugar de duplicarlo.
+- Plugins por lenguaje: `@nx/js`, `@nx/node`, `@nx/eslint`, `@nx-go/nx-go`, `@jnxplus/nx-maven` y `@nxlv/python`.
+- Cada `project.json` declara tags (`scope:*`, `lang:*`, `type:*`) e `implicitDependencies` hacia `libs/contracts`, de modo que un cambio en un `.proto` afecta a productores y consumidores; `@nx/enforce-module-boundaries` restringe las dependencias entre dominios.
+- CI ejecuta `nx affected -t lint test build` contra la rama base del PR (`qa` o `main`); `namedInputs.production` excluye pruebas y documentación.
+- Toolchains fijados en archivos versionados: `.nvmrc` (22), `.java-version` (21), `go.work` (1.23) y `.python-version` (3.12).
+- Caché remoto compartido entre CI y desarrolladores (Nx Cloud o bucket S3 de la pila persistente de AWS Academy).
+- La misma estructura alimenta las imágenes que `academy-publish.yml` sube a ECR y los valores Helm de `infra/helm/values/academy/`.
+
+## Alternativas consideradas
+
+- **Un repositorio por microservicio (polyrepo):** descartada. Los contratos compartidos tendrían que publicarse como paquetes versionados en cuatro ecosistemas, y no habría un grafo único para calcular qué servicios afecta un cambio; cada ciclo efímero en AWS Academy exigiría coordinar versiones entre repositorios.
+- **Monorepo sin orquestador (scripts propios por lenguaje):** descartada. Sin grafo de proyectos ni caché, cada PR compilaría los 16 servicios y el pipeline no cumpliría el objetivo de < 12 min de REQ-07.
+
+## Consecuencias
+
+**Positivas**
+
+- Un solo PR puede cambiar un contrato y todos sus consumidores de forma atómica.
+- `nx affected` limita lint, test y build a lo impactado; la caché evita recompilar artefactos sin cambios.
+- Las reglas de límites de módulo hacen verificable el aislamiento entre Bounded Contexts (REQ-10).
+
+**Negativas**
+
+- El equipo depende de plugins comunitarios para Go, Maven y Python, que deben registrarse en `nx.json` cuando exista el primer servicio de cada lenguaje.
+- El repositorio crece con cuatro toolchains; la máquina de desarrollo necesita todos instalados para compilar localmente lo afectado.
