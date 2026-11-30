@@ -8,7 +8,7 @@ on:
 
 permissions:
   contents: read
-  # nrwl/nx-set-shas consulta los workflow runs para hallar el último SHA exitoso en push
+  # nrwl/nx-set-shas queries workflow runs to find the last successful SHA on push
   actions: read
 
 concurrency:
