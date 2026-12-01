@@ -13,10 +13,10 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 100). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H1 — Plataforma AWS
-- **Rama activa:** `docs/BM-15-close-h0` (PR hacia `qa`)
-- **Requerimiento en curso:** H1 (REQ-09, REQ-12, REQ-13, REQ-18, REQ-22) y los 2 primeros microservicios. REQ-01 y REQ-07 esperan la evidencia `EV-H1-01`; REQ-10 y REQ-21 esperan `EV-H2-01`.
+- **Rama activa:** `infra/BM-17-persistent-stack` (PR hacia `qa`)
+- **Requerimiento en curso:** H1 — REQ-09, REQ-12 y REQ-13 en curso (pila persistente aplicada, BM-17); REQ-18 y REQ-22 pendientes; además, los 2 primeros microservicios. REQ-01 y REQ-07 esperan la evidencia `EV-H1-01`; REQ-10 y REQ-21 esperan `EV-H2-01`.
 - **Microservicio en construcción:** `order-command-service` (`feat/order-command-service`) — Sprint 1
-- **Consumo AWS Academy acumulado:** USD 0.00 / tope interno USD 20.00 (corte automático en USD 18.00)
+- **Consumo AWS Academy acumulado:** USD 0.00 (pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-01
 
 ### Gestión del trabajo (Jira)
@@ -57,6 +57,7 @@
 - 2026-12-01: H0 cerrado sin video propio (`docs/BM-15-close-h0`). Con el grafo Nx aún vacío, un video de H0 no demostraría `nx affected`, ECR ni las reglas de arquitectura. La evidencia se reasigna: REQ-01 y REQ-07 → `EV-H1-01` (CI y publicación a ECR con proyectos reales); REQ-10 y REQ-21 → `EV-H2-01` (ArchUnit/go-arch-lint y OpenAPI con los primeros servicios). Se elimina `EV-H0-01` del índice de evidencias. Ningún `[REQ-XX]` se marca todavía.
 - 2026-12-01: Adopción de Jira — proyecto BM en https://carloz88813.atlassian.net. Sprint 0 (H0) cerrado; Sprint 1 activo (H1 + 2 microservicios). Cada rama, PR y commit lleva la clave del issue (CLAUDE.md, "Flujo de Git").
 - 2026-12-01: PR de entrega `qa → main` (BM-16) abierto, pendiente de la aprobación del profesor (protección de rama). Hito en curso: H1 — Plataforma AWS.
+- 2026-12-01: REQ-09, REQ-12 y REQ-13 (en curso, `infra/BM-17-persistent-stack`) — Pila persistente aplicada en AWS Academy con `scripts/academy/bootstrap.sh`: 14 repositorios ECR `barriomarket/*` (escaneo on-push, retención de 5 imágenes), bucket `bm-academy-artifacts-<cuenta>` (versionado, sin acceso público, `backups/` expira a 30 días y sus versiones no actuales a 7) y tabla DynamoDB `bm-tracking-history` (PAY_PER_REQUEST, TTL `expiresAt`, PITR). Estado de Terraform en `bm-academy-tfstate-<cuenta>` (versionado, sin acceso público) con backend S3 y `use_lockfile=true`; un `terraform plan` posterior no muestra cambios. La pila se divide en `versions.tf`, `variables.tf`, `main.tf` y `outputs.tf` (outputs `ecr_registry`, `ecr_repository_urls`, `artifacts_bucket`, `tracking_table`); `.terraform.lock.hcl` versionado con checksums de windows_amd64, linux_amd64, darwin_amd64 y darwin_arm64. **Restricción del laboratorio:** la SCP del Learner Lab deniega `s3:GetBucketObjectLockConfiguration`, que `aws_s3_bucket` y `data "aws_s3_bucket"` leen en cada refresco (AccessDenied con el proveedor AWS 6.74.0). Decisión: los buckets se crean con la AWS CLI en `bootstrap.sh` (idempotente) y Terraform gestiona solo versionado, bloqueo de acceso público y lifecycle, con el nombre construido desde el ID de cuenta. Registrado en ADR-013 (Consecuencias) y en el Anexo C.2 de la propuesta. Se agrega el tipo `infra` a commitlint (`commitlint.config.mjs`) para los commits de las ramas `infra/*`.
 
 ---
 
@@ -108,13 +109,13 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: pila persistente (`bootstrap.sh`: ECR, S3, DynamoDB, estado Terraform) y ciclo efímero `apply → destroy` de VPC, EKS (LabRole) y RDS.
 
-- [ ] **[REQ-09] Contenedores:** Dockerfiles multi-stage por app (Go distroless, Java temurin-jre-alpine con capas Spring Boot, Node 22-alpine, Python 3.12-slim), BuildKit con caché e imágenes multi-arquitectura en Amazon ECR. | Branch: `infra/docker-ecr` | Evidencia: `EV-H1-01`
+- [ ] **[REQ-09] Contenedores:** Dockerfiles multi-stage por app (Go distroless, Java temurin-jre-alpine con capas Spring Boot, Node 22-alpine, Python 3.12-slim), BuildKit con caché e imágenes multi-arquitectura en Amazon ECR. | Branch: `infra/BM-17-persistent-stack` · `infra/docker-ecr` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: 14 repositorios ECR con escaneo on-push y retención de 5 imágenes (pila persistente, BM-17); faltan los Dockerfiles, Trivy, la publicación a ECR y la evidencia `EV-H1-01`.
   - [ ] QA: imagen Go < 25 MB, Java < 220 MB; Trivy sin CVE críticos.
   - [ ] PROD: escaneo ECR on-push activo; retención de 5 imágenes por repositorio; PROD solo despliega imágenes con tag de release.
-- [ ] **[REQ-12] Servicios AWS Core:** EKS, RDS PostgreSQL, DynamoDB, Lambda y Athena aprovisionados por Terraform con LabRole; secretos como Kubernetes Secrets generados desde las salidas de Terraform. | Branch: `infra/aws-core-services` | Evidencia: `EV-H1-01`
+- [ ] **[REQ-12] Servicios AWS Core:** EKS, RDS PostgreSQL, DynamoDB, Lambda y Athena aprovisionados por Terraform con LabRole; secretos como Kubernetes Secrets generados desde las salidas de Terraform. | Branch: `infra/BM-17-persistent-stack` · `infra/aws-core-services` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: DynamoDB `bm-tracking-history` (PAY_PER_REQUEST, TTL, PITR) y bucket S3 de artefactos aplicados con LabRole (pila persistente, BM-17); faltan EKS, RDS, Lambda, Athena, los Kubernetes Secrets y la evidencia `EV-H1-01`.
   - [ ] QA: `terraform plan` sin drift; EKS, RDS y DynamoDB operativos.
   - [ ] PROD: además, Lambda (miniaturas/exportación) y una consulta Athena sobre datos en S3 operativas.
-- [ ] **[REQ-13] IaC:** Terraform modular con pila persistente (`academy-persistent`) y pila efímera (`academy-ephemeral`), backend S3 con `use_lockfile`; scripts `bootstrap.sh`, `up.sh`, `down.sh` y `cost-meter.sh`. | Branch: `infra/academy-terraform` | Evidencia: `EV-H1-01`
+- [ ] **[REQ-13] IaC:** Terraform modular con pila persistente (`academy-persistent`) y pila efímera (`academy-ephemeral`), backend S3 con `use_lockfile`; scripts `bootstrap.sh`, `up.sh`, `down.sh` y `cost-meter.sh`. | Branch: `infra/BM-17-persistent-stack` · `infra/academy-terraform` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: pila `academy-persistent` aplicada, backend S3 con `use_lockfile` y `bootstrap.sh` (BM-17); faltan la pila `academy-ephemeral`, `up.sh`, `down.sh`, `cost-meter.sh`, `tflint`/`checkov` en CI y la evidencia `EV-H1-01`.
   - [ ] QA: `terraform validate`, `tflint` y `checkov` en CI; `up.sh --profile integration` en < 45 min; `down.sh` sin recursos huérfanos.
   - [ ] PROD: `up.sh --profile full` aplica la red privada con NAT y el NLB; `down.sh` sin recursos huérfanos (EKS, NLB, EBS, NAT, ENI).
 - [ ] **[REQ-18] Alta Disponibilidad:** VPC con subredes en 2 AZ (mínimo de EKS), nodos repartidos entre zonas, réplicas y PodDisruptionBudget en servicios críticos, readiness probes. | Branch: `infra/eks-high-availability` | Evidencia: `EV-H1-01`, `EV-H5-01`
@@ -254,6 +255,7 @@ Nomenclatura de archivos: `EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp
 
 | N° Sesión | Fecha | Entorno | Horas | Costo Sesión (USD) | Costo Acumulado (USD) | Saldo Restante vs. tope (USD) | Estado |
 |---|---|---|---|---|---|---|---|
+| 0 | 2026-12-01 | Pila persistente (`bootstrap.sh`: ECR, S3, DynamoDB, estado Terraform) | — (permanente) | ≈ 0.00 (centavos al mes) | 0.00 | 20.00 | Aplicada |
 | 1 | — | QA (H1) | 2.5 (est.) | 0.55 (est.) | 0.55 | 19.45 | Planificado |
 | 2 | — | QA (H1) | 2.5 (est.) | 0.55 (est.) | 1.10 | 18.90 | Planificado |
 | 3 | — | QA (H2) | 2.5 (est.) | 0.55 (est.) | 1.65 | 18.35 | Planificado |
