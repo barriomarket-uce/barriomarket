@@ -2614,6 +2614,8 @@ output "rds\_admin\_password" {
 
 Se ejecuta con psql pasando una contraseña por servicio como variable (-v pw\_auth=...). Es idéntico para Docker Compose y para RDS.
 
+**Comportamiento de RDS (BM-18, 2026-12-01):** en RDS PostgreSQL 16.13, createrole\_self\_grant no crea la membresía del usuario creador sobre el rol nuevo, y CREATE SCHEMA ... AUTHORIZATION falla con "must be able to SET ROLE". Por eso la función concede de forma explícita GRANT <rol> TO current\_user WITH SET TRUE, INHERIT TRUE. En la nube, up.sh ejecuta el script en un Job de Kubernetes (ConfigMap con el SQL y Secret con las contraseñas) en lugar de kubectl run -i.
+
 -- PostgreSQL 16: el creador obtiene SET e INHERIT sobre los roles que crea,
 -- requisito para CREATE SCHEMA ... AUTHORIZATION <rol>.
 SET createrole\_self\_grant = 'set, inherit';
@@ -2632,6 +2634,9 @@ BEGIN
  ELSE
  EXECUTE format('ALTER ROLE %I WITH LOGIN PASSWORD %L', p\_role, p\_password);
  END IF;
+
+ -- RDS PostgreSQL 16 ignores createrole\_self\_grant: SET is granted explicitly
+ EXECUTE format('GRANT %I TO %I WITH SET TRUE, INHERIT TRUE', p\_role, current\_user);
 
  EXECUTE format('CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION %I', p\_schema, p\_role);
  EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', p\_schema);
