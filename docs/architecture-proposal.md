@@ -2134,6 +2134,8 @@ barriomarket/
 
 Se aplica una única vez por cuenta del laboratorio con scripts/academy/bootstrap.sh. Su costo en reposo es de centavos al mes (almacenamiento de imágenes y objetos).
 
+**Restricción del laboratorio (BM-17, 2026-12-01):** la política de control de servicios (SCP) del Learner Lab deniega s3:GetBucketObjectLockConfiguration. El recurso aws\_s3\_bucket y el data source data "aws\_s3\_bucket" leen esa configuración en cada lectura y fallan con AccessDenied. Por eso el bucket de artefactos bm-academy-artifacts-<cuenta> lo crea bootstrap.sh con la AWS CLI (igual que el bucket de estado, de forma idempotente). Terraform gestiona solo su versionado, el bloqueo de acceso público y el lifecycle, y construye el nombre con el ID de cuenta (ADR-013, Consecuencias). En el repositorio la pila se divide en versions.tf, variables.tf, main.tf y outputs.tf. El listado siguiente la muestra en un solo archivo.
+
 **main.tf**
 
 terraform {
@@ -2203,20 +2205,21 @@ resource "aws\_ecr\_lifecycle\_policy" "svc" {
  })
 }
 
-resource "aws\_s3\_bucket" "artifacts" {
- bucket = "bm-academy-artifacts-${data.aws\_caller\_identity.current.account\_id}"
- force\_destroy = true
+# The bucket is created by bootstrap.sh with the AWS CLI: the lab SCP denies
+# s3:GetBucketObjectLockConfiguration, which aws\_s3\_bucket reads on every refresh.
+locals {
+ artifacts\_bucket = "bm-academy-artifacts-${data.aws\_caller\_identity.current.account\_id}"
 }
 
 resource "aws\_s3\_bucket\_versioning" "artifacts" {
- bucket = aws\_s3\_bucket.artifacts.id
+ bucket = local.artifacts\_bucket
  versioning\_configuration {
  status = "Enabled"
  }
 }
 
 resource "aws\_s3\_bucket\_public\_access\_block" "artifacts" {
- bucket = aws\_s3\_bucket.artifacts.id
+ bucket = local.artifacts\_bucket
  block\_public\_acls = true
  block\_public\_policy = true
  ignore\_public\_acls = true
@@ -2224,7 +2227,8 @@ resource "aws\_s3\_bucket\_public\_access\_block" "artifacts" {
 }
 
 resource "aws\_s3\_bucket\_lifecycle\_configuration" "artifacts" {
- bucket = aws\_s3\_bucket.artifacts.id
+ bucket = local.artifacts\_bucket
+ depends\_on = [aws\_s3\_bucket\_versioning.artifacts]
  rule {
  id = "expire-backups"
  status = "Enabled"
@@ -2267,6 +2271,14 @@ resource "aws\_dynamodb\_table" "tracking\_history" {
 
 output "ecr\_registry" {
  value = "${data.aws\_caller\_identity.current.account\_id}.dkr.ecr.${var.region}.amazonaws.com"
+}
+
+output "artifacts\_bucket" {
+ value = aws\_s3\_bucket\_versioning.artifacts.bucket
+}
+
+output "tracking\_table" {
+ value = aws\_dynamodb\_table.tracking\_history.name
 }
 
 output "artifacts\_bucket" {
@@ -3596,6 +3608,12 @@ if ! aws s3api head-bucket --bucket "$STATE\_BUCKET" 2>/dev/null; then
  aws s3api put-bucket-versioning --bucket "$STATE\_BUCKET" --versioning-configuration Status=Enabled
  aws s3api put-public-access-block --bucket "$STATE\_BUCKET" \
  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+fi
+
+# Artifacts bucket: created with the CLI (lab SCP, see C.2); Terraform manages its settings
+ARTIFACTS\_BUCKET="bm-academy-artifacts-${ACCOUNT\_ID}"
+if ! aws s3api head-bucket --bucket "$ARTIFACTS\_BUCKET" 2>/dev/null; then
+ aws s3api create-bucket --bucket "$ARTIFACTS\_BUCKET" --region "$REGION"
 fi
 
 TF\_DIR="${ROOT}/infra/terraform/envs/academy-persistent"
