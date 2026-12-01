@@ -1,0 +1,144 @@
+# Builds and pushes the service images to the Amazon ECR repositories of the AWS Academy
+# Learner Lab (Annex C.9). Triggered manually: the lab credentials are temporary.
+#
+# At the start of every lab session (credentials last about 4 h), copy the values from
+# "AWS Details" > "AWS CLI" in the Learner Lab and load them as repository secrets.
+# PowerShell:
+#   $gh = "C:\Program Files\GitHub CLI\gh.exe"
+#   & $gh secret set AWS_ACCESS_KEY_ID      --body "<aws_access_key_id>"
+#   & $gh secret set AWS_SECRET_ACCESS_KEY  --body "<aws_secret_access_key>"
+#   & $gh secret set AWS_SESSION_TOKEN      --body "<aws_session_token>"
+# Or, once ~/.aws/credentials holds the new session:
+#   & $gh secret set AWS_ACCESS_KEY_ID     --body (aws configure get aws_access_key_id)
+#   & $gh secret set AWS_SECRET_ACCESS_KEY --body (aws configure get aws_secret_access_key)
+#   & $gh secret set AWS_SESSION_TOKEN     --body (aws configure get aws_session_token)
+# Then run it from the Actions tab or with:
+#   & $gh workflow run academy-publish.yml --ref qa -f projects="order-command-service"
+#
+# Each lab is a different AWS account: after switching labs, run scripts/academy/bootstrap.sh
+# (new persistent stack and ECR repositories), load the new secrets and publish again.
+#
+# Every Nx project with a Docker image defines a "docker-push" target that builds a
+# multi-arch image (linux/amd64, linux/arm64) with buildx and pushes
+# ${ECR_REGISTRY}/barriomarket/<project>:${IMAGE_TAG}.
+name: academy-publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      projects:
+        description: "Comma-separated Nx projects to publish (empty = projects affected since the last successful run)"
+        required: false
+        default: ""
+        type: string
+      tag:
+        description: "Image tag (empty = short commit SHA, the tag that scripts/academy/up.sh deploys by default)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  # nrwl/nx-set-shas reads previous workflow runs to compute the affected base
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AWS_REGION: us-east-1
+      # Nx Cloud remote cache in read-only mode: publishing never writes to the cache.
+      NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN_READ_ONLY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - uses: nrwl/nx-set-shas@v4
+        with:
+          main-branch-name: ${{ github.ref_name }}
+          workflow-id: academy-publish.yml
+
+      - name: Check lab credentials
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ]; then
+            echo "::error::AWS_ACCESS_KEY_ID is not set. Load the Learner Lab credentials with gh secret set (see the header of this workflow)."
+            exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify the lab session
+        run: |
+          if ! account="$(aws sts get-caller-identity --query Account --output text)"; then
+            echo "::error::The lab credentials expired. Start the Learner Lab and load the new credentials with gh secret set."
+            exit 1
+          fi
+          echo "Publishing to account ${account} (${AWS_REGION})."
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Resolve image tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="${INPUT_TAG:-$(git rev-parse --short HEAD)}"
+          if ! printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
+            echo "::error::Invalid image tag: ${tag}"
+            exit 1
+          fi
+          echo "value=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push to ECR
+        env:
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ steps.tag.outputs.value }}
+          PROJECTS: ${{ inputs.projects }}
+        run: |
+          echo "Registry: ${ECR_REGISTRY}  Tag: ${IMAGE_TAG}"
+          if [ -n "$PROJECTS" ]; then
+            npx nx run-many -t docker-push --projects="$PROJECTS" --parallel=3
+          else
+            npx nx affected -t docker-push --parallel=3
+          fi
+
+      - name: Summary
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.value }}
+          PROJECTS: ${{ inputs.projects }}
+        run: |
+          {
+            echo "### academy-publish"
+            echo ""
+            echo "- Ref: \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA}\`)"
+            echo "- Image tag: \`${IMAGE_TAG}\`"
+            echo "- Projects: ${PROJECTS:-affected}"
+            echo ""
+            echo "Deploy with: \`bash scripts/academy/up.sh --profile integration --tag ${IMAGE_TAG}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
