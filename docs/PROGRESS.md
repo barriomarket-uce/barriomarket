@@ -9,22 +9,30 @@
 ## 1. Metadata del Proyecto
 
 - **Documento Fuente:** Propuesta de Arquitectura v1.2 (`BM-ARCH-PROP-001`) — 30/11/2026
-- **Estado Global:** Hito 0 — En Inicialización (0/25 Requerimientos Completados)
+- **Estado Global:** Hito 1 — Plataforma AWS (0/25 Requerimientos Completados). H0 cerrado sin video propio.
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 100). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
-- **Hito en curso:** H0 — Fundación
-- **Rama activa:** `build/nx-cloud-module-boundaries` (PR hacia `qa`)
-- **Requerimiento en curso:** REQ-01 — caché remoto en Nx Cloud y `@nx/enforce-module-boundaries`; REQ-01, REQ-07 y REQ-21 pendientes de la evidencia `EV-H0-01` (se graba al cerrar H0)
-- **Microservicio en construcción:** `order-command-service` (`feat/order-command-service`) — tras cerrar H0
+- **Hito en curso:** H1 — Plataforma AWS
+- **Rama activa:** `docs/BM-15-close-h0` (PR hacia `qa`)
+- **Requerimiento en curso:** H1 (REQ-09, REQ-12, REQ-13, REQ-18, REQ-22) y los 2 primeros microservicios. REQ-01 y REQ-07 esperan la evidencia `EV-H1-01`; REQ-10 y REQ-21 esperan `EV-H2-01`.
+- **Microservicio en construcción:** `order-command-service` (`feat/order-command-service`) — Sprint 1
 - **Consumo AWS Academy acumulado:** USD 0.00 / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-11-30
+- **Última Actualización:** 2026-12-01
+
+### Gestión del trabajo (Jira)
+
+- **Tablero:** proyecto **BM** en https://carloz88813.atlassian.net
+- **Sprint 0 (H0 — Fundación):** cerrado.
+- **Sprint 1 (H1 — Plataforma AWS + 2 microservicios):** activo.
+- **Convención:** cada rama, PR y commit lleva la clave del issue (rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)`, clave al final del asunto del commit).
+- **PR de entrega `qa → main` (BM-16):** abierto, pendiente de la aprobación del profesor.
 
 ### Resumen por hito
 
 | Hito | Nombre | Requerimientos | Completados | Estado |
 |---|---|---|---|---|
-| H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | En curso |
-| H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | Pendiente |
+| H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado sin video propio (evidencia en `EV-H1-01` y `EV-H2-01`) |
+| H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | En curso |
 | H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | Pendiente |
 | H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | Pendiente |
 | H4 | SRI / n8n / IA | REQ-06, REQ-20, REQ-25 | 0/3 | Pendiente |
@@ -46,6 +54,9 @@
 - 2026-11-30: v1.2 — Propuesta de arquitectura alineada con AWS Academy Learner Lab (`docs/proposal-v1.2`): se elimina la distinción "Perfil Objetivo / Perfil AWS Academy" y se definen los entornos Local, QA (`--profile integration`) y PROD (`--profile full`). Objetivos (§1.4) iguales a las verificaciones de `docs/requirements.md`; matriz del Capítulo 2 sin columna de equivalencias y con las mismas verificaciones QA/PROD; Capítulos 7 y 8 reescritos según ADR-007, ADR-008 y ADR-013 (1 RDS con 13 esquemas, respaldos de 1 día + `pg_dump`, on-premise simulado, 1 VPC en 2 AZ, Managed Node Group + HPA, LabRole, Kubernetes Secrets, Kong detrás de 1 NLB); §12.3 igual al `ci.yml` real, sin OIDC, con aprobación de `qa → main` por protección de rama (1 aprobación del profesor) y despliegue manual a PROD; carga de 500 RPS, soak y dispatch solo en Local; Capítulo 13 renombrado "Plataforma de ejecución en AWS Academy Learner Lab"; Anexo C renombrado "Artefactos de despliegue en AWS Academy". El relevo del outbox queda como decisión abierta (ADR-003) y el mTLS con Linkerd fuera de alcance. Eliminadas las figuras de Transit Gateway, VPN on-premise y perímetro con Cloudflare.
 - 2026-11-30: Diagramas pendientes de regenerar en `docs/architecture-proposal.md` (v1.2): Figura 1 — Context Map (§3.4); Figura 2 — Casos de uso general (§4.1); Figura 3 — Secuencia HU-01 (§4.2); Figura 4 — Secuencia HU-02 (§4.3); Figura 5 — Flujo HU-03 / SRI ACL (§4.4); Figura 6 — CQRS y outbox en Core Order (§5.2); Figura 7 — Topología de comunicación (§6.2); Figura 8 — Capa anticorrupción SRI (§10.3); Figura 9 — Workflow n8n HU-03 (§11.2); Figura 10 — Pipeline CI/CD (§12.3); Figura 11 — Red de QA y PROD en 1 VPC / 2 AZ (§13.6); Figura 12 — Bucles Local / QA / PROD (§13.8).
 - 2026-11-30: REQ-01 (en curso, `build/nx-cloud-module-boundaries`) — Caché remoto en **Nx Cloud**: `nxCloudId` en `nx.json`; en `ci.yml`, token `read-write` (`NX_CLOUD_ACCESS_TOKEN`) solo en los push a `qa`/`main` y token `read-only` (`NX_CLOUD_ACCESS_TOKEN_READ_ONLY`) en los PRs, ambos como secretos del repositorio; acceso sin autenticar en solo lectura. Se descarta el bucket S3 de la pila persistente porque las credenciales de AWS Academy duran ≈ 4 h y el CI perdería acceso a la caché (ADR-001, Alternativas). Límites de módulo: `eslint.config.mjs` (flat config) con `@nx/enforce-module-boundaries` en `error`; cada `scope:<dominio>` del §9.1 solo depende de sí mismo, de `scope:shared` y de `type:contracts`; `scope:shared` solo de `scope:shared` y `type:contracts`; `type:contracts` de nada. Dependencias fijadas con `-E`: `@nx/eslint-plugin` 24.0.6, `eslint` 10.16.0, `@eslint/js` 10.0.1 (ESLint 10 ya no lo incluye), `typescript-eslint` 8.74.0, `typescript` 6.0.3 y `eslint-config-prettier` 10.1.9. Las convenciones de tags quedan documentadas en ADR-001.
+- 2026-12-01: H0 cerrado sin video propio (`docs/BM-15-close-h0`). Con el grafo Nx aún vacío, un video de H0 no demostraría `nx affected`, ECR ni las reglas de arquitectura. La evidencia se reasigna: REQ-01 y REQ-07 → `EV-H1-01` (CI y publicación a ECR con proyectos reales); REQ-10 y REQ-21 → `EV-H2-01` (ArchUnit/go-arch-lint y OpenAPI con los primeros servicios). Se elimina `EV-H0-01` del índice de evidencias. Ningún `[REQ-XX]` se marca todavía.
+- 2026-12-01: Adopción de Jira — proyecto BM en https://carloz88813.atlassian.net. Sprint 0 (H0) cerrado; Sprint 1 activo (H1 + 2 microservicios). Cada rama, PR y commit lleva la clave del issue (CLAUDE.md, "Flujo de Git").
+- 2026-12-01: PR de entrega `qa → main` (BM-16) abierto, pendiente de la aprobación del profesor (protección de rama). Hito en curso: H1 — Plataforma AWS.
 
 ---
 
@@ -78,17 +89,18 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 ### H0 — Fundación
 
 > Entregable verificable: monorepo Nx, convenciones, CI base, ADR-001…ADR-013. Se demuestra en local (no requiere nube).
+> **Cerrado sin video propio (2026-12-01):** REQ-01 y REQ-07 se evidencian en `EV-H1-01`; REQ-10 y REQ-21 en `EV-H2-01`.
 
-- [ ] **[REQ-01] Mono Repo:** Workspace Nx raíz (`nx.json`, `apps/`, `libs/`) con plugins `@nx-go/nx-go`, `@nx/node`, `@nxlv/python`, `@jnxplus/nx-maven`, tags por dominio, `@nx/enforce-module-boundaries` y caché remoto. | Branch: `feat/nx-workspace` · `build/nx-cloud-module-boundaries` | Evidencia: `EV-H0-01` | **Estado: en curso** — hecho todo salvo la evidencia `EV-H0-01`: scaffold Nx 24.0.6 con plugins, convenciones de tags (`scope:*`, `type:*`, `lang:*`, ADR-001), `@nx/enforce-module-boundaries` en `error` con las `depConstraints` del §9.1 (`eslint.config.mjs`) y caché remoto en Nx Cloud (`nxCloudId` en `nx.json`, tokens de CI como secretos de GitHub). El checkpoint QA (`nx graph` sin ciclos) se valida cuando existan proyectos; hoy el grafo está vacío.
+- [ ] **[REQ-01] Mono Repo:** Workspace Nx raíz (`nx.json`, `apps/`, `libs/`) con plugins `@nx-go/nx-go`, `@nx/node`, `@nxlv/python`, `@jnxplus/nx-maven`, tags por dominio, `@nx/enforce-module-boundaries` y caché remoto. | Branch: `feat/nx-workspace` · `build/nx-cloud-module-boundaries` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho todo salvo la evidencia `EV-H1-01` (CI y publicación a ECR con proyectos reales): scaffold Nx 24.0.6 con plugins, convenciones de tags (`scope:*`, `type:*`, `lang:*`, ADR-001), `@nx/enforce-module-boundaries` en `error` con las `depConstraints` del §9.1 (`eslint.config.mjs`) y caché remoto en Nx Cloud (`nxCloudId` en `nx.json`, tokens de CI como secretos de GitHub). El checkpoint QA (`nx graph` sin ciclos) se valida cuando existan proyectos; hoy el grafo está vacío.
   - [ ] QA: `nx graph` sin ciclos; en cada PR hacia `qa`, `nx affected:build` ejecuta solo los proyectos impactados.
   - [ ] PROD: `main` compila de forma hermética; hit-rate de caché remoto ≥ 70%.
-- [ ] **[REQ-07] DevOps & CI/CD:** GitHub Actions + Nx Cloud con `nx affected -t lint test build`, flujo `feat/* → qa → main` y publicación a ECR (`.github/workflows/ci.yml`, `academy-publish.yml`). | Branch: `ci/github-actions-nx-affected` | Evidencia: `EV-H0-01` | **Estado: en curso** — workflow de CI creado (`.github/workflows/ci.yml`, checks `affected` y `commitlint`); faltan `academy-publish.yml` (H1), la protección de ramas y la evidencia `EV-H0-01`.
+- [ ] **[REQ-07] DevOps & CI/CD:** GitHub Actions + Nx Cloud con `nx affected -t lint test build`, flujo `feat/* → qa → main` y publicación a ECR (`.github/workflows/ci.yml`, `academy-publish.yml`). | Branch: `ci/github-actions-nx-affected` | Evidencia: `EV-H1-01` | **Estado: en curso** — workflow de CI creado (`.github/workflows/ci.yml`, checks `affected` y `commitlint`); faltan `academy-publish.yml` (H1), la protección de ramas y la evidencia `EV-H1-01`.
   - [ ] QA: PR hacia `qa` bloqueado si fallan lint, test o build afectados; las imágenes del commit de `qa` se publican en ECR con `workflow_dispatch` y credenciales temporales del laboratorio.
   - [ ] PROD: PR `qa → main` requiere 1 aprobación del profesor (protección de rama); despliegue manual con `up.sh --profile full`; imágenes con tag de release en ECR; pipeline < 12 min.
-- [ ] **[REQ-10] Principios de Diseño:** SOLID, DRY, KISS, YAGNI, Encapsulación y GRASP según §5.3, verificados con reglas de arquitectura automatizadas (diseño definido; falta la verificación en CI). | Branch: `ci/architecture-rules` | Evidencia: `EV-H0-01`
+- [ ] **[REQ-10] Principios de Diseño:** SOLID, DRY, KISS, YAGNI, Encapsulación y GRASP según §5.3, verificados con reglas de arquitectura automatizadas (diseño definido; falta la verificación en CI). | Branch: `ci/architecture-rules` | Evidencia: `EV-H2-01`
   - [ ] QA: ArchUnit (Java), go-arch-lint (Go), import-linter (Python) y `@nx/enforce-module-boundaries` (TS) corren en cada PR hacia `qa`.
   - [ ] PROD: `main` sin violaciones de reglas de arquitectura; ADRs revisados por sprint.
-- [ ] **[REQ-21] Documentación:** OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en `docs/adr/`, Conventional Commits, PRs descritos y `docs/evidence/EVIDENCE.md`. | Branch: `docs/adr-and-conventions` | Evidencia: `EV-H0-01` | **Estado: en curso** — hecho: ADR-001 a ADR-013 en `docs/adr/` (índice y plantilla), índice de evidencias `docs/evidence/EVIDENCE.md`, plantilla de PR y convención de idioma en CLAUDE.md; faltan OpenAPI 3.1 y Spectral (llegan con el primer servicio) y la evidencia `EV-H0-01`.
+- [ ] **[REQ-21] Documentación:** OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en `docs/adr/`, Conventional Commits, PRs descritos y `docs/evidence/EVIDENCE.md`. | Branch: `docs/adr-and-conventions` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho: ADR-001 a ADR-013 en `docs/adr/` (índice y plantilla), índice de evidencias `docs/evidence/EVIDENCE.md`, plantilla de PR y convenciones de idioma y de claves Jira en CLAUDE.md; faltan OpenAPI 3.1 y Spectral (llegan con el primer servicio) y la evidencia `EV-H2-01`.
   - [ ] QA: commitlint + Husky en CI; Spectral lint de OpenAPI sin errores.
   - [ ] PROD: Swagger UI de los servicios publicado por Kong en PROD; `EVIDENCE.md` al día por release.
 
@@ -201,9 +213,8 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 | ID | Hito | Contenido | Entorno | REQ que evidencia |
 |---|---|---|---|---|
-| EV-H0-01 | H0 | Monorepo y CI | Local | REQ-01, REQ-07, REQ-10, REQ-21 |
-| EV-H1-01 | H1 | IaC efímera de punta a punta | QA | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 |
-| EV-H2-01 | H2 | Pedido de punta a punta | Local + QA | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 |
+| EV-H1-01 | H1 | IaC efímera de punta a punta; CI y publicación a ECR con proyectos reales | QA | REQ-01, REQ-07, REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 |
+| EV-H2-01 | H2 | Pedido de punta a punta; ArchUnit/go-arch-lint y OpenAPI con los primeros servicios | Local + QA | REQ-02, REQ-04, REQ-05, REQ-10, REQ-11, REQ-14, REQ-16, REQ-21, REQ-23 |
 | EV-H3-01 | H3 | Asignación concurrente (HU-01) | Local + QA | REQ-15, REQ-16 |
 | EV-H3-02 | H3 | Tracking < 300 ms (HU-02) | Local + QA | REQ-15 |
 | EV-H4-01 | H4 | Factura SRI y RIDE | Local + QA | REQ-06 |
