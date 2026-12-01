@@ -1,0 +1,55 @@
+# Lint/template scenario: a critical JVM service with HPA, PDB and a startup probe
+# (same shape as Annex C.6 order-command-service values).
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/order-command-service
+  tag: 6f706ef
+containerPort: 8080
+env:
+  SPRING_PROFILES_ACTIVE: academy
+  KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
+  DB_SCHEMA: order_write
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+UseSerialGC"
+envFromSecrets:
+  - db-order-command-service
+metrics:
+  enabled: true
+  path: /actuator/prometheus
+probes:
+  readiness:
+    enabled: true
+    type: http
+    path: /actuator/health/readiness
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 3
+  liveness:
+    enabled: true
+    type: http
+    path: /actuator/health/liveness
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  startup:
+    enabled: true
+    type: http
+    path: /actuator/health/liveness
+    initialDelaySeconds: 10
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 36
+resources:
+  requests:
+    cpu: 150m
+    memory: 384Mi
+  limits:
+    memory: 512Mi
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  cpuUtilization: 60
+pdb:
+  enabled: true
+  minAvailable: 1

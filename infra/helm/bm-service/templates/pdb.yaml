@@ -1,0 +1,15 @@
+{{- if .Values.pdb.enabled }}
+# Keeps critical services available while a node is drained (REQ-18).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "bm-service.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "bm-service.selectorLabels" . | nindent 6 }}
+{{- end }}

@@ -1,0 +1,39 @@
+# Lint/template scenario: a service allowed to reach IMDS (LabRole credentials), with a
+# TCP readiness probe, no liveness probe and no metrics annotations.
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/tracking-service
+  tag: 6f706ef
+containerPort: 9090
+awsAccess: true
+replicas: 2
+env:
+  DYNAMODB_TABLE: bm-tracking-history
+  AWS_REGION: us-east-1
+metrics:
+  enabled: false
+podAnnotations:
+  barriomarket/owner: logistics
+probes:
+  readiness:
+    enabled: true
+    type: tcp
+    initialDelaySeconds: 2
+    periodSeconds: 5
+    timeoutSeconds: 1
+    failureThreshold: 3
+  liveness:
+    enabled: false
+    type: http
+    path: /health/live
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  startup:
+    enabled: false
+    type: http
+    path: /health/live
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 30
