@@ -46,6 +46,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - Ramas: `feat/*`, `infra/*`, `ci/*`, `docs/*`, `test/*` → PR a `qa` → PR a `main`.
 - Una rama por microservicio, módulo de infraestructura o feature (`feat/order-command-service`, `infra/academy-terraform`).
 - Commits con Conventional Commits: `feat(order): add kafka producer adapter`.
+- Jira: cada rama, PR y commit lleva la clave del issue de Jira (proyecto BM): rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)` y la clave al final del asunto del commit.
 - Nunca hacer commit directo a `qa` ni a `main`.
 - Idioma: commits, títulos y descripciones de PR, nombres de ramas, código, comentarios (incluidos YAML, Terraform y Dockerfiles), mensajes de log y README en inglés. La documentación en `docs/`, CLAUDE.md y los ADRs va en español. Responder al desarrollador en español.
 - Sin atribución de IA: no agregar Co-Authored-By, "Generated with Claude Code", enlaces de sesión ni ninguna mención a Claude o a IA en commits, descripciones de PR, código, comentarios ni documentación.
