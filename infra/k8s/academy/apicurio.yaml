@@ -1,0 +1,62 @@
+# Apicurio Registry with in-memory storage: Avro schemas for the Kafka events, with the
+# Confluent-compatible API at /apis/ccompat/v7 (Annex C.5.2). Producers register their
+# schemas again on every ephemeral cycle.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apicurio-registry
+  namespace: bm-messaging
+  labels:
+    app: apicurio-registry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: apicurio-registry
+  template:
+    metadata:
+      labels:
+        app: apicurio-registry
+    spec:
+      containers:
+        - name: registry
+          image: apicurio/apicurio-registry:3.3.6
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: QUARKUS_HTTP_CORS_ORIGINS
+              value: "*"
+            - name: JAVA_OPTS_APPEND
+              value: "-Xms128m -Xmx256m"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 320Mi
+            limits:
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apicurio-registry
+  namespace: bm-messaging
+spec:
+  selector:
+    app: apicurio-registry
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
