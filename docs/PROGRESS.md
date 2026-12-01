@@ -288,7 +288,7 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 ### 4.4 Consumo real
 
 - Acumulado estimado (`cost-meter.sh report`): **USD 0.45** (2 sesiones, 2.04 h) / tope interno USD 20.00
-- Saldo del Learner Lab: **USD 50.00** al 2026-12-01
+- Saldo del Learner Lab: **USD 50.00** al 2026-12-01, después de la sesión 2. El Learner Lab actualiza el saldo con varias horas de retraso, por eso todavía no refleja los USD 0.45 que registra `cost-meter.sh`.
 
 ---
 
