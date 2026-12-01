@@ -6,6 +6,7 @@ Registro de los videos que evidencian cada requerimiento `[REQ-XX]`. Un requerim
 
 | ID | Fecha | Hito | REQ | Entorno | Enlace | Commit | Duración ciclo | Costo estimado (USD) | Saldo Learner Lab (USD) |
 |---|---|---|---|---|---|---|---|---|---|
+| EV-H1-01 | 2026-12-01 | H1 | REQ-12, REQ-13, REQ-14, REQ-15, REQ-17, REQ-18, REQ-22 | QA | [video](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing) | `c94078b` (rama `infra/BM-22-first-qa-cycle`) | 1 h 27 min (`down.sh` 9 min 16 s) | 0.32 | 50.00 (sin reflejar aún la sesión; el Learner Lab actualiza el saldo con varias horas de retraso) |
 
 - **Entorno:** `Local` (Docker Compose), `QA` (`scripts/academy/up.sh --profile integration`) o `PROD` (`scripts/academy/up.sh --profile full`).
 - **Commit:** SHA corto del commit demostrado.

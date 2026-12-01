@@ -22,7 +22,9 @@ VALUES="${ROOT}/infra/helm/values/academy"
 # --- Pinned versions (Kubernetes 1.37, Helm 4) ------------------------------------
 METRICS_SERVER_CHART_VERSION="3.14.0"     # metrics-server 0.9.0
 STRIMZI_VERSION="1.3.1"                   # Strimzi operator, API kafka.strimzi.io/v1
-RABBITMQ_OPERATOR_VERSION="2.23.3"        # RabbitMQ Cluster Operator
+# RabbitMQ Cluster Operator: 2.22.0+ ships admission webhooks whose certificates come from
+# cert-manager, which is not part of the platform. 2.21.1 is the newest release without it.
+RABBITMQ_OPERATOR_VERSION="2.21.1"
 KONG_CHART_VERSION="3.4.1"                # Kong Gateway 3.9 + Kong Ingress Controller
 KPS_CHART_VERSION="94.4.0"                # kube-prometheus-stack (Prometheus Operator 0.95.2)
 
