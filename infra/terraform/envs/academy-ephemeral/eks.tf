@@ -59,6 +59,33 @@ resource "aws_launch_template" "nodes" {
     http_put_response_hop_limit = 2
   }
 
+  # AL2023 nodeadm NodeConfig, merged by EKS with its own bootstrap configuration
+  # (the launch template sets no AMI, so EKS keeps generating the cluster details).
+  # Without it, kubelet uses the ENI-based limit (17 pods on t3.medium) even with prefix
+  # delegation; 110 is the value recommended for instances with fewer than 30 vCPUs.
+  # kubelet.config.maxPods overrides the pod limit only: nodeadm still computes
+  # kubeReserved from the ENI-based value (11 Mi * 17 + 255 Mi = 442 Mi), which matches the
+  # real density of the academy profiles (about 15-20 pods per node). maxPodsExpression
+  # would reserve 1465 Mi per node and the platform would no longer fit in QA (§13.4).
+  user_data = base64encode(<<-EOT
+    MIME-Version: 1.0
+    Content-Type: multipart/mixed; boundary="//"
+
+    --//
+    Content-Type: application/node.eks.aws
+
+    ---
+    apiVersion: node.eks.aws/v1alpha1
+    kind: NodeConfig
+    spec:
+      kubelet:
+        config:
+          maxPods: ${var.node_max_pods}
+
+    --//--
+  EOT
+  )
+
   block_device_mappings {
     device_name = "/dev/xvda"
 
