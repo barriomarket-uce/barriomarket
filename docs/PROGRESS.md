@@ -13,10 +13,10 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 100). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H1 — Plataforma AWS
-- **Rama activa:** `infra/BM-17-persistent-stack` (PR hacia `qa`)
-- **Requerimiento en curso:** H1 — REQ-09, REQ-12 y REQ-13 en curso (pila persistente aplicada, BM-17); REQ-18 y REQ-22 pendientes; además, los 2 primeros microservicios. REQ-01 y REQ-07 esperan la evidencia `EV-H1-01`; REQ-10 y REQ-21 esperan `EV-H2-01`.
+- **Rama activa:** `infra/BM-18-BM-19-ephemeral-stack` (PR hacia `qa`)
+- **Requerimiento en curso:** H1 — REQ-09, REQ-12, REQ-13, REQ-18 y REQ-22 en curso (pila persistente, BM-17; pila efímera y scripts del ciclo validados en QA, BM-18/BM-19); siguen la plataforma in-cluster (BM-20) y el despliegue de servicios (BM-21), además de los 2 primeros microservicios. REQ-01 y REQ-07 esperan la evidencia `EV-H1-01`; REQ-10 y REQ-21 esperan `EV-H2-01`.
 - **Microservicio en construcción:** `order-command-service` (`feat/order-command-service`) — Sprint 1
-- **Consumo AWS Academy acumulado:** USD 0.00 (pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
+- **Consumo AWS Academy acumulado:** USD 0.13 (1 ciclo QA, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-01
 
 ### Gestión del trabajo (Jira)
@@ -58,6 +58,7 @@
 - 2026-12-01: Adopción de Jira — proyecto BM en https://carloz88813.atlassian.net. Sprint 0 (H0) cerrado; Sprint 1 activo (H1 + 2 microservicios). Cada rama, PR y commit lleva la clave del issue (CLAUDE.md, "Flujo de Git").
 - 2026-12-01: PR de entrega `qa → main` (BM-16) abierto, pendiente de la aprobación del profesor (protección de rama). Hito en curso: H1 — Plataforma AWS.
 - 2026-12-01: REQ-09, REQ-12 y REQ-13 (en curso, `infra/BM-17-persistent-stack`) — Pila persistente aplicada en AWS Academy con `scripts/academy/bootstrap.sh`: 14 repositorios ECR `barriomarket/*` (escaneo on-push, retención de 5 imágenes), bucket `bm-academy-artifacts-<cuenta>` (versionado, sin acceso público, `backups/` expira a 30 días y sus versiones no actuales a 7) y tabla DynamoDB `bm-tracking-history` (PAY_PER_REQUEST, TTL `expiresAt`, PITR). Estado de Terraform en `bm-academy-tfstate-<cuenta>` (versionado, sin acceso público) con backend S3 y `use_lockfile=true`; un `terraform plan` posterior no muestra cambios. La pila se divide en `versions.tf`, `variables.tf`, `main.tf` y `outputs.tf` (outputs `ecr_registry`, `ecr_repository_urls`, `artifacts_bucket`, `tracking_table`); `.terraform.lock.hcl` versionado con checksums de windows_amd64, linux_amd64, darwin_amd64 y darwin_arm64. **Restricción del laboratorio:** la SCP del Learner Lab deniega `s3:GetBucketObjectLockConfiguration`, que `aws_s3_bucket` y `data "aws_s3_bucket"` leen en cada refresco (AccessDenied con el proveedor AWS 6.74.0). Decisión: los buckets se crean con la AWS CLI en `bootstrap.sh` (idempotente) y Terraform gestiona solo versionado, bloqueo de acceso público y lifecycle, con el nombre construido desde el ID de cuenta. Registrado en ADR-013 (Consecuencias) y en el Anexo C.2 de la propuesta. Se agrega el tipo `infra` a commitlint (`commitlint.config.mjs`) para los commits de las ramas `infra/*`.
+- 2026-12-01: REQ-12, REQ-13, REQ-18 y REQ-22 (en curso, `infra/BM-18-BM-19-ephemeral-stack`): pila efímera y scripts del ciclo. `infra/terraform/envs/academy-ephemeral/` (`versions.tf`, `variables.tf`, `network.tf`, `eks.tf`, `rds.tf`, `outputs.tf`; `.terraform.lock.hcl` multiplataforma con aws 6.74.0 y random 3.9.1) según el Anexo C.3, sin recursos IAM (solo `data "aws_iam_role" "lab"`) y sin `aws_s3_bucket`. `infra/sql/bm-schemas.sql` (C.4) y `scripts/academy/up.sh`, `down.sh` y `cost-meter.sh` (C.8.2–C.8.4). `up.sh` acepta `--profile integration|full` e `--infra-only`; detecta la versión de EKS con `aws eks describe-cluster-versions --version-status STANDARD_SUPPORT` (1.37 el día del ciclo) y guarda las variables del ciclo en `cycle.auto.tfvars` (ignorado por git) para que `down.sh` destruya con los mismos valores. Mientras no existan `deploy-platform.sh` (BM-20), el CronJob de respaldo, el chart `bm-service` y sus values (BM-21) ni el smoke de k6, `up.sh` se salta esos pasos con un aviso. `down.sh` funciona sin plataforma y sin estado, y verifica recursos huérfanos (EKS, EC2, RDS, NAT, EIP, EBS, VPC, LB, ENI); `cost-meter.sh` usa `strftime` de awk si está disponible y si no, `date`, y agrega `is-open` para que `up.sh` retome la sesión abierta al reintentar. **Ciclo QA real (sesión 1):** `terraform apply` de 29 recursos en 18 min 36 s, 2 nodos t3.medium `Ready` en `us-east-1a`/`us-east-1b`, 14 Kubernetes Secrets en `bm-apps` y la consulta de verificación devolvió 13 esquemas; `down.sh` destruyó todo en 6 min 51 s sin recursos huérfanos; costo estimado USD 0.13 (0.59 h). Ninguna restricción de la SCP ni de LabRole bloqueó EKS, los add-ons ni RDS. **Decisiones:** (1) `bm-schemas.sql` se ejecuta en un Job de Kubernetes (ConfigMap con el SQL y Secret con las contraseñas) en lugar de `kubectl run -i`, que en Windows depende del adjunto de stdin; (2) en RDS PostgreSQL 16.13, `createrole_self_grant` no crea la membresía del creador y `CREATE SCHEMA ... AUTHORIZATION` falla con "must be able to SET ROLE", así que `bm_create_service_schema` concede `GRANT <rol> TO current_user WITH SET TRUE, INHERIT TRUE` (C.4 actualizado). Observación: el kubectl local (1.34) queda 3 versiones menores por debajo del clúster; funcionó para este ciclo, pero conviene actualizarlo.
 
 ---
 
@@ -112,16 +113,16 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 - [ ] **[REQ-09] Contenedores:** Dockerfiles multi-stage por app (Go distroless, Java temurin-jre-alpine con capas Spring Boot, Node 22-alpine, Python 3.12-slim), BuildKit con caché e imágenes multi-arquitectura en Amazon ECR. | Branch: `infra/BM-17-persistent-stack` · `infra/docker-ecr` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: 14 repositorios ECR con escaneo on-push y retención de 5 imágenes (pila persistente, BM-17); faltan los Dockerfiles, Trivy, la publicación a ECR y la evidencia `EV-H1-01`.
   - [ ] QA: imagen Go < 25 MB, Java < 220 MB; Trivy sin CVE críticos.
   - [ ] PROD: escaneo ECR on-push activo; retención de 5 imágenes por repositorio; PROD solo despliega imágenes con tag de release.
-- [ ] **[REQ-12] Servicios AWS Core:** EKS, RDS PostgreSQL, DynamoDB, Lambda y Athena aprovisionados por Terraform con LabRole; secretos como Kubernetes Secrets generados desde las salidas de Terraform. | Branch: `infra/BM-17-persistent-stack` · `infra/aws-core-services` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: DynamoDB `bm-tracking-history` (PAY_PER_REQUEST, TTL, PITR) y bucket S3 de artefactos aplicados con LabRole (pila persistente, BM-17); faltan EKS, RDS, Lambda, Athena, los Kubernetes Secrets y la evidencia `EV-H1-01`.
+- [ ] **[REQ-12] Servicios AWS Core:** EKS, RDS PostgreSQL, DynamoDB, Lambda y Athena aprovisionados por Terraform con LabRole; secretos como Kubernetes Secrets generados desde las salidas de Terraform. | Branch: `infra/BM-17-persistent-stack` · `infra/BM-18-BM-19-ephemeral-stack` · `infra/aws-core-services` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: DynamoDB `bm-tracking-history` (PAY_PER_REQUEST, TTL, PITR) y bucket S3 de artefactos aplicados con LabRole (pila persistente, BM-17); EKS 1.37 (LabRole, soporte estándar), RDS PostgreSQL 16 `db.t4g.micro` con los 13 esquemas y un Kubernetes Secret de credenciales por servicio, creados por `up.sh` en el ciclo QA del 2026-12-01 (BM-18/BM-19); faltan Lambda, Athena, el `terraform plan` sin drift en CI y la evidencia `EV-H1-01`.
   - [ ] QA: `terraform plan` sin drift; EKS, RDS y DynamoDB operativos.
   - [ ] PROD: además, Lambda (miniaturas/exportación) y una consulta Athena sobre datos en S3 operativas.
-- [ ] **[REQ-13] IaC:** Terraform modular con pila persistente (`academy-persistent`) y pila efímera (`academy-ephemeral`), backend S3 con `use_lockfile`; scripts `bootstrap.sh`, `up.sh`, `down.sh` y `cost-meter.sh`. | Branch: `infra/BM-17-persistent-stack` · `infra/academy-terraform` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: pila `academy-persistent` aplicada, backend S3 con `use_lockfile` y `bootstrap.sh` (BM-17); faltan la pila `academy-ephemeral`, `up.sh`, `down.sh`, `cost-meter.sh`, `tflint`/`checkov` en CI y la evidencia `EV-H1-01`.
+- [ ] **[REQ-13] IaC:** Terraform modular con pila persistente (`academy-persistent`) y pila efímera (`academy-ephemeral`), backend S3 con `use_lockfile`; scripts `bootstrap.sh`, `up.sh`, `down.sh` y `cost-meter.sh`. | Branch: `infra/BM-17-persistent-stack` · `infra/BM-18-BM-19-ephemeral-stack` | Evidencia: `EV-H1-01` | **Estado: en curso** — hecho: pila `academy-persistent` aplicada, backend S3 con `use_lockfile` y `bootstrap.sh` (BM-17); pila `academy-ephemeral` (VPC, EKS, RDS, sin recursos IAM ni `aws_s3_bucket`) y scripts `up.sh` (`--profile`, `--infra-only`), `down.sh` y `cost-meter.sh` (BM-18/BM-19). Ciclo QA del 2026-12-01: `up.sh --profile integration --infra-only` ≈ 20 min, `down.sh` 6 min 51 s sin recursos huérfanos. Faltan `tflint`/`checkov` en CI, el ciclo completo con plataforma y servicios (BM-20/BM-21) y la evidencia `EV-H1-01`.
   - [ ] QA: `terraform validate`, `tflint` y `checkov` en CI; `up.sh --profile integration` en < 45 min; `down.sh` sin recursos huérfanos.
   - [ ] PROD: `up.sh --profile full` aplica la red privada con NAT y el NLB; `down.sh` sin recursos huérfanos (EKS, NLB, EBS, NAT, ENI).
-- [ ] **[REQ-18] Alta Disponibilidad:** VPC con subredes en 2 AZ (mínimo de EKS), nodos repartidos entre zonas, réplicas y PodDisruptionBudget en servicios críticos, readiness probes. | Branch: `infra/eks-high-availability` | Evidencia: `EV-H1-01`, `EV-H5-01`
+- [ ] **[REQ-18] Alta Disponibilidad:** VPC con subredes en 2 AZ (mínimo de EKS), nodos repartidos entre zonas, réplicas y PodDisruptionBudget en servicios críticos, readiness probes. | Branch: `infra/BM-18-BM-19-ephemeral-stack` · `infra/eks-high-availability` | Evidencia: `EV-H1-01`, `EV-H5-01` | **Estado: en curso** — hecho: VPC con subredes públicas y privadas en 2 AZ; en el ciclo QA del 2026-12-01, los 2 nodos quedaron `Ready` en `us-east-1a` y `us-east-1b`. Faltan réplicas, PodDisruptionBudget y readiness probes en los servicios críticos, la prueba de recuperación de pods y la evidencia.
   - [ ] QA: subredes y nodos en 2 AZ; los pods se recuperan solos al eliminarlos.
   - [ ] PROD: Order, Payment, Fleet, Tracking y Kong con ≥ 2 réplicas + PDB; borrar un pod o drenar un nodo durante k6 no produce errores 5xx sostenidos.
-- [ ] **[REQ-22] Orquestación:** Amazon EKS con Managed Node Group (LabRole) y autoescalado de pods con HPA + metrics-server. | Branch: `infra/eks-node-group-hpa` | Evidencia: `EV-H1-01`, `EV-H5-01`
+- [ ] **[REQ-22] Orquestación:** Amazon EKS con Managed Node Group (LabRole) y autoescalado de pods con HPA + metrics-server. | Branch: `infra/BM-18-BM-19-ephemeral-stack` · `infra/eks-node-group-hpa` | Evidencia: `EV-H1-01`, `EV-H5-01` | **Estado: en curso** — hecho: EKS con Managed Node Group t3.medium (LabRole, launch template con IMDSv2 y hop limit 2, AL2023), add-ons vpc-cni (prefix delegation + network policy), kube-proxy, coredns y ebs-csi; validado en QA el 2026-12-01 (2 nodos `Ready`). Faltan metrics-server, HPA y la evidencia.
   - [ ] QA: metrics-server y HPA desplegados; `kubectl get hpa` reporta métricas.
   - [ ] PROD: HPA escala `order-command-service` de 1 a 3 réplicas bajo k6; el node group escala de 3 a 4 nodos.
 
@@ -256,17 +257,17 @@ Nomenclatura de archivos: `EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp
 | N° Sesión | Fecha | Entorno | Horas | Costo Sesión (USD) | Costo Acumulado (USD) | Saldo Restante vs. tope (USD) | Estado |
 |---|---|---|---|---|---|---|---|
 | 0 | 2026-12-01 | Pila persistente (`bootstrap.sh`: ECR, S3, DynamoDB, estado Terraform) | — (permanente) | ≈ 0.00 (centavos al mes) | 0.00 | 20.00 | Aplicada |
-| 1 | — | QA (H1) | 2.5 (est.) | 0.55 (est.) | 0.55 | 19.45 | Planificado |
-| 2 | — | QA (H1) | 2.5 (est.) | 0.55 (est.) | 1.10 | 18.90 | Planificado |
-| 3 | — | QA (H2) | 2.5 (est.) | 0.55 (est.) | 1.65 | 18.35 | Planificado |
-| 4 | — | QA (H2) | 2.5 (est.) | 0.55 (est.) | 2.20 | 17.80 | Planificado |
-| 5 | — | QA (H3) | 2.5 (est.) | 0.55 (est.) | 2.75 | 17.25 | Planificado |
-| 6 | — | QA (H4) | 2.5 (est.) | 0.55 (est.) | 3.30 | 16.70 | Planificado |
-| 7 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 3.85 | 16.15 | Planificado |
-| 8 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 4.40 | 15.60 | Planificado |
-| 9 | — | PROD (ensayo general #1) | 3.0 (est.) | 1.02 (est.) | 5.42 | 14.58 | Planificado |
-| 10 | — | PROD (ensayo general #2, T − 2 días) | 3.0 (est.) | 1.02 (est.) | 6.44 | 13.56 | Planificado |
-| 11 | — | PROD (presentación final) | 8.0 (est.) | 2.72 (est.) | 9.16 | 10.84 | Planificado |
+| 1 | 2026-12-01 | QA (H1) — `up.sh --profile integration --infra-only` + `down.sh` (BM-18/BM-19) | 0.59 | 0.13 | 0.13 | 19.87 | Completada — sin recursos huérfanos |
+| 2 | — | QA (H1) | 2.5 (est.) | 0.55 (est.) | 0.68 | 19.32 | Planificado |
+| 3 | — | QA (H2) | 2.5 (est.) | 0.55 (est.) | 1.23 | 18.77 | Planificado |
+| 4 | — | QA (H2) | 2.5 (est.) | 0.55 (est.) | 1.78 | 18.22 | Planificado |
+| 5 | — | QA (H3) | 2.5 (est.) | 0.55 (est.) | 2.33 | 17.67 | Planificado |
+| 6 | — | QA (H4) | 2.5 (est.) | 0.55 (est.) | 2.88 | 17.12 | Planificado |
+| 7 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 3.43 | 16.57 | Planificado |
+| 8 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 3.98 | 16.02 | Planificado |
+| 9 | — | PROD (ensayo general #1) | 3.0 (est.) | 1.02 (est.) | 5.00 | 15.00 | Planificado |
+| 10 | — | PROD (ensayo general #2, T − 2 días) | 3.0 (est.) | 1.02 (est.) | 6.02 | 13.98 | Planificado |
+| 11 | — | PROD (presentación final) | 8.0 (est.) | 2.72 (est.) | 8.74 | 11.26 | Planificado |
 
 Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
@@ -274,15 +275,15 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
 | Concepto | Costo proyectado (USD) | Acumulado total (USD) | Saldo Restante vs. tope (USD) |
 |---|---|---|---|
-| Sesiones (subtotal 4.2) | 9.16 | 9.16 | 10.84 |
-| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 10.66 | 9.34 |
-| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 12.16 | 7.84 |
-| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 15.16 | 4.84 |
-| **Total proyectado** | **15.16** | **15.16** | **4.84** |
+| Sesiones (subtotal 4.2) | 8.74 | 8.74 | 11.26 |
+| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 10.24 | 9.76 |
+| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 11.74 | 8.26 |
+| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 14.74 | 5.26 |
+| **Total proyectado** | **14.74** | **14.74** | **5.26** |
 
 ### 4.4 Consumo real
 
-- Acumulado estimado (`cost-meter.sh report`): **USD 0.00** / tope interno USD 20.00
+- Acumulado estimado (`cost-meter.sh report`): **USD 0.13** (1 sesión, 0.59 h) / tope interno USD 20.00
 - Saldo Learner Lab: **USD 100.00**
 
 ---
