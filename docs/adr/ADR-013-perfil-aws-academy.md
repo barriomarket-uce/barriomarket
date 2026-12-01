@@ -13,7 +13,7 @@ QA y PROD viven exclusivamente en AWS Academy Learner Lab; no existe otro entorn
 - tipos de instancia pequeños, hasta tamaño medium;
 - credenciales temporales que se renuevan en cada sesión (≈ 4 h);
 - recursos que siguen facturando al terminar la sesión (plano de control EKS, NAT, balanceador, RDS);
-- un crédito de USD 100 que deshabilita el laboratorio al agotarse.
+- un crédito de USD 50 por laboratorio que lo deshabilita al agotarse (hay 10 laboratorios disponibles con el mismo saldo, cada uno en una cuenta AWS distinta).
 
 Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 
@@ -53,7 +53,7 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 - `bootstrap.sh` crea una vez la pila persistente (ECR, S3, DynamoDB y estado de Terraform con `use_lockfile`).
 - Cada ciclo: `up.sh` → validar → grabar evidencia → `down.sh` (respaldo `pg_dump` a S3, borrado del NLB, `terraform destroy` y verificación de recursos huérfanos). Nunca se deja el clúster encendido.
 - QA: `up.sh --profile integration`; PROD: `up.sh --profile full`.
-- Tope interno de **USD 20** del crédito de USD 100; `cost-meter.sh` bloquea nuevos despliegues al superar USD 18.
+- Tope interno de **USD 20** del crédito de USD 50 de cada laboratorio; `cost-meter.sh` bloquea nuevos despliegues al superar USD 18. Si un laboratorio se agota se cambia a otro: como es otra cuenta AWS, se vuelve a ejecutar `bootstrap.sh` y se vuelven a publicar las imágenes en ECR.
 - La versión de EKS debe estar en soporte estándar (el soporte extendido factura USD 0,60/h).
 
 **6. Controles compensatorios (§13.3)**

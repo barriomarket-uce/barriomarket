@@ -20,7 +20,8 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 | Servicios | Subconjunto del hito | Los 16 microservicios |
 
 - Ambos entornos son **efímeros**: `up.sh` → validar → grabar evidencia → `down.sh`. Nunca dejar el clúster encendido.
-- Tope de gasto: USD 20 de los USD 100 del laboratorio (`scripts/academy/cost-meter.sh` corta en USD 18).
+- Tope de gasto: USD 20 de los USD 50 de crédito de cada laboratorio (`scripts/academy/cost-meter.sh` corta en USD 18).
+- Hay 10 laboratorios disponibles con el mismo saldo. Si uno se agota se cambia de laboratorio; como cada laboratorio es una cuenta AWS distinta, hay que volver a ejecutar `scripts/academy/bootstrap.sh` (pila persistente nueva) y volver a publicar las imágenes en ECR.
 - Desarrollo diario: local con Docker Compose (`deploy/compose/`).
 
 ## Restricciones de AWS Academy (obligatorias en todo Terraform, Helm y código)
