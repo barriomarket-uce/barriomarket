@@ -22,19 +22,19 @@ prometheus:
 grafana:
   # deploy-platform.sh keeps the admin password in the monitoring-grafana Secret
   # across runs and passes it with --set grafana.adminPassword.
-  # Limits raised on the first QA cycle (BM-22): Grafana 13 and the k8s-sidecar 2.x
-  # watchers (all namespaces) were OOMKilled at 256Mi and 96Mi.
+  # Sized from the first QA cycle (BM-22): Grafana 13 and the k8s-sidecar 2.x watchers
+  # (all namespaces) were OOMKilled at 256Mi and 96Mi and used about 292Mi and 80Mi each.
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 320Mi
     limits:
       memory: 512Mi
   sidecar:
     resources:
       requests:
         cpu: 10m
-        memory: 32Mi
+        memory: 96Mi
       limits:
         memory: 256Mi
     dashboards:
