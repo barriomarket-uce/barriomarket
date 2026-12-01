@@ -45,6 +45,17 @@ variable "node_max" {
   default     = 4
 }
 
+variable "node_max_pods" {
+  description = "kubelet maxPods per node. With VPC CNI prefix delegation the recommended value for instances with fewer than 30 vCPUs is 110."
+  type        = number
+  default     = 110
+
+  validation {
+    condition     = var.node_max_pods >= 17 && var.node_max_pods <= 110
+    error_message = "The node_max_pods must be between 17 (ENI limit of a medium instance) and 110."
+  }
+}
+
 variable "nodes_in_public_subnets" {
   description = "true = QA (nodes in public subnets, no NAT Gateway); false = PROD (private nodes behind 1 NAT Gateway)."
   type        = bool

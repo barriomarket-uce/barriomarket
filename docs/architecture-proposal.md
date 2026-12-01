@@ -142,7 +142,7 @@ R = Responsable, A = Aprobador, C = Consultado, I = Informado.
 | Supuesto | Los tenants poseen RUC activo y certificado .p12 vigente | Validación en onboarding y alerta 30 días antes de vencimiento |
 | Riesgo alto | Indisponibilidad del SRI en horas pico tributarias | ACL con estado PENDING\_AUTHORIZATION y reintentos delegados al proveedor |
 | Riesgo alto | Olvidar destruir el clúster al cerrar la sesión del laboratorio | down.sh obligatorio y cost-meter.sh con corte en USD 18 (§13.11) |
-| Riesgo alto | Agotamiento del crédito de USD 100 | Tope interno de USD 20 y plan de consumo (§13.7) |
+| Riesgo alto | Agotamiento del crédito de USD 50 del laboratorio | Tope interno de USD 20 por laboratorio, plan de consumo (§13.7) y cambio a otro de los 10 laboratorios disponibles |
 | Riesgo medio | Expiración de las credenciales temporales (≈ 4 h) a mitad de un apply | Iniciar con más de 60 min de sesión restante; apply idempotente (§13.11) |
 | Riesgo medio | Memoria insuficiente en nodos t3.medium | Presupuesto de memoria (§13.4) y despliegue del subconjunto del hito en QA |
 | Riesgo medio | NLB, ENI o volúmenes EBS huérfanos bloquean el destroy | down.sh elimina primero el Service LoadBalancer y verifica recursos huérfanos (§13.11) |
@@ -1832,7 +1832,7 @@ Cada ADR registra la decisión tal como se implementa en AWS Academy Learner Lab
 
 ## 13.1 Propósito y Principio Rector
 
-QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (acceso por Canvas), bajo sus restricciones de IAM y un crédito de USD 100; no existe otro entorno en la nube. El desarrollo diario se hace en Local con Docker Compose. Este capítulo define cómo se construye, valida, evidencia y presenta la plataforma dentro del laboratorio; los artefactos ejecutables están en el Anexo C.
+QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (acceso por Canvas), bajo sus restricciones de IAM y un crédito de USD 50 por laboratorio (hay 10 laboratorios disponibles con el mismo saldo); no existe otro entorno en la nube. El desarrollo diario se hace en Local con Docker Compose. Este capítulo define cómo se construye, valida, evidencia y presenta la plataforma dentro del laboratorio; los artefactos ejecutables están en el Anexo C.
 
 | **Entorno** | **Rama** | **Comando** | **Infraestructura** | **Uso** |
 | --- | --- | --- | --- | --- |
@@ -1861,7 +1861,7 @@ La arquitectura hexagonal (Capítulo 5) es lo que permite esta sustitución sin 
 | Credenciales | Temporales; se renuevan en cada sesión del laboratorio (≈ 4 h) | Los scripts verifican aws sts get-caller-identity antes de cada operación |
 | Fin de sesión | Las instancias EC2 en ejecución pueden detenerse, pero el plano de control EKS, el NAT Gateway, el balanceador y RDS **pueden seguir facturando** | Política obligatoria: **nunca dejar el clúster encendido al cerrar la sesión**; terraform destroy al final de cada ciclo |
 | EKS Auto Mode / Karpenter | Requieren crear roles, iam:PassRole sobre roles específicos, colas SQS de interrupción y permisos IRSA | Se usa un **Managed Node Group** tradicional (ADR-007) |
-| Presupuesto | Al agotarse el crédito el laboratorio se deshabilita y los recursos pueden eliminarse | Tope interno de USD 20 con medidor de sesión (Anexo C) |
+| Presupuesto | Crédito de USD 50 por laboratorio; al agotarse, el laboratorio se deshabilita y los recursos pueden eliminarse. Hay 10 laboratorios disponibles con el mismo saldo, cada uno en una cuenta AWS distinta | Tope interno de USD 20 por laboratorio con medidor de sesión (Anexo C). Al cambiar de laboratorio se vuelve a ejecutar bootstrap.sh (pila persistente nueva) y se vuelven a publicar las imágenes en ECR |
 
 Las restricciones del Learner Lab cambian con el tiempo. Antes de cada hito se revisa el README del laboratorio vigente en Canvas y se registra cualquier diferencia en docs/PROGRESS.md.
 
@@ -1990,7 +1990,7 @@ Se eliminan los VPC Interface Endpoints (USD 0,01/h cada uno por AZ) y se conser
 | Reserva para imprevistos (destroy fallido, reintentos) | — | — | — | 3,00 |
 | **Total proyectado** |  |  |  | **≈ 15,16** |
 
-El total proyectado (≈ USD 15) queda por debajo del tope de USD 20 y equivale a menos del 20% del crédito de USD 100. El script scripts/academy/cost-meter.sh (Anexo C) acumula horas por sesión y detiene el flujo si el gasto estimado supera USD 18.
+El total proyectado (≈ USD 15) queda por debajo del tope de USD 20 y equivale a ≈ 30% del crédito de USD 50 de un laboratorio. El script scripts/academy/cost-meter.sh (Anexo C) acumula horas por sesión y detiene el flujo si el gasto estimado supera USD 18.
 
 ## 13.8 Estrategia de Desarrollo Incremental
 
@@ -2068,7 +2068,7 @@ PROD se levanta desde main con up.sh --profile full únicamente para los dos ens
 | Memoria insuficiente en t3.medium | Media | Medio | Presupuesto de memoria (13.4), límites estrictos, despliegue parcial por hito en QA |
 | Pérdida del estado de Terraform | Baja | Alto | Backend S3 con versionado y bloqueo nativo (use\_lockfile) en la pila persistente |
 | Expiración de credenciales a mitad de un apply | Media | Medio | Iniciar operaciones con más de 60 min de sesión restante; apply es idempotente y se puede reanudar |
-| Agotamiento del crédito de USD 100 | Baja | Crítico | Tope interno de USD 20 y medidor de sesión |
+| Agotamiento del crédito de USD 50 del laboratorio | Baja | Crítico | Tope interno de USD 20 y medidor de sesión; si ocurre, cambio a otro de los 10 laboratorios, nuevo bootstrap.sh y nueva publicación de imágenes en ECR |
 
 ## 13.12 Alternativas Descartadas y Fuera de Alcance
 
@@ -2682,6 +2682,8 @@ WHERE r.rolname LIKE 'svc\\_%'
 ORDER BY n.nspname;
 
 ## C.5 Plataforma In-Cluster
+
+**Implementación (BM-20).** Los archivos del repositorio son la referencia vigente; respecto de los fragmentos de esta sección cambian: (1) desde Strimzi 1.0 la única API soportada es kafka.strimzi.io/v1, así que kafka.yaml usa v1 y no lleva las anotaciones strimzi.io/kraft ni strimzi.io/node-pools; (2) deploy-platform.sh fija versiones exactas (metrics-server chart 3.14.0, Strimzi 1.3.1, RabbitMQ Cluster Operator 2.23.3, Kong chart 3.4.1, kube-prometheus-stack 94.4.0) y las imágenes eclipse-mosquitto:2.1.4-alpine, apicurio/apicurio-registry:3.3.6 y amazon/aws-cli:2.43.1; (3) para que la plataforma quepa en QA con 2 microservicios, Kafka pide 768 MiB (límite 1 GiB), el operador de Strimzi 256 MiB y el de RabbitMQ 128 MiB; (4) en QA el proxy de Kong es ClusterIP (sin NLB); (5) el launch template de los nodos fija maxPods 110 con un NodeConfig de nodeadm (C.3).
 
 ### C.5.1 Kafka con Strimzi (infra/k8s/academy/kafka.yaml)
 
@@ -3853,7 +3855,7 @@ El medidor estima el gasto a partir de las tarifas del Capítulo 13.7; la cifra 
 
 ## C.9 Publicación de Imágenes desde GitHub Actions (.github/workflows/academy-publish.yml)
 
-Las credenciales del laboratorio son temporales; al inicio de cada sesión se cargan como secretos del repositorio con gh secret set AWS\_ACCESS\_KEY\_ID, AWS\_SECRET\_ACCESS\_KEY y AWS\_SESSION\_TOKEN, y el flujo se dispara manualmente.
+Las credenciales del laboratorio son temporales; al inicio de cada sesión se cargan como secretos del repositorio con gh secret set AWS\_ACCESS\_KEY\_ID, AWS\_SECRET\_ACCESS\_KEY y AWS\_SESSION\_TOKEN, y el flujo se dispara manualmente. **Implementación (BM-21):** el workflow del repositorio agrega el input tag (por defecto el SHA corto, el mismo que despliega up.sh, en lugar de github.sha), verifica la sesión con aws sts get-caller-identity antes de publicar, prepara QEMU para las imágenes multi-arquitectura y documenta en su cabecera los comandos gh secret set de PowerShell. Al cambiar de laboratorio (otra cuenta AWS) se cargan las credenciales nuevas y se vuelve a publicar.
 
 name: academy-publish
 on:
@@ -3918,7 +3920,7 @@ jobs:
 
 | ID | Fecha | Hito | REQ | Entorno | Enlace | Commit | Duración ciclo | Costo estimado (USD) | Saldo Learner Lab (USD) |
 |---|---|---|---|---|---|---|---|---|---|
-| EV-H0-01 | 2026-11-24 | H0 | REQ-01, REQ-07 | Local | (enlace al video) | a1b2c3d | — | 0,00 | 100,00 |
+| EV-H0-01 | 2026-11-24 | H0 | REQ-01, REQ-07 | Local | (enlace al video) | a1b2c3d | — | 0,00 | 50,00 |
 | EV-H1-01 | 2026-11-28 | H1 | REQ-13, REQ-18, REQ-22 | QA | (enlace al video) | d4e5f6a | 2 h 20 min | 0,51 | 99,45 |
 
 # Aprobación del Acta de Constitución Técnica

@@ -1,0 +1,101 @@
+# Eclipse Mosquitto 2 MQTT broker for couriers (ADR-006). Credentials come from the
+# mosquitto-auth Secret created by scripts/academy/deploy-platform.sh (Annex C.5.2).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mosquitto-config
+  namespace: bm-messaging
+data:
+  mosquitto.conf: |
+    listener 1883
+    protocol mqtt
+    allow_anonymous false
+    password_file /mosquitto/auth/passwd
+    persistence false
+    max_queued_messages 1000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mosquitto
+  namespace: bm-messaging
+  labels:
+    app: mosquitto
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mosquitto
+  template:
+    metadata:
+      labels:
+        app: mosquitto
+    spec:
+      initContainers:
+        - name: passwd
+          image: eclipse-mosquitto:2.1.4-alpine
+          command:
+            - sh
+            - -c
+            - >-
+              mosquitto_passwd -b -c /mosquitto/auth/passwd "$MQTT_USER" "$MQTT_PASSWORD" &&
+              chown mosquitto:mosquitto /mosquitto/auth/passwd &&
+              chmod 0700 /mosquitto/auth/passwd
+          envFrom:
+            - secretRef:
+                name: mosquitto-auth
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: auth
+              mountPath: /mosquitto/auth
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2.1.4-alpine
+          ports:
+            - name: mqtt
+              containerPort: 1883
+          readinessProbe:
+            tcpSocket:
+              port: mqtt
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: mqtt
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /mosquitto/config/mosquitto.conf
+              subPath: mosquitto.conf
+            - name: auth
+              mountPath: /mosquitto/auth
+      volumes:
+        - name: config
+          configMap:
+            name: mosquitto-config
+        - name: auth
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mosquitto
+  namespace: bm-messaging
+spec:
+  selector:
+    app: mosquitto
+  ports:
+    - name: mqtt
+      port: 1883
+      targetPort: mqtt

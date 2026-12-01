@@ -1,0 +1,4 @@
+# Lint/template scenario: chart defaults with only the image set (no HPA, no PDB).
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/catalog-service
+  tag: 6f706ef

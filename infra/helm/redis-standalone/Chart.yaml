@@ -1,0 +1,6 @@
+apiVersion: v2
+name: redis-standalone
+description: Standalone Redis with the official image for AWS Academy (cache, geo and pub/sub)
+type: application
+version: 0.1.0
+appVersion: "7.4"

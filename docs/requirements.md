@@ -1,6 +1,6 @@
 # Matriz de Requerimientos Técnicos
  
-**Entornos:** QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (`us-east-1`, LabRole, crédito USD 100, tope interno USD 20). Ambos son efímeros (`apply → validar → destroy`). El desarrollo diario es local con Docker Compose.
+**Entornos:** QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (`us-east-1`, LabRole, crédito USD 50 por laboratorio, tope interno USD 20). Ambos son efímeros (`apply → validar → destroy`). El desarrollo diario es local con Docker Compose.
  
 - **QA** = `scripts/academy/up.sh --profile integration` — rama `qa`, 2 nodos EKS t3.medium, sin NAT ni balanceador (acceso por `kubectl port-forward`), servicios del hito en curso.
 - **PROD** = `scripts/academy/up.sh --profile full` — rama `main`, 3–4 nodos EKS t3.medium, 1 NAT, NLB público delante de Kong, los 16 microservicios, HPA bajo carga.
