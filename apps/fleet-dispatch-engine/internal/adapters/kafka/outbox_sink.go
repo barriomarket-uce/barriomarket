@@ -87,13 +87,9 @@ func (s *OutboxSink) toRecord(ctx context.Context, row ports.OutboxRecord) (*kgo
 		return nil, err
 	}
 	return &kgo.Record{
-		Topic: row.Topic,
-		Key:   []byte(row.TenantID),
-		Value: encoded,
-		Headers: []kgo.RecordHeader{
-			{Key: "eventId", Value: []byte(row.EventID)},
-			{Key: "eventType", Value: []byte(row.EventType)},
-			{Key: "tenantId", Value: []byte(row.TenantID)},
-		},
+		Topic:   row.Topic,
+		Key:     []byte(row.TenantID),
+		Value:   encoded,
+		Headers: outboxHeaders(row),
 	}, nil
 }

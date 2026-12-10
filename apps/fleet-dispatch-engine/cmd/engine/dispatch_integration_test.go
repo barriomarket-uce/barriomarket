@@ -45,7 +45,7 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	if err := env.pool.QueryRow(ctx, "SELECT version, dirty FROM fleet.schema_migrations").Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 || dirty {
+	if version != 2 || dirty {
 		t.Fatalf("schema_migrations version=%d dirty=%v", version, dirty)
 	}
 	rows, err := env.pool.Query(ctx, `SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'fleet' ORDER BY 1`)
@@ -67,7 +67,7 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	}
 
 	// Migrations are idempotent: a second run (another replica) changes nothing.
-	if v, err := postgres.Migrate(env.db); err != nil || v != 1 {
+	if v, err := postgres.Migrate(env.db); err != nil || v != 2 {
 		t.Fatalf("second migration: version %d err %v", v, err)
 	}
 
@@ -77,13 +77,17 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := repo.CreateIfAbsent(ctx, trip)
+	trace := ports.Trace{CorrelationID: "it-corr-repo", CausationID: uuid.NewString()}
+	created, err := repo.CreateIfAbsent(ctx, trip, trace)
 	if err != nil || !created {
 		t.Fatalf("create: %v %v", created, err)
 	}
+	if _, stored, err := repo.Get(ctx, trip.ID); err != nil || stored != trace {
+		t.Fatalf("trace stored %+v, want %+v (err %v)", stored, trace, err)
+	}
 	again := *trip
 	again.ID = uuid.NewString()
-	if created, err := repo.CreateIfAbsent(ctx, &again); err != nil || created {
+	if created, err := repo.CreateIfAbsent(ctx, &again, ports.Trace{}); err != nil || created {
 		t.Fatalf("UNIQUE(order_id) not enforced: created=%v err=%v", created, err)
 	}
 
@@ -92,7 +96,7 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	assign := func(t *testing.T, tr *domain.Trip) error {
 		t.Helper()
 		return repo.WithinTx(ctx, func(ctx context.Context) error {
-			locked, err := repo.Get(ctx, tr.ID)
+			locked, _, err := repo.Get(ctx, tr.ID)
 			if err != nil {
 				return err
 			}
@@ -116,7 +120,7 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	second, _ := domain.NewTrip(uuid.NewString(), uuid.NewString(), "tenant-it", areaWarmUp, areaWarmUp, now)
-	if _, err := repo.CreateIfAbsent(ctx, second); err != nil {
+	if _, err := repo.CreateIfAbsent(ctx, second, ports.Trace{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := assign(t, second); !errors.Is(err, ports.ErrCourierHasActiveTrip) {
@@ -152,9 +156,19 @@ func TestIntegrationHU01AssignsNearestCourier(t *testing.T) {
 	far.expectNoOffer(t, 300*time.Millisecond)
 
 	near.respond(t, offer.TripID, true)
-	assigned := env.awaitFleetEvent(t, order.OrderID, "CourierAssigned", 15*time.Second).(*events.CourierAssigned)
+	value, rec := env.awaitFleetRecord(t, order.OrderID, "CourierAssigned", 15*time.Second)
+	assigned := value.(*events.CourierAssigned)
 	if assigned.CourierID != near.id || assigned.TripID != offer.TripID || assigned.TenantID != order.TenantID {
 		t.Fatalf("CourierAssigned %+v", assigned)
+	}
+	// BM-31: CourierAssigned inherits the correlation id of OrderReadyForPickup and is caused by it.
+	for key, want := range map[string]string{
+		"correlationId": correlationOf(order), "causationId": order.EventID, "orderId": order.OrderID,
+		"tenantId": order.TenantID, "eventType": "CourierAssigned", "eventId": assigned.EventID,
+	} {
+		if got := header(rec, key); got != want {
+			t.Errorf("CourierAssigned header %s=%q, want %q", key, got, want)
+		}
 	}
 
 	status, courierID := env.tripStatus(t, order.OrderID)
@@ -221,9 +235,14 @@ func TestIntegrationNoCandidatesPublishesDispatchFailed(t *testing.T) {
 	order := env.orderReady(areaEmpty)
 	env.produce(t, order)
 
-	failed := env.awaitFleetEvent(t, order.OrderID, "DispatchFailed", 15*time.Second).(*events.DispatchFailed)
+	value, rec := env.awaitFleetRecord(t, order.OrderID, "DispatchFailed", 15*time.Second)
+	failed := value.(*events.DispatchFailed)
 	if failed.Reason != domain.ReasonNoCourierAvailable || failed.OffersMade != 0 || failed.TenantID != order.TenantID {
 		t.Fatalf("DispatchFailed %+v", failed)
+	}
+	if header(rec, "correlationId") != correlationOf(order) || header(rec, "causationId") != order.EventID ||
+		header(rec, "orderId") != order.OrderID {
+		t.Fatalf("DispatchFailed headers %v", rec.Headers)
 	}
 	if status, _ := env.tripStatus(t, order.OrderID); status != "FAILED_NO_COURIER" {
 		t.Fatalf("trip status %s", status)
@@ -295,7 +314,11 @@ func (e *itEnv) orderReady(pickup domain.GeoPoint) events.OrderReadyForPickup {
 	}
 }
 
-// produce publishes the event the way order-command-service does (Confluent wire format, key tenantId).
+// correlationOf is the correlation id that produce sends with the event of the order.
+func correlationOf(order events.OrderReadyForPickup) string { return "it-corr-" + order.OrderID }
+
+// produce publishes the event the way order-command-service does (Confluent wire format, key
+// tenantId, eventType, eventId and correlationId headers).
 func (e *itEnv) produce(t *testing.T, order events.OrderReadyForPickup) {
 	t.Helper()
 	ctx := context.Background()
@@ -310,7 +333,11 @@ func (e *itEnv) produce(t *testing.T, order events.OrderReadyForPickup) {
 	defer client.Close()
 	if err := client.ProduceSync(ctx, &kgo.Record{
 		Topic: kafka.OrderReadyTopic, Key: []byte(order.TenantID), Value: value,
-		Headers: []kgo.RecordHeader{{Key: "eventType", Value: []byte("OrderReadyForPickup")}},
+		Headers: []kgo.RecordHeader{
+			{Key: "eventType", Value: []byte("OrderReadyForPickup")},
+			{Key: "eventId", Value: []byte(order.EventID)},
+			{Key: "correlationId", Value: []byte(correlationOf(order))},
+		},
 	}).FirstErr(); err != nil {
 		t.Fatal(err)
 	}
@@ -319,6 +346,13 @@ func (e *itEnv) produce(t *testing.T, order events.OrderReadyForPickup) {
 // awaitFleetEvent reads fleet-events from the start and decodes, through the registry, the event of
 // the given type for the order.
 func (e *itEnv) awaitFleetEvent(t *testing.T, orderID, eventType string, timeout time.Duration) any {
+	t.Helper()
+	value, _ := e.awaitFleetRecord(t, orderID, eventType, timeout)
+	return value
+}
+
+// awaitFleetRecord is awaitFleetEvent that also returns the Kafka record (for its headers).
+func (e *itEnv) awaitFleetRecord(t *testing.T, orderID, eventType string, timeout time.Duration) (any, *kgo.Record) {
 	t.Helper()
 	client, err := kgo.NewClient(kgo.SeedBrokers(e.brokers...), kgo.ConsumeTopics(kafka.FleetEventsTopic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
@@ -361,7 +395,7 @@ func (e *itEnv) awaitFleetEvent(t *testing.T, orderID, eventType string, timeout
 				if string(rec.Key) == "" {
 					t.Fatalf("%s without key", eventType)
 				}
-				return target
+				return target, rec
 			}
 		}
 	}

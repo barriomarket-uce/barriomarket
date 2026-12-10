@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"sort"
 	"sync"
@@ -224,19 +223,24 @@ func (n *fakeNotifier) offers() []sentOffer {
 type memStore struct {
 	mu     sync.Mutex
 	trips  map[string]domain.Trip
+	traces map[string]ports.Trace // tripID
 	byOrd  map[string]string
 	offers map[string]domain.Offer // tripID/courierID
 	events []domain.Event
 }
 
 func newMemStore() *memStore {
-	return &memStore{trips: map[string]domain.Trip{}, byOrd: map[string]string{}, offers: map[string]domain.Offer{}}
+	return &memStore{trips: map[string]domain.Trip{}, traces: map[string]ports.Trace{}, byOrd: map[string]string{},
+		offers: map[string]domain.Offer{}}
 }
 
 func (m *memStore) clone() *memStore {
 	c := newMemStore()
 	for k, v := range m.trips {
 		c.trips[k] = v
+	}
+	for k, v := range m.traces {
+		c.traces[k] = v
 	}
 	for k, v := range m.byOrd {
 		c.byOrd[k] = v
@@ -279,29 +283,31 @@ func (r *fakeRepo) WithinTx(ctx context.Context, fn func(ctx context.Context) er
 	return nil
 }
 
-func (r *fakeRepo) CreateIfAbsent(_ context.Context, t *domain.Trip) (bool, error) {
+func (r *fakeRepo) CreateIfAbsent(_ context.Context, t *domain.Trip, trace ports.Trace) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.state.byOrd[t.OrderID]; ok {
 		return false, nil
 	}
 	r.state.trips[t.ID] = *t
+	r.state.traces[t.ID] = trace
 	r.state.byOrd[t.OrderID] = t.ID
 	return true, nil
 }
 
-func (r *fakeRepo) Get(ctx context.Context, id string) (*domain.Trip, error) {
+func (r *fakeRepo) Get(ctx context.Context, id string) (*domain.Trip, ports.Trace, error) {
 	if r.failGet != nil {
-		return nil, r.failGet
+		return nil, ports.Trace{}, r.failGet
 	}
-	t, ok := r.store(ctx).trips[id]
+	s := r.store(ctx)
+	t, ok := s.trips[id]
 	if !ok {
-		return nil, ports.ErrTripNotFound
+		return nil, ports.Trace{}, ports.ErrTripNotFound
 	}
-	return &t, nil
+	return &t, s.traces[id], nil
 }
 
-func (r *fakeRepo) ClaimDue(ctx context.Context, now time.Time, stale time.Duration) (*domain.Trip, error) {
+func (r *fakeRepo) ClaimDue(ctx context.Context, now time.Time, stale time.Duration) (*domain.Trip, ports.Trace, error) {
 	s := r.store(ctx)
 	ids := make([]string, 0, len(s.trips))
 	for id := range s.trips {
@@ -311,10 +317,10 @@ func (r *fakeRepo) ClaimDue(ctx context.Context, now time.Time, stale time.Durat
 	for _, id := range ids {
 		t := s.trips[id]
 		if t.OfferExpired(now) || (t.Status == domain.TripSearching && now.Sub(t.UpdatedAt) > stale) {
-			return &t, nil
+			return &t, s.traces[id], nil
 		}
 	}
-	return nil, nil
+	return nil, ports.Trace{}, nil
 }
 
 func (r *fakeRepo) Update(ctx context.Context, t *domain.Trip) error {
@@ -437,6 +443,7 @@ type fixture struct {
 	repo     *fakeRepo
 	clock    *fakeClock
 	metrics  *fakeMetrics
+	logs     *logRecorder
 }
 
 func newFixture(cfg DispatchConfig) *fixture {
@@ -448,11 +455,12 @@ func newFixture(cfg DispatchConfig) *fixture {
 		repo:     newFakeRepo(),
 		clock:    newFakeClock(),
 		metrics:  newFakeMetrics(),
+		logs:     &logRecorder{},
 	}
 	svc, err := NewDispatchService(Deps{
 		Geo: f.geo, Couriers: f.couriers, Notifier: f.notifier, Trips: f.repo, Publisher: f.repo,
 		Clock: f.clock, IDs: &seqIDs{}, Metrics: f.metrics,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log: slog.New(f.logs),
 	}, cfg)
 	if err != nil {
 		panic(err)
@@ -464,8 +472,54 @@ func newFixture(cfg DispatchConfig) *fixture {
 func (f *fixture) orderReady(orderID string) ports.OrderReady {
 	return ports.OrderReady{
 		EventID: "evt-" + orderID, OrderID: orderID, TenantID: "tenant-1",
+		CorrelationID: "corr-" + orderID, CausationID: "evt-" + orderID,
 		Pickup:     domain.GeoPoint{Lat: -0.1807, Lon: -78.4678},
 		Dropoff:    domain.GeoPoint{Lat: -0.19, Lon: -78.49},
 		ReceivedAt: f.clock.Now().Add(-50 * time.Millisecond),
 	}
+}
+
+// ---------------------------------------------------------------- logs
+
+type loggedRecord struct {
+	level slog.Level
+	msg   string
+	attrs map[string]string
+}
+
+// logRecorder is a slog.Handler that keeps every record, at every level.
+type logRecorder struct {
+	mu      sync.Mutex
+	records []loggedRecord
+}
+
+func (h *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *logRecorder) Handle(_ context.Context, r slog.Record) error {
+	attrs := map[string]string{}
+	r.Attrs(func(a slog.Attr) bool {
+		attrs[a.Key] = a.Value.String()
+		return true
+	})
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append(h.records, loggedRecord{level: r.Level, msg: r.Message, attrs: attrs})
+	return nil
+}
+
+func (h *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h *logRecorder) WithGroup(string) slog.Handler { return h }
+
+// find returns the records with the message.
+func (h *logRecorder) find(msg string) []loggedRecord {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []loggedRecord
+	for _, r := range h.records {
+		if r.msg == msg {
+			out = append(out, r)
+		}
+	}
+	return out
 }

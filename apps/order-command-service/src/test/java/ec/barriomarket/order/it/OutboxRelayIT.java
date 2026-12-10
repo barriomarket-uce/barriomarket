@@ -72,6 +72,7 @@ class OutboxRelayIT extends AbstractIntegrationTest {
         assertThat(KafkaTestConsumer.header(record, "tenantId")).isEqualTo(tenant);
         assertThat(KafkaTestConsumer.header(record, "eventId")).isEqualTo(event.getEventId());
         assertThat(KafkaTestConsumer.header(record, "correlationId")).isEqualTo("corr-relay-it");
+        assertThat(KafkaTestConsumer.header(record, "orderId")).isEqualTo(orderId);
 
         // All four events of the order are marked as published, in id order
         Long unpublished = jdbc.sql("SELECT count(*) FROM outbox_events WHERE aggregate_id = :id AND published_at IS NULL")

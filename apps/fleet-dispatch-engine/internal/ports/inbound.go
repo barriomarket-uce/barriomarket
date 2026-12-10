@@ -16,6 +16,12 @@ type OrderReady struct {
 	TenantID string
 	Pickup   domain.GeoPoint
 	Dropoff  domain.GeoPoint
+	// CorrelationID comes from the correlationId header of the record; the trip and its events
+	// inherit it.
+	CorrelationID string
+	// CausationID is the eventId of the record (the header, or the payload when the header is
+	// missing).
+	CausationID string
 	// ReceivedAt is the Kafka record timestamp: dispatch_assignment_seconds starts there.
 	ReceivedAt time.Time
 }
@@ -44,4 +50,9 @@ type OfferExpiryUseCase interface {
 type CourierPresenceUseCase interface {
 	UpdateAvailability(ctx context.Context, courierID string, availability domain.Availability) error
 	UpdatePosition(ctx context.Context, courierID string, position domain.GeoPoint) error
+}
+
+// Trace returns the trace the trip created for this event inherits.
+func (e OrderReady) Trace() Trace {
+	return Trace{CorrelationID: e.CorrelationID, CausationID: e.CausationID}
 }

@@ -18,20 +18,22 @@ func (s *DispatchService) HandleOfferResponse(ctx context.Context, courierID, tr
 		assigned bool
 		rejected bool
 		next     proposal
+		ref      tripRef
 	)
 	dctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
 	err := s.Trips.WithinTx(dctx, func(ctx context.Context) error {
-		trip, err := s.Trips.Get(ctx, tripID)
+		trip, trace, err := s.Trips.Get(ctx, tripID)
 		if errors.Is(err, ports.ErrTripNotFound) {
-			s.Log.Info("offer response for an unknown trip ignored", "tripId", tripID, "courierId", courierID)
+			s.Log.Debug("offer response for an unknown trip ignored", "tripId", tripID, "courierId", courierID)
 			return nil
 		}
 		if err != nil {
 			return err
 		}
+		ref = newTripRef(trip, trace)
 		if trip.Status != domain.TripProposed || trip.CourierID != courierID {
-			s.Log.Info("stale offer response ignored", "tripId", tripID, "courierId", courierID, "status", trip.Status)
+			s.Log.Debug("stale offer response ignored", append(ref.attrs(courierID), "status", trip.Status)...)
 			return nil
 		}
 		offer, err := s.Trips.Offer(ctx, tripID, courierID)
@@ -40,7 +42,7 @@ func (s *DispatchService) HandleOfferResponse(ctx context.Context, courierID, tr
 		}
 		now := s.Clock.Now()
 		if trip.OfferExpired(now) {
-			s.Log.Info("late offer response ignored", "tripId", tripID, "courierId", courierID)
+			s.Log.Debug("late offer response ignored", ref.attrs(courierID)...)
 			return nil
 		}
 
@@ -66,7 +68,7 @@ func (s *DispatchService) HandleOfferResponse(ctx context.Context, courierID, tr
 				return nil
 			}
 			// The courier already holds a trip: treat the acceptance as a rejection.
-			s.Log.Warn("acceptance from a courier with an active trip treated as rejection", "tripId", tripID, "courierId", courierID)
+			s.Log.Warn("acceptance from a courier with an active trip treated as rejection", ref.attrs(courierID)...)
 		}
 
 		if err := trip.Reopen(courierID, now); err != nil {
@@ -91,13 +93,15 @@ func (s *DispatchService) HandleOfferResponse(ctx context.Context, courierID, tr
 	case assigned:
 		s.Metrics.OfferOutcome(domain.OfferAccepted)
 		if err := s.Couriers.MarkAssigned(context.WithoutCancel(ctx), courierID, tripID); err != nil {
-			s.Log.Warn("courier state not updated after assignment", "courierId", courierID, "error", err)
+			s.Log.Warn("courier state not updated after assignment", append(ref.attrs(courierID), "error", err)...)
 		}
-		s.Log.Info("courier assigned", "tripId", tripID, "courierId", courierID)
+		s.Log.Info("offer accepted", ref.attrs(courierID)...)
+		s.Log.Info("trip assigned", ref.attrs(courierID)...)
 	case rejected:
 		s.Metrics.OfferOutcome(domain.OfferRejected)
 		s.releaseLock(ctx, proposal{locked: true, courierID: courierID, tripID: tripID})
-		s.afterCommit(tripID, next)
+		s.Log.Info("offer rejected", ref.attrs(courierID)...)
+		s.afterCommit(ref, next)
 	}
 	return nil
 }

@@ -79,7 +79,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   `RequestContextResolver` reads them; with REQ-05 they will come from the JWT claims validated by
   Kong.
 - **Correlation:** `X-Correlation-Id` is optional and generated when absent. It goes to the logs (MDC)
-  and to the Kafka headers.
+  and to the Kafka headers of the events the request causes (see [Tracing](#tracing)).
 - **Errors:** RFC 9457 problem details. `400` for validation or missing headers, `404` when the order
   does not exist for the tenant, `409` for an invalid transition or a concurrent update.
 
@@ -91,9 +91,39 @@ The Avro schemas live in [`libs/contracts/avro/order`](../../libs/contracts/avro
 - **Common fields:** `eventId`, `orderId`, `tenantId`, `orderVersion` and `occurredAt` (timestamp-millis).
 - **Amounts:** decimal strings with scale 2, in USD.
 - **Record key:** `tenantId`.
-- **Headers:** `eventId`, `eventType`, `tenantId` and `correlationId`.
+- **Headers:** `eventId`, `eventType`, `tenantId`, `orderId` and `correlationId` (see [Tracing](#tracing)).
 - **Wire format:** Confluent (magic byte + schema id). Subjects follow `TopicRecordNameStrategy`
   (`<topic>-<record full name>`), because `order-events` carries several record types.
+
+## Tracing
+
+Three ids, each with one job (BM-31):
+
+| Id | Follows | Where it comes from |
+|---|---|---|
+| `correlationId` | One request across the services | `X-Correlation-Id`, generated when absent; every event caused by the request inherits it |
+| `orderId` | The whole life cycle of the order | The order; it is in every log line about the order and in every Kafka record |
+| `causationId` | Which event caused another one | The `eventId` of the cause (set by consumers such as `fleet-dispatch-engine`) |
+
+Each step of an order is its own request, so the events of one order carry different
+`correlationId` values: follow an order by `orderId`, and a request by `correlationId`.
+
+- **Kafka headers:** `eventId`, `eventType`, `tenantId`, `orderId` and `correlationId`.
+- **MDC:** `correlationId` (`CorrelationIdFilter`), `tenantId` and `orderId` (`OrderMdcInterceptor`,
+  from the header and the route). The relay runs outside the request, so it puts the values of the
+  outbox row (plus `eventId`) in the MDC while it publishes that row.
+- **INFO lines:**
+  - `Order command applied: command=AcceptOrder orderId=… tenantId=… status=PAID->ACCEPTED version=2 correlationId=…`,
+    logged after the commit by `Slf4jOrderCommandLog` (port `OrderCommandLog`, so `application`
+    stays framework-free).
+  - `Outbox event published: eventType=… eventId=… orderId=… topic=… partition=… offset=…`.
+- **Format:** plain text locally, with `[corr=… order=… tenant=…]` on every line
+  (`logging.pattern.correlation`); ECS JSON in AWS Academy, which carries the whole MDC.
+
+```powershell
+docker compose -f deploy/compose/docker-compose.yml logs order-command-service fleet-dispatch-engine |
+  Select-String <orderId>
+```
 
 ## Configuration
 

@@ -92,7 +92,8 @@ index. Until `TripCompleted` exists (H3), each courier can take a single trip.
 6. **Outbox relay** (`app.OutboxRelayService`, every 500 ms; same design as order-command-service, ADR-003).
    - Advisory lock `0x424D464C454554` ("BMFLEET").
    - Ordered batch, stopping at the first failure.
-   - The kafka `OutboxSink` publishes Avro records with `TopicRecordNameStrategy`; key `tenantId`.
+   - The kafka `OutboxSink` publishes Avro records with `TopicRecordNameStrategy`; key `tenantId`;
+     headers in [Tracing](#tracing).
 
 ## Contracts
 
@@ -121,6 +122,30 @@ so each message is handled by one replica.
 
 The in-cluster Redis uses `allkeys-lru`. If it ever fills up, a lock or a position may be evicted
 (ADR-004, risk).
+
+## Tracing
+
+Same rule as order-command-service (BM-31):
+
+| Id | Follows | In fleet-dispatch-engine |
+|---|---|---|
+| `correlationId` | One request across the services | Read from the `correlationId` header of `OrderReadyForPickup`; the trip and its events inherit it |
+| `orderId` | The whole life cycle of the order | In every lifecycle log line and as a header of every `fleet-events` record |
+| `causationId` | Which event caused another one | The `eventId` of the `OrderReadyForPickup` that created the trip (header, or payload as fallback) |
+
+- **Consumer:** the trace travels in `ports.OrderReady` (`CorrelationID`, `CausationID`); `domain`
+  does not know about it.
+- **Persistence (migration 2, nullable columns):** `trips.correlation_id` and `trips.causation_id`
+  keep the trace, because the reaper and the offer responses run outside the original event. Each
+  outbox row copies `order_id`, `correlation_id` and `causation_id` from its trip when it is
+  appended. Values longer than 128 characters are dropped, so a bad header never blocks a partition.
+- **Kafka headers of `CourierAssigned` and `DispatchFailed`:** `eventId`, `eventType`, `tenantId`,
+  `orderId`, `correlationId` and `causationId` (the last three only when known; rows written before
+  migration 2 carry none).
+- **INFO logs** (JSON, with `orderId`, `tripId`, `courierId`, `tenantId` and `correlationId`):
+  `offer published`, `offer accepted`, `offer rejected`, `offer expired`, `trip assigned` and
+  `trip failed: no courier available`. Duplicates, stale or late answers and deferred dispatches are
+  DEBUG (`LOG_LEVEL=DEBUG` shows them); warnings and startup lines are unchanged.
 
 ## Metrics
 

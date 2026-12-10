@@ -17,6 +17,7 @@ import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
 import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
+import ec.barriomarket.order.ports.out.OrderCommandApplied;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +27,7 @@ import java.time.ZoneOffset;
 import static ec.barriomarket.order.domain.model.OrderFixtures.NOW;
 import static ec.barriomarket.order.domain.model.OrderFixtures.TENANT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OrderApplicationServicesTest {
@@ -33,6 +35,7 @@ class OrderApplicationServicesTest {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private InMemoryOrderRepository repository;
     private RecordingEventPublisher publisher;
+    private RecordingCommandLog commandLog;
     private CreateOrderService create;
     private ConfirmPaymentService pay;
     private AcceptOrderService accept;
@@ -43,11 +46,12 @@ class OrderApplicationServicesTest {
     void setUp() {
         repository = new InMemoryOrderRepository();
         publisher = new RecordingEventPublisher();
-        create = new CreateOrderService(repository, publisher, new OrderPricingPolicy(), clock);
-        pay = new ConfirmPaymentService(repository, publisher, clock);
-        accept = new AcceptOrderService(repository, publisher, clock);
-        ready = new MarkOrderReadyService(repository, publisher, clock);
-        cancel = new CancelOrderService(repository, publisher, clock);
+        commandLog = new RecordingCommandLog();
+        create = new CreateOrderService(repository, publisher, commandLog, new OrderPricingPolicy(), clock);
+        pay = new ConfirmPaymentService(repository, publisher, commandLog, clock);
+        accept = new AcceptOrderService(repository, publisher, commandLog, clock);
+        ready = new MarkOrderReadyService(repository, publisher, commandLog, clock);
+        cancel = new CancelOrderService(repository, publisher, commandLog, clock);
     }
 
     private OrderId createOrder() {
@@ -105,5 +109,45 @@ class OrderApplicationServicesTest {
     void unknownOrderIsNotFound() {
         assertThatThrownBy(() -> pay.confirmPayment(new ConfirmPaymentCommand(OrderId.newId(), TENANT, null)))
                 .isInstanceOf(OrderNotFoundException.class);
+    }
+
+    @Test
+    void logsEveryAppliedCommandWithTransitionAndNewVersion() {
+        OrderId id = createOrder();
+        pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        accept.accept(new AcceptOrderCommand(id, TENANT));
+        ready.markReady(new MarkOrderReadyCommand(id, TENANT));
+
+        assertThat(commandLog.applied)
+                .extracting(OrderCommandApplied::command, OrderCommandApplied::from, OrderCommandApplied::to,
+                        OrderCommandApplied::version)
+                .containsExactly(
+                        tuple("CreateOrder", null, OrderStatus.CREATED, 0L),
+                        tuple("ConfirmPayment", OrderStatus.CREATED, OrderStatus.PAID, 1L),
+                        tuple("AcceptOrder", OrderStatus.PAID, OrderStatus.ACCEPTED, 2L),
+                        tuple("MarkOrderReady", OrderStatus.ACCEPTED, OrderStatus.READY_FOR_PICKUP, 3L));
+        assertThat(commandLog.applied).allSatisfy(applied -> {
+            assertThat(applied.orderId()).isEqualTo(id);
+            assertThat(applied.tenantId()).isEqualTo(TENANT);
+        });
+    }
+
+    @Test
+    void logsCancellation() {
+        OrderId id = createOrder();
+        cancel.cancel(new CancelOrderCommand(id, TENANT, "Out of stock"));
+
+        assertThat(commandLog.applied.getLast())
+                .isEqualTo(new OrderCommandApplied("CancelOrder", id, TENANT, OrderStatus.CREATED,
+                        OrderStatus.CANCELLED, 1L));
+    }
+
+    @Test
+    void rejectedCommandIsNotLogged() {
+        OrderId id = createOrder();
+
+        assertThatThrownBy(() -> ready.markReady(new MarkOrderReadyCommand(id, TENANT)))
+                .isInstanceOf(InvalidOrderTransitionException.class);
+        assertThat(commandLog.applied).extracting(OrderCommandApplied::command).containsExactly("CreateOrder");
     }
 }

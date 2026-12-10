@@ -88,6 +88,11 @@ outbox:
     batch-size: 1000
     fixed-delay-ms: 3600000
 
+# Trace of every line in the plain-text logs (the ECS logs of the academy profile carry the whole MDC)
+logging:
+  pattern:
+    correlation: "[corr=%X{correlationId:-} order=%X{orderId:-} tenant=%X{tenantId:-}] "
+
 springdoc:
   api-docs:
     version: openapi_3_1

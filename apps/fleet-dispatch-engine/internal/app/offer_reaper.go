@@ -31,6 +31,7 @@ func (s *DispatchService) ProcessDueTrips(ctx context.Context, limit int) (int, 
 func (s *DispatchService) processOneDue(ctx context.Context) (bool, error) {
 	var (
 		claimed        *domain.Trip
+		ref            tripRef
 		expiredCourier string
 		next           proposal
 	)
@@ -38,11 +39,12 @@ func (s *DispatchService) processOneDue(ctx context.Context) (bool, error) {
 	defer cancel()
 	err := s.Trips.WithinTx(dctx, func(ctx context.Context) error {
 		now := s.Clock.Now()
-		trip, err := s.Trips.ClaimDue(ctx, now, s.cfg.StaleSearching)
+		trip, trace, err := s.Trips.ClaimDue(ctx, now, s.cfg.StaleSearching)
 		if err != nil || trip == nil {
 			return err
 		}
 		claimed = trip
+		ref = newTripRef(trip, trace)
 		if trip.OfferExpired(now) {
 			offer, err := s.Trips.Offer(ctx, trip.ID, trip.CourierID)
 			if err != nil {
@@ -70,7 +72,7 @@ func (s *DispatchService) processOneDue(ctx context.Context) (bool, error) {
 		if claimed == nil {
 			return false, fmt.Errorf("claim due trip: %w", err)
 		}
-		s.Log.Warn("due trip not processed; retried on the next tick", "tripId", claimed.ID, "error", err)
+		s.Log.Warn("due trip not processed; retried on the next tick", append(ref.attrs(""), "error", err)...)
 		return true, nil
 	}
 	if claimed == nil {
@@ -79,9 +81,9 @@ func (s *DispatchService) processOneDue(ctx context.Context) (bool, error) {
 	if expiredCourier != "" {
 		s.Metrics.OfferOutcome(domain.OfferExpired)
 		s.releaseLock(ctx, proposal{locked: true, courierID: expiredCourier, tripID: claimed.ID})
-		s.Log.Info("offer expired", "tripId", claimed.ID, "courierId", expiredCourier)
+		s.Log.Info("offer expired", ref.attrs(expiredCourier)...)
 	}
-	s.afterCommit(claimed.ID, next)
+	s.afterCommit(ref, next)
 	return true, nil
 }
 
