@@ -1,0 +1,132 @@
+# Local development environment (Annex C.7). Not a deployment target: QA and PROD run in AWS Academy.
+#
+#   docker compose --profile infra up -d                       # PostGIS, Kafka (+ topics), Apicurio, Redis
+#   docker compose --profile infra --profile apps up -d --build
+#   docker compose --profile infra --profile apps down -v
+#
+# RabbitMQ, Mosquitto, DynamoDB Local and Mailpit are added with their first consumer.
+name: barriomarket
+
+services:
+  # ------------------------------------------------------------------ infra
+  postgres:
+    # PostGIS image: infra/sql/bm-schemas.sql creates the postgis extension, as on RDS
+    image: postgis/postgis:16-3.5-alpine
+    profiles: [infra]
+    environment:
+      POSTGRES_DB: barriomarket
+      POSTGRES_USER: bm_admin
+      POSTGRES_PASSWORD: bm-local-admin
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../../infra/sql/bm-schemas.sql:/schemas/bm-schemas.sql:ro
+      # Runs after the postgis init script of the image (10_postgis.sh)
+      - ./init/01-schemas.sh:/docker-entrypoint-initdb.d/20-bm-schemas.sh:ro
+    healthcheck:
+      # svc_order_cmd only exists once bm-schemas.sql has run
+      test: ["CMD-SHELL", "pg_isready -U bm_admin -d barriomarket && psql -U bm_admin -d barriomarket -tAc \"SELECT 1 FROM pg_roles WHERE rolname = 'svc_order_cmd'\" | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.3.2
+    profiles: [infra]
+    ports: ["29092:29092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are created explicitly by kafka-init, as the Strimzi KafkaTopics do in EKS
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # One-shot job: same topics, partitions and retention as infra/k8s/academy/kafka.yaml
+  kafka-init:
+    image: apache/kafka:4.3.2
+    profiles: [infra]
+    depends_on:
+      kafka: { condition: service_healthy }
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        bin=/opt/kafka/bin/kafka-topics.sh
+        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-ready-topic --partitions 6 --replication-factor 1 --config retention.ms=86400000
+        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-events --partitions 6 --replication-factor 1
+        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic billing-events --partitions 3 --replication-factor 1
+        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events
+    healthcheck:
+      disable: true
+
+  apicurio:
+    # In-memory storage, like the in-cluster registry (empty after every restart)
+    image: apicurio/apicurio-registry:3.3.6
+    profiles: [infra]
+    ports: ["8085:8080"]
+    healthcheck:
+      # Quarkus management interface
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    profiles: [infra]
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ------------------------------------------------------------------ apps
+  order-command-service:
+    profiles: [apps]
+    build:
+      context: ../..
+      dockerfile: apps/order-command-service/Dockerfile
+    image: barriomarket/order-command-service:local
+    restart: unless-stopped
+    mem_limit: 512m
+    ports: ["8081:8080"]
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: barriomarket
+      DB_USER: svc_order_cmd
+      DB_PASSWORD: dev_order_cmd
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      apicurio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+
+volumes:
+  pgdata: {}

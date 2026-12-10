@@ -34,13 +34,21 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      # Java for the Maven projects (the nx-maven plugin runs mvnw while computing the project graph)
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
       - run: npm ci
 
       - uses: nrwl/nx-set-shas@v4
         with:
           main-branch-name: ${{ github.base_ref || github.ref_name }}
 
-      - run: npx nx affected -t lint test build --parallel=3
+      # integration-test uses Testcontainers with the Docker engine of the runner
+      - run: npx nx affected -t lint test integration-test build --parallel=3
 
   commitlint:
     name: commitlint

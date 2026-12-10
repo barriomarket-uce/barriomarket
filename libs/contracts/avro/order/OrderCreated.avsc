@@ -1,0 +1,32 @@
+{
+  "type": "record",
+  "name": "OrderCreated",
+  "namespace": "ec.barriomarket.order.events.v1",
+  "doc": "A customer placed an order. Published on order-events. Amounts are decimal strings with scale 2 in USD.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "orderVersion", "type": "long", "doc": "Aggregate version after the change (optimistic locking)"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "customerId", "type": "string"},
+    {"name": "currency", "type": "string", "default": "USD"},
+    {"name": "lines", "type": {"type": "array", "items": {
+      "type": "record",
+      "name": "OrderLineItem",
+      "fields": [
+        {"name": "productId", "type": "string"},
+        {"name": "name", "type": "string"},
+        {"name": "unitPrice", "type": "string"},
+        {"name": "quantity", "type": "int"}
+      ]
+    }}},
+    {"name": "deliveryFee", "type": "string"},
+    {"name": "discount", "type": "string"},
+    {"name": "total", "type": "string"},
+    {"name": "pickupLat", "type": "double"},
+    {"name": "pickupLon", "type": "double"},
+    {"name": "dropoffLat", "type": "double"},
+    {"name": "dropoffLon", "type": "double"}
+  ]
+}

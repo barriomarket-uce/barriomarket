@@ -1,0 +1,176 @@
+# order-command-service
+
+Write side of the **Core Order** bounded context (CQRS): checkout and the order state machine.
+Every change stores the order and its domain event in the same PostgreSQL transaction
+(**transactional outbox**); a relay publishes the events to Kafka as Avro records registered in
+Apicurio. Reads (order history, order status) belong to `order-query-service`, so this API has no
+`GET` endpoints.
+
+- Java 21, Spring Boot 3.5.16, Maven Wrapper 3.9.16 (`mvnw` at the repository root)
+- PostgreSQL 16, schema `order_write` (role `svc_order_cmd`, created by `infra/sql/bm-schemas.sql`)
+- Kafka 4.3 (`order-events`, `order-ready-topic`), Avro with Apicurio Registry 3.3 (Confluent-compatible API)
+
+## Architecture (hexagonal)
+
+```
+ec.barriomarket.order
+├── domain        Order aggregate, OrderStatus state machine, Money, events, OrderPricingPolicy (plain Java)
+├── ports
+│   ├── in        CreateOrder, ConfirmPayment, AcceptOrder, MarkOrderReady, CancelOrder use cases
+│   └── out       OrderRepository, DomainEventPublisher
+├── application   One service per use case (no Spring annotations)
+└── adapters
+    ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context, correlation id
+    ├── out/persistence   JPA entities with @Version, OrderRepositoryAdapter
+    ├── out/messaging     Outbox (Avro JSON payload), OutboxRelay, OutboxCleanup, metrics
+    └── config            Bean wiring and the transactional decorators (TransactionTemplate)
+```
+
+`ArchitectureTest` (ArchUnit) enforces the rules. `domain` depends on no framework, `ports` only on
+`domain`, and `application` only on `domain` and `ports`. Only `adapters` use adapters or the
+generated Avro classes, and there are no cycles.
+
+### State machine
+
+```
+CREATED -> PAID -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP -> ASSIGNED -> IN_TRANSIT -> DELIVERED
+   any status before IN_TRANSIT -> CANCELLED        PAID -> REJECTED
+```
+
+READY_FOR_PICKUP is only reachable from ACCEPTED or PREPARING.
+total = sum(lines) + deliveryFee − discount, and is never below zero.
+
+### Transactional outbox and relay
+
+1. **Outbox write.** The use case runs inside a `TransactionTemplate` (READ COMMITTED). It stores the
+   order (optimistic locking with `@Version`) and inserts one row per event in `outbox_events`. The
+   payload is the Avro JSON encoding of the event. Kafka and the registry are not contacted in this step.
+2. **Relay.** `OutboxRelay` runs every 500 ms. Each cycle is one transaction:
+   1. Take `pg_try_advisory_xact_lock`, so only one replica publishes.
+   2. Lock the oldest pending rows (`ORDER BY id … FOR UPDATE`).
+   3. Send them without blocking, then call `flush()` and check the results in id order.
+   4. Mark the rows up to the first failure as published. The failed row gets `attempts + 1` and
+      `last_error`, and the rest are retried on the next cycle.
+   5. If a `send()` throws or returns an already failed future (Kafka down), stop sending for this
+      cycle.
+3. **Delivery guarantees.** Delivery is at least once, so consumers deduplicate on `eventId`. While
+   Kafka is unavailable, events wait in the outbox: readiness does not depend on Kafka.
+4. **Cleanup.** Published rows older than 7 days are deleted in batches.
+5. **Metrics.**
+   - `outbox_backlog_events` counts pending rows. A growing value means the relay is blocked on an event.
+   - `outbox_publish_latency_seconds` is the time from `occurred_at` to the confirmed publication.
+
+## REST API
+
+Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1). Swagger UI is at
+`/swagger-ui.html` and the generated document at `/v3/api-docs`.
+
+| Method and path | Effect | Event |
+|---|---|---|
+| `POST /api/v1/orders` | Place an order → `201` + `Location` | `OrderCreated` → `order-events` |
+| `POST /api/v1/orders/{id}/payment-confirmation` | CREATED → PAID → `204` | `OrderPaid` → `order-events` |
+| `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
+| `POST /api/v1/orders/{id}/ready` | ACCEPTED/PREPARING → READY_FOR_PICKUP → `204` | `OrderReadyForPickup` → `order-ready-topic` |
+| `POST /api/v1/orders/{id}/cancellation` | → CANCELLED (before IN_TRANSIT) → `204` | `OrderCancelled` → `order-events` |
+
+- **Interim endpoint:** `payment-confirmation` stands in for the `PaymentCaptured` event until
+  `payment-service` publishes it. A Kafka listener will then call the same use case.
+- **Identity headers:** `X-Tenant-Id` (every request) and `X-Customer-Id` (create). Only
+  `RequestContextResolver` reads them; with REQ-05 they will come from the JWT claims validated by
+  Kong.
+- **Correlation:** `X-Correlation-Id` is optional and generated when absent. It goes to the logs (MDC)
+  and to the Kafka headers.
+- **Errors:** RFC 9457 problem details. `400` for validation or missing headers, `404` when the order
+  does not exist for the tenant, `409` for an invalid transition or a concurrent update.
+
+## Events
+
+The Avro schemas live in [`libs/contracts/avro/order`](../../libs/contracts/avro/order) (namespace
+`ec.barriomarket.order.events.v1`).
+
+- **Common fields:** `eventId`, `orderId`, `tenantId`, `orderVersion` and `occurredAt` (timestamp-millis).
+- **Amounts:** decimal strings with scale 2, in USD.
+- **Record key:** `tenantId`.
+- **Headers:** `eventId`, `eventType`, `tenantId` and `correlationId`.
+- **Wire format:** Confluent (magic byte + schema id). Subjects follow `TopicRecordNameStrategy`
+  (`<topic>-<record full name>`), because `order-events` carries several record types.
+
+## Configuration
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_NAME` | `localhost`, `5432`, `barriomarket` | Secret `db-order-command-service` in EKS (no `DB_PORT`) |
+| `DB_USER`, `DB_PASSWORD` | `svc_order_cmd`, `dev_order_cmd` | |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:29092` | |
+| `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` | Apicurio Confluent-compatible API |
+| `SPRING_PROFILES_ACTIVE` | — | `local` (Compose, `sslmode=disable`, text logs) or `academy` (RDS, `sslmode=require`, JSON logs) |
+
+- **Probes:** `/actuator/health/liveness` and `/actuator/health/readiness`. Readiness includes the
+  database but not Kafka.
+- **Metrics:** `/actuator/prometheus`.
+- **Connection pool:** at most 5 connections, because 13 services share one `db.t4g.micro`.
+
+## Run locally
+
+Prerequisites: JDK 21, Docker Desktop, Node 22 (`npm ci` at the repository root).
+
+PowerShell, from the repository root:
+
+```powershell
+# Infrastructure: PostGIS 16 with the 13 schemas, Kafka 4.3 + topics, Apicurio, Redis
+docker compose -f deploy/compose/docker-compose.yml --profile infra up -d
+
+# Option 1: the service in Docker (host port 8081)
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build
+
+# Option 2: the service from source (port 8080)
+.\mvnw.cmd -pl :order-command-service spring-boot:run "-Dspring-boot.run.profiles=local"
+
+# Place an order and move it to READY_FOR_PICKUP
+$h = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-Customer-Id' = 'customer-1' }
+$body = '{"lines":[{"productId":"SKU-1","name":"Seco de pollo","unitPrice":4.50,"quantity":2}],"deliveryFee":1.50,"discount":0.00,"pickup":{"lat":-0.2105,"lon":-78.4910},"deliveryAddress":{"street":"Av. Amazonas N24-03","reference":"Lobby","lat":-0.1807,"lon":-78.4678}}'
+$order = Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/orders -Headers $h -ContentType 'application/json' -Body $body
+foreach ($step in 'payment-confirmation', 'acceptance', 'ready') {
+  Invoke-RestMethod -Method Post -Uri "http://localhost:8081/api/v1/orders/$($order.orderId)/$step" -Headers $h
+}
+
+# Stop everything and delete the volumes
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
+```
+
+## Build and test with Nx
+
+```powershell
+npx nx show project order-command-service
+npx nx run order-command-service:build              # mvnw package -DskipTests
+npx nx run order-command-service:test               # unit + ArchUnit tests (surefire)
+npx nx run order-command-service:integration-test   # Testcontainers *IT (failsafe); Docker must be running
+npx nx run order-command-service:docker-build       # barriomarket/order-command-service:local
+```
+
+The Maven targets are chained (`test` depends on `build`, `integration-test` on `test`), so they never
+run at the same time on `target/`.
+
+- **Integration tests:** they start PostGIS 16 with the real `infra/sql/bm-schemas.sql`, Kafka 4.3.2
+  and Apicurio 3.3.6.
+- **Contract drift:** `OpenApiDriftIT` fails when `openapi.yaml` differs from the generated document.
+  Regenerate it with:
+
+  ```powershell
+  .\mvnw.cmd -pl :order-command-service verify -DskipUnitTests "-Dit.test=OpenApiDriftIT" "-Dopenapi.regenerate=true"
+  ```
+
+- **ECR publishing:** `docker-push` builds the multi-arch image (linux/amd64, linux/arm64) and pushes
+  `${ECR_REGISTRY}/barriomarket/order-command-service:${IMAGE_TAG}`. It is run by
+  `.github/workflows/academy-publish.yml`.
+
+## Deployment (AWS Academy)
+
+Helm values: [`infra/helm/values/academy/order-command-service.yaml`](../../infra/helm/values/academy/order-command-service.yaml)
+(chart `infra/helm/bm-service`).
+
+- **Resources:** requests 150m CPU and 384 MiB; memory limit 512 MiB.
+- **JVM:** `-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m`.
+- **Probes:** a startup probe gives the JVM about 3 min before liveness applies.
+- **Scaling:** HPA from 1 to 3 replicas at 60% CPU. Only one replica relays the outbox at a time
+  (advisory lock).

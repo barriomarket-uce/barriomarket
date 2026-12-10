@@ -65,6 +65,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      # Java for the Maven projects (the nx-maven plugin runs mvnw while computing the project graph)
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
       - run: npm ci
 
       - uses: nrwl/nx-set-shas@v4
