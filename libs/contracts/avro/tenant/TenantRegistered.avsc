@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "TenantRegistered",
+  "namespace": "ec.barriomarket.tenant.events.v1",
+  "doc": "A GLOBAL_ADMIN registered a merchant (tenant). It starts ACTIVE. Published on tenant-events.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "tenantId", "type": "string", "doc": "Tenant id (UUID); also the Kafka record key"},
+    {"name": "tenantVersion", "type": "long", "doc": "Aggregate version after the change; consumers ignore versions they already applied"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "tradeName", "type": "string", "doc": "Trade name of the merchant"},
+    {"name": "ruc", "type": "string", "doc": "Ecuadorian taxpayer id (13 digits, validated)"},
+    {"name": "plan", "type": "string", "doc": "Plan tier: BASIC or PRO"},
+    {"name": "status", "type": "string", "doc": "Status after the registration: ACTIVE"}
+  ]
+}

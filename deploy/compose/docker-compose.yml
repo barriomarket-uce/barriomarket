@@ -74,7 +74,8 @@ services:
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-events --partitions 6 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic billing-events --partitions 3 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic fleet-events --partitions 6 --replication-factor 1
-        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events
+        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic tenant-events --partitions 3 --replication-factor 1 --config retention.ms=-1
+        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events,tenant-events
     healthcheck:
       disable: true
 
