@@ -185,7 +185,7 @@
   - **Infraestructura academy:** KafkaTopic `fleet-events` en `kafka.yaml`; values `infra/helm/values/academy/fleet-dispatch-engine.yaml` (requests 100m/64Mi, límite 128Mi, `GOMEMLIMIT=100MiB`, HPA 1–3, PDB desactivado, Secrets `db-fleet-dispatch-engine` y `mqtt-fleet-dispatch-engine`). `up.sh` crea `mqtt-fleet-dispatch-engine` (`MQTT_USERNAME`/`MQTT_PASSWORD`) en `bm-apps` a partir de `mosquitto-auth` de `bm-messaging`, de forma idempotente.
   - **Presupuesto de memoria QA (requests):** de los 1.468 MiB libres para microservicios, 2 servicios Java (768 MiB) y `fleet-dispatch-engine` (64 MiB) dejan **636 MiB**.
   - **Validación estática:** shellcheck 0.11.0 y `bash -n` de `up.sh`; `helm lint` y `helm template` con los values nuevos; kubeconform 0.8.0 estricto con Kubernetes 1.37.0 y el CRD de Strimzi `v1` (9 recursos válidos); actionlint 1.7.12 sin hallazgos.
-  - **Pendientes de PRs anteriores cerrados aquí:** línea de atribución de IA quitada de la plantilla de PR; valores por defecto de `DB_USER`/`DB_PASSWORD` movidos a `application-local.yml` (IT de `order-command-service` en verde); texto de REQ-05 alineado con ADR-014; REQ-05 y REQ-23 "En curso" en `requirements.md`.
+  - **Pendientes de PRs anteriores cerrados aquí:** ítem redundante del Checklist quitado de la plantilla de PR; valores por defecto de `DB_USER`/`DB_PASSWORD` movidos a `application-local.yml` (IT de `order-command-service` en verde); texto de REQ-05 alineado con ADR-014; REQ-05 y REQ-23 "En curso" en `requirements.md`.
   - **Riesgo:** Redis usa `allkeys-lru`; si se llena, puede expulsar un lock o una posición (ADR-004).
   - **Pendiente:** despliegue en QA con imagen en ECR, servidor gRPC `DispatchService` (H3), `TripCompleted` (H3), dashboard de Grafana y evidencias.
 
