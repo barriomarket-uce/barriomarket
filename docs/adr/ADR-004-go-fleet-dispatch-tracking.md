@@ -15,7 +15,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 ## Decisión
 
-`fleet-dispatch-engine` y `tracking-service` se implementan en **Go 1.23**:
+`fleet-dispatch-engine` y `tracking-service` se implementan en **Go 1.27** (versión fijada en `go.work` y en la imagen `golang:1.27-alpine`; antes Go 1.23, actualizada en BM-24):
 
 - `fleet-dispatch-engine`: consumidor Kafka de `order-ready-topic`, servidor gRPC (`dispatch.proto`), índice Redis Geo y publicación de ofertas por MQTT; la asignación usa fan-out/fan-in con goroutines (`internal/app/dispatch_service.go`) y estrategias de puntuación intercambiables (`scoreFn`).
 - `tracking-service`: suscriptor MQTT y servidor WebSocket hacia el cliente; guarda el historial de forma asíncrona en DynamoDB `bm-tracking-history`.
@@ -39,3 +39,28 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 - Un cuarto runtime en el monorepo, con su toolchain y reglas de arquitectura propias.
 - El código gRPC se genera desde `libs/contracts/proto` para Go y para Java; los cambios de contrato se validan con `buf breaking`.
+
+## Implementación (BM-24)
+
+`apps/fleet-dispatch-engine` (módulo `github.com/barriomarket/fleet-dispatch-engine`) concreta la decisión para HU-01 con estas elecciones:
+
+- **Kafka:** cliente franz-go (`kgo`), grupo `fleet-dispatch-engine` sobre `order-ready-topic`. Una goroutine por partición asignada procesa sus registros en orden y hace commit del offset después de procesarlos; las particiones avanzan en paralelo. La idempotencia la da `UNIQUE(order_id)` en `fleet.trips`.
+- **Avro:** hamba/avro v2 con su cliente de registry sobre la API ccompat v7 de Apicurio (formato Confluent: byte mágico + id de esquema). Los structs se generan con `avrogen` desde `libs/contracts/avro` y una prueba compara sus fingerprints con los `.avsc`. Los eventos propios (`CourierAssigned`, `DispatchFailed`) van al tópico nuevo `fleet-events` con `TopicRecordNameStrategy` y autorregistro.
+- **Presencia por MQTT:** el estado (`couriers/{id}/status`, con Last Will `OFFLINE`) y la telemetría (`couriers/{id}/telemetry`, QoS 0) se reciben con suscripciones compartidas `$share/fleet-dispatch-engine/...`, de modo que cada mensaje lo procesa una sola réplica. Los mensajes de un mismo repartidor van siempre al mismo worker, lo que preserva su orden.
+- **Respuesta a la oferta por MQTT y no por gRPC-Web:** el repartidor responde en `couriers/{id}/offer-responses` (`{tripId, accepted}`) por la misma conexión MQTT por la que recibe la oferta. El servidor gRPC `DispatchService` (`dispatch.proto`) pasa a H3, cuando exista un cliente que lo use.
+- **Contratos MQTT:** `libs/contracts/mqtt/topics.md` y un JSON Schema por payload, validados en el adaptador antes de llegar a los casos de uso.
+- **Vencimiento de ofertas en Postgres:** un reaper (ticker de 1 s) reclama los trips con la oferta vencida o atascados en `SEARCHING` con `FOR UPDATE SKIP LOCKED`, de modo que varias réplicas no procesan el mismo trip. La oferta vence a los 20 s; sin más candidatos, el trip pasa a `FAILED_NO_COURIER` y se publica `DispatchFailed`.
+- **Outbox en Go:** misma tabla que BM-23 y mismo relevo que el ADR-003 (lock consultivo propio, `0x424D464C454554` = "BMFLEET"; lote ordenado; se detiene en el primer fallo y registra `attempts` y `last_error`).
+- **Claves Redis** (prefijo `fleet:`):
+
+  | Clave | Tipo | Contenido |
+  |---|---|---|
+  | `fleet:geo:available` | GEO | Solo repartidores `ONLINE`; se consulta con `GEOSEARCH` (3 km, `COUNT 50`, `ASC`) |
+  | `fleet:courier:{id}` | HASH | `status`, `load`, `rating`, `lat`, `lon`, `lastSeen` (TTL 24 h) |
+  | `fleet:lock:courier:{id}` | STRING | `tripId` de la oferta en curso, `SET NX PX 20000`; se libera con compare-and-delete en Lua |
+
+- **Invariante:** un repartidor tiene como máximo un trip `ASSIGNED`, como regla de dominio y como índice único parcial. Hasta que exista `TripCompleted` (H3), cada repartidor recibe un solo trip.
+- **Arquitectura:** `.go-arch-lint.yml` (go-arch-lint v1.19.3, fijado en `tools.mod`) impide que el dominio dependa de otros paquetes, que los puertos dependan de algo distinto del dominio y que un adaptador importe otro adaptador.
+- **Imagen:** distroless `static-debian12:nonroot` fijada por digest y binario estático (`CGO_ENABLED=0`, `-trimpath`, `-s -w`): 12,2 MB comprimida, por debajo del objetivo de 25 MB.
+
+**Riesgo:** el Redis in-cluster usa `maxmemory 256mb` con `allkeys-lru`. Si se llena, puede expulsar un lock (otra réplica podría ofertar al mismo repartidor; la base de datos sigue impidiendo la doble asignación) o la posición de un repartidor (deja de ser candidato hasta su siguiente telemetría). Se vigila el uso de memoria de Redis; si se acerca al límite, se separa la memoria de `fleet:` o se cambia la política a `volatile-lru`.

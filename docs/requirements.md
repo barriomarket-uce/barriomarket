@@ -9,7 +9,7 @@ Los Capítulos 1–12 de `docs/architecture-proposal.md` (Karpenter, Transit Gat
 | ID | Requerimiento | Descripción / Tecnología | Verificación QA (AWS Academy) | Verificación PROD (AWS Academy) | Estado |
 |---|---|---|---|---|---|
 | REQ-01 | Mono Repo | Gestión unificada mediante Nx | `nx graph` sin ciclos; `nx affected` solo construye lo impactado | `main` compila hermético; caché remoto ≥ 70% | ⏳ En curso |
-| REQ-02 | Lenguajes & Frameworks | Java 21 + Spring Boot, Go 1.23, Node 22 + TS, Python 3.12 | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS | ⏳ En curso |
+| REQ-02 | Lenguajes & Frameworks | Java 21 + Spring Boot, Go 1.27, Node 22 + TS, Python 3.12 | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS | ⏳ En curso |
 | REQ-03 | Multiplataforma | Web, Mobile, Desktop (Roles y Permisos) | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD | 🔴 Pendiente |
 | REQ-04 | Microservicios | 16 microservicios independientes (mínimo 10) | Servicios del hito desplegados por separado | 16 Helm releases independientes | 🔴 Pendiente |
 | REQ-05 | Seguridad | JWT RS256 emitidos por Amazon Cognito (`tenant_id` agregado por una Lambda Pre Token Generation) y validados en Kong OSS con la clave pública fija del pool (ADR-014); RBAC por claims, rate limiting y CORS en Kong, NetworkPolicy IMDS, acceso a datos por port-forward; Cloudflare opcional con dominio propio | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo | ⏳ En curso |
