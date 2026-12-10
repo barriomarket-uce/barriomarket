@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Histogram } from '../lib/histogram.js';
-import { evaluateLoad, readK6Summary, type LoadObservation } from './evaluate.js';
+import { durationSeconds, evaluateLoad, readK6Summary, type LoadObservation } from './evaluate.js';
 
 const FAST: Histogram = {
   buckets: [
@@ -54,8 +54,23 @@ describe('readK6Summary', () => {
     });
   });
 
+  it('normalises RATE per TIME_UNIT to flows per second', () => {
+    const summary = { runId: 'slow1', rate: 1, timeUnit: '4s', metrics: {} };
+    expect(readK6Summary(summary).rate).toBe(0.25);
+  });
+
   it('rejects a summary without runId', () => {
     expect(() => readK6Summary({ metrics: {} })).toThrow(/runId/);
+  });
+});
+
+describe('durationSeconds', () => {
+  it('parses the k6 durations accepted by TIME_UNIT', () => {
+    expect(durationSeconds('1s')).toBe(1);
+    expect(durationSeconds('4s')).toBe(4);
+    expect(durationSeconds('500ms')).toBe(0.5);
+    expect(durationSeconds('2m')).toBe(120);
+    expect(durationSeconds('soon')).toBeNaN();
   });
 });
 

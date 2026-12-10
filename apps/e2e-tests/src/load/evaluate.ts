@@ -34,18 +34,37 @@ export interface LoadVerdict {
   markdown: string;
 }
 
-/** Reads the k6 summary written by handleSummary (infra/k6/order-dispatch-load.js). */
+/** Seconds of a k6 duration such as 1s, 4s, 500ms or 1m (NaN when it cannot be parsed). */
+export function durationSeconds(duration: string): number {
+  const match = /^([0-9]+)(ms|s|m)$/.exec(duration);
+  if (!match) return Number.NaN;
+  const amount = Number(match[1]);
+  return match[2] === 'ms' ? amount / 1000 : match[2] === 'm' ? amount * 60 : amount;
+}
+
+/**
+ * Reads the k6 summary written by handleSummary (infra/k6/order-dispatch-load.js). The rate is
+ * normalised to flows per second: RATE flows start every TIME_UNIT (1s when absent).
+ */
 export function readK6Summary(summary: unknown): Pick<
   LoadObservation,
   'runId' | 'rate' | 'flowsCompleted' | 'flowsFailed' | 'httpRequests' | 'httpFailedRate' | 'httpP95Ms'
 > {
-  const data = summary as { runId?: unknown; rate?: unknown; metrics?: Record<string, { values?: Record<string, number> }> };
+  const data = summary as {
+    runId?: unknown;
+    rate?: unknown;
+    timeUnit?: unknown;
+    metrics?: Record<string, { values?: Record<string, number> }>;
+  };
   if (typeof data.runId !== 'string' || !data.metrics) throw new Error('k6 summary without runId or metrics');
   const metrics = data.metrics;
   const value = (metric: string, stat: string): number => metrics[metric]?.values?.[stat] ?? 0;
   return {
     runId: data.runId,
-    rate: typeof data.rate === 'number' ? data.rate : Number.NaN,
+    rate:
+      typeof data.rate === 'number'
+        ? data.rate / durationSeconds(typeof data.timeUnit === 'string' ? data.timeUnit : '1s')
+        : Number.NaN,
     flowsCompleted: value('flows_completed', 'count'),
     flowsFailed: value('flows_failed', 'count'),
     httpRequests: value('http_reqs', 'count'),
@@ -89,7 +108,7 @@ export function evaluateLoad(observation: LoadObservation): LoadVerdict {
   const markdown = [
     `### Load test (k6) — ${passed ? 'passed' : 'FAILED'}`,
     '',
-    `Run \`${observation.runId}\`, ${format(observation.rate, 1)} flows/s (4 requests per flow).`,
+    `Run \`${observation.runId}\`, ${format(observation.rate, 2)} flows/s (4 requests per flow).`,
     '',
     '| Measure | Value | Limit |',
     '|---|---|---|',
