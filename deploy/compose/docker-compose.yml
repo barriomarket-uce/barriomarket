@@ -1,10 +1,12 @@
 # Local development environment (Annex C.7). Not a deployment target: QA and PROD run in AWS Academy.
 #
-#   docker compose --profile infra up -d                       # PostGIS, Kafka (+ topics), Apicurio, Redis
+#   docker compose --profile infra up -d                       # PostGIS, Kafka (+ topics), Apicurio, Redis, Mosquitto
 #   docker compose --profile infra --profile apps up -d --build
 #   docker compose --profile infra --profile apps down -v
 #
-# RabbitMQ, Mosquitto, DynamoDB Local and Mailpit are added with their first consumer.
+# Ports on the host: 5432 PostGIS, 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
+# 8081 order-command-service, 8082 fleet-dispatch-engine.
+# RabbitMQ, DynamoDB Local and Mailpit are added with their first consumer.
 name: barriomarket
 
 services:
@@ -71,7 +73,8 @@ services:
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-ready-topic --partitions 6 --replication-factor 1 --config retention.ms=86400000
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-events --partitions 6 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic billing-events --partitions 3 --replication-factor 1
-        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events
+        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic fleet-events --partitions 6 --replication-factor 1
+        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events
     healthcheck:
       disable: true
 
@@ -94,6 +97,39 @@ services:
     ports: ["6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot job: writes the password file, like the passwd init container of the academy
+  # Deployment. Development credentials only (the academy ones live in the mosquitto-auth Secret).
+  mosquitto-init:
+    image: eclipse-mosquitto:2.1.4-alpine
+    profiles: [infra]
+    restart: "no"
+    environment:
+      MQTT_USER: bm-dev
+      MQTT_PASSWORD: dev_mqtt
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mosquitto_passwd -b -c /mosquitto/auth/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
+        chown mosquitto:mosquitto /mosquitto/auth/passwd &&
+        chmod 0700 /mosquitto/auth/passwd
+    volumes:
+      - mosquitto-auth:/mosquitto/auth
+
+  mosquitto:
+    image: eclipse-mosquitto:2.1.4-alpine
+    profiles: [infra]
+    ports: ["1883:1883"]
+    depends_on:
+      mosquitto-init: { condition: service_completed_successfully }
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-auth:/mosquitto/auth
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 1883"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -128,5 +164,44 @@ services:
       start_period: 60s
       retries: 10
 
+  fleet-dispatch-engine:
+    profiles: [apps]
+    build:
+      context: ../..
+      dockerfile: apps/fleet-dispatch-engine/Dockerfile
+    image: barriomarket/fleet-dispatch-engine:local
+    restart: unless-stopped
+    mem_limit: 128m
+    ports: ["8082:8080"]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: barriomarket
+      DB_USER: svc_fleet
+      DB_PASSWORD: dev_fleet
+      DB_SSLMODE: disable
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
+      REDIS_ADDR: redis:6379
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_USERNAME: bm-dev
+      MQTT_PASSWORD: dev_mqtt
+      # Soft limit below mem_limit, as in the Helm values
+      GOMEMLIMIT: 100MiB
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      apicurio: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      mosquitto: { condition: service_healthy }
+    healthcheck:
+      # distroless image without wget or curl: the binary checks itself
+      test: ["CMD", "/engine", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
 volumes:
   pgdata: {}
+  mosquitto-auth: {}
