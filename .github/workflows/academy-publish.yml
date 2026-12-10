@@ -72,6 +72,13 @@ jobs:
           java-version-file: .java-version
           cache: maven
 
+      # Go for fleet-dispatch-engine (the nx-go plugin runs go list while computing the project graph)
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: apps/*/go.sum
+
       - run: npm ci
 
       - uses: nrwl/nx-set-shas@v4
