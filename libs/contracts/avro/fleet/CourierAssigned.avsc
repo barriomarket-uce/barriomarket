@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "CourierAssigned",
+  "namespace": "ec.barriomarket.fleet.events.v1",
+  "doc": "A courier accepted the offer and the trip is assigned. Published on fleet-events by fleet-dispatch-engine.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "tripId", "type": "string", "doc": "Trip id (UUID)"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID) from OrderReadyForPickup"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "courierId", "type": "string", "doc": "Assigned courier"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "version", "type": "long", "doc": "Trip version after the change (optimistic locking)"}
+  ]
+}
