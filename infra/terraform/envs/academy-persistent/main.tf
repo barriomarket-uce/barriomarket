@@ -1,5 +1,10 @@
 data "aws_caller_identity" "current" {}
 
+# The Learner Lab forbids creating IAM roles: every Lambda of this stack runs with LabRole (ADR-013).
+data "aws_iam_role" "lab" {
+  name = "LabRole"
+}
+
 locals {
   account_id = data.aws_caller_identity.current.account_id
   # Created by scripts/academy/bootstrap.sh with the AWS CLI (see the S3 section below).

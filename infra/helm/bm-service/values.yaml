@@ -72,6 +72,21 @@ pdb:
   enabled: false
   minAvailable: 1
 
+# Route through Kong (ADR-010). Disabled by default: a service is reachable from outside the
+# cluster only when its values list the public paths (never health or metrics).
+ingress:
+  enabled: false
+  className: kong
+  # e.g. [{ path: /api/v1/orders, pathType: Prefix }]
+  paths: []
+  # KongPlugins in the release namespace, e.g. bm-jwt, bm-claims, bm-rate-limit
+  # (infra/kong/gateway-plugins.mjs, applied by up.sh).
+  plugins: []
+  # With origins set, the chart adds the KongPlugin <release>-cors to the route.
+  cors:
+    origins: []
+    maxAge: 600
+
 podSecurityContext:
   runAsNonRoot: true
   seccompProfile:

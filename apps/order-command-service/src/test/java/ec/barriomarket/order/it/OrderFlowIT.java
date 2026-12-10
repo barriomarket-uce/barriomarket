@@ -15,10 +15,15 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** (d) REST create -> payment-confirmation -> acceptance -> ready ends with the event in Kafka. */
+/**
+ * (d) REST create -> payment-confirmation -> acceptance -> ready ends with the event in Kafka, with the
+ * identity headers that Kong sets from the access token: RBAC (403) and tenant isolation (404).
+ */
 class OrderFlowIT extends AbstractIntegrationTest {
 
     private static final String TENANT = "tenant-rest";
+    private static final String CUSTOMER = "customer-rest";
+    private static final String OWNER = "owner-rest";
 
     @Value("${local.server.port}")
     private int port;
@@ -28,11 +33,16 @@ class OrderFlowIT extends AbstractIntegrationTest {
         RestClient client = RestClient.builder()
                 .baseUrl("http://localhost:" + port + "/api/v1/orders")
                 .defaultHeader("X-Tenant-Id", TENANT)
+                .defaultHeader("X-User-Id", OWNER)
+                .defaultHeader("X-User-Groups", "TENANT_OWNER")
                 .defaultStatusHandler(status -> true, (request, response) -> { })
                 .build();
 
         ResponseEntity<Map> created = client.post()
-                .header("X-Customer-Id", "customer-rest")
+                .headers(h -> {
+                    h.set("X-User-Id", CUSTOMER);
+                    h.set("X-User-Groups", "CUSTOMER");
+                })
                 .header("X-Correlation-Id", "corr-flow-it")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("""
@@ -53,14 +63,30 @@ class OrderFlowIT extends AbstractIntegrationTest {
         String orderId = (String) created.getBody().get("orderId");
         assertThat(location).hasToString("http://localhost:" + port + "/api/v1/orders/" + orderId);
 
+        // RBAC: the customer may not accept the order (403 problem detail, nothing changes)
+        ResponseEntity<Map> forbidden = client.post().uri("/{id}/payment-confirmation", orderId)
+                .headers(h -> {
+                    h.set("X-User-Id", CUSTOMER);
+                    h.set("X-User-Groups", "CUSTOMER");
+                })
+                .retrieve().toEntity(Map.class);
+        assertThat(forbidden.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(forbidden.getHeaders().getContentType()).hasToString("application/problem+json");
+        assertThat(forbidden.getBody()).containsEntry("title", "Forbidden");
+
         assertThat(post(client, orderId, "payment-confirmation", "{\"paymentReference\": \"PAY-REST\"}"))
                 .isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(post(client, orderId, "acceptance", null)).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(post(client, orderId, "ready", null)).isEqualTo(HttpStatus.NO_CONTENT);
 
-        // Repeating a transition and using another tenant are rejected
+        // Repeating a transition is rejected; the owner of another tenant does not see the order (404)
         assertThat(post(client, orderId, "ready", null)).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(client.post().uri("/{id}/acceptance", orderId).header("X-Tenant-Id", "tenant-other")
+        assertThat(client.post().uri("/{id}/cancellation", orderId)
+                .headers(h -> {
+                    h.set("X-Tenant-Id", "tenant-other");
+                    h.set("X-User-Id", "owner-other");
+                })
+                .contentType(MediaType.APPLICATION_JSON).body("{\"reason\": \"Not mine\"}")
                 .retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 
         ConsumerRecord<String, Object> record = KafkaTestConsumer.await(bootstrapServers(), registryUrl(),

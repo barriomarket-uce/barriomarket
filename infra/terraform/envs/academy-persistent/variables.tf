@@ -64,3 +64,24 @@ variable "lambda_log_retention_days" {
   type        = number
   default     = 14
 }
+
+variable "demo_tenant_id" {
+  description = <<-EOT
+    Fixed UUID of the demonstration tenant. scripts/academy/bootstrap.sh assigns it as
+    custom:tenant_id to the seed users (owner, staff, customer and courier), so tokens, k6 and
+    the E2E evidence refer to the same tenant in every Learner Lab account.
+  EOT
+  type        = string
+  default     = "4c89b905-7152-43d5-b67d-faed95558432"
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.demo_tenant_id))
+    error_message = "demo_tenant_id must be a lowercase UUID."
+  }
+}
+
+variable "admin_callback_urls" {
+  description = "Callback and sign-out URLs of the bm-admin client (managed login, authorization code + PKCE)."
+  type        = list(string)
+  default     = ["http://localhost:5173/callback"]
+}

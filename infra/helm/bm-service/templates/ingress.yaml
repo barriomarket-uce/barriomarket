@@ -1,0 +1,34 @@
+{{- if .Values.ingress.enabled }}
+{{- $plugins := .Values.ingress.plugins }}
+{{- if .Values.ingress.cors.origins }}
+{{- $plugins = append $plugins (printf "%s-cors" .Release.Name) }}
+{{- end }}
+# Route through Kong (Kong Ingress Controller, ADR-010). Only the listed paths are exposed:
+# health and metrics endpoints never get a route.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "bm-service.labels" . | nindent 4 }}
+  annotations:
+    konghq.com/strip-path: "false"
+    {{- if $plugins }}
+    konghq.com/plugins: {{ join "," $plugins | quote }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          {{- range .Values.ingress.paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $.Release.Name }}
+                port:
+                  name: http
+          {{- end }}
+{{- end }}

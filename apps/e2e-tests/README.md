@@ -37,6 +37,15 @@ the case started, so it does not depend on data written by other tests.
   answers `409` with an RFC 9457 problem detail.
 - **(c) Invalid transition:** `ready` on a paid order without acceptance answers `409`, and no new
   event of that order appears during 3 s (six cycles of the outbox relay).
+- **(d) RBAC and tenant isolation:** a `CUSTOMER` on `payment-confirmation` answers `403` and the
+  owner of another tenant gets `404`; only `OrderCreated` exists for the order.
+
+## Identity
+
+There is no Kong in Docker Compose, so the tests send the headers Kong would set from the Cognito
+access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. `OrderClient` takes the
+identity per call: by default the customer (`CUSTOMER`) creates and cancels and the owner
+(`TENANT_OWNER`) moves the order forward. The k6 load test does the same.
 
 ## Dispatch area
 
@@ -79,6 +88,8 @@ npx nx run e2e-tests:e2e
 
 # 3b. Load (restart courier-sim with -couriers 200 first): k6, then the dispatch check
 k6 run -e RUN_ID=local1 infra/k6/order-dispatch-load.js
+#     Rates below 1 flow/s: RATE flows every TIME_UNIT (here one flow every 4 s)
+#     k6 run -e RUN_ID=slow1 -e RATE=1 -e TIME_UNIT=4s -e DURATION=60s infra/k6/order-dispatch-load.js
 npx nx run e2e-tests:load-verify
 
 # 4. Stop courier-sim (Ctrl+C) and remove the stack and its volumes

@@ -1,5 +1,14 @@
 package ec.barriomarket.order.adapters.in.rest;
 
-/** Caller identity of a request: tenant (merchant) and, when present, the customer. */
-public record RequestContext(String tenantId, String customerId) {
+import java.util.Set;
+
+/**
+ * Caller identity of a request, as set by Kong from the access token (ADR-014): tenant, user
+ * ({@code sub}) and Cognito groups.
+ */
+public record RequestContext(String tenantId, String userId, Set<Group> groups) {
+
+    public RequestContext {
+        groups = Set.copyOf(groups);
+    }
 }

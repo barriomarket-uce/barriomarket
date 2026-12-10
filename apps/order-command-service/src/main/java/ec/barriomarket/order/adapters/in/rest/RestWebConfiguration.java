@@ -12,11 +12,14 @@ public class RestWebConfiguration implements WebMvcConfigurer {
 
     private final RequestContextResolver requestContextResolver;
     private final OrderMdcInterceptor orderMdcInterceptor;
+    private final GroupAuthorizationInterceptor groupAuthorizationInterceptor;
 
     public RestWebConfiguration(RequestContextResolver requestContextResolver,
-                                OrderMdcInterceptor orderMdcInterceptor) {
+                                OrderMdcInterceptor orderMdcInterceptor,
+                                GroupAuthorizationInterceptor groupAuthorizationInterceptor) {
         this.requestContextResolver = requestContextResolver;
         this.orderMdcInterceptor = orderMdcInterceptor;
+        this.groupAuthorizationInterceptor = groupAuthorizationInterceptor;
     }
 
     @Override
@@ -26,6 +29,8 @@ public class RestWebConfiguration implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        // MDC first, so a 403 is logged with the tenant and the order id.
         registry.addInterceptor(orderMdcInterceptor).addPathPatterns("/api/**");
+        registry.addInterceptor(groupAuthorizationInterceptor).addPathPatterns("/api/**");
     }
 }
