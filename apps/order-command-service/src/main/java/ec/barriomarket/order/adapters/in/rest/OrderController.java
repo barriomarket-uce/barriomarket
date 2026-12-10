@@ -1,0 +1,160 @@
+package ec.barriomarket.order.adapters.in.rest;
+
+import ec.barriomarket.order.adapters.in.rest.dto.CancellationRequest;
+import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderRequest;
+import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderResponse;
+import ec.barriomarket.order.adapters.in.rest.dto.OrderLineRequest;
+import ec.barriomarket.order.adapters.in.rest.dto.PaymentConfirmationRequest;
+import ec.barriomarket.order.domain.model.DeliveryAddress;
+import ec.barriomarket.order.domain.model.GeoPoint;
+import ec.barriomarket.order.domain.model.Money;
+import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.domain.model.OrderLine;
+import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.ports.in.AcceptOrderCommand;
+import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
+import ec.barriomarket.order.ports.in.CancelOrderCommand;
+import ec.barriomarket.order.ports.in.CancelOrderUseCase;
+import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
+import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
+import ec.barriomarket.order.ports.in.CreateOrderCommand;
+import ec.barriomarket.order.ports.in.CreateOrderUseCase;
+import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
+import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import java.net.URI;
+import java.util.List;
+import java.util.UUID;
+
+/** Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints. */
+@RestController
+@RequestMapping("/api/v1/orders")
+@Tag(name = "orders", description = "Order commands")
+@ApiResponse(responseCode = "400", description = "Invalid request, body or identity headers",
+        content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+public class OrderController {
+
+    private static final String PROBLEM_JSON = "application/problem+json";
+
+    private final CreateOrderUseCase createOrder;
+    private final ConfirmPaymentUseCase confirmPayment;
+    private final AcceptOrderUseCase acceptOrder;
+    private final MarkOrderReadyUseCase markOrderReady;
+    private final CancelOrderUseCase cancelOrder;
+
+    public OrderController(CreateOrderUseCase createOrder, ConfirmPaymentUseCase confirmPayment,
+                           AcceptOrderUseCase acceptOrder, MarkOrderReadyUseCase markOrderReady,
+                           CancelOrderUseCase cancelOrder) {
+        this.createOrder = createOrder;
+        this.confirmPayment = confirmPayment;
+        this.acceptOrder = acceptOrder;
+        this.markOrderReady = markOrderReady;
+        this.cancelOrder = cancelOrder;
+    }
+
+    @PostMapping
+    @Operation(operationId = "createOrder", summary = "Place an order",
+            description = "Creates the order in CREATED and records OrderCreated (topic order-events).")
+    @Parameter(in = ParameterIn.HEADER, name = RequestContextResolver.CUSTOMER_HEADER, required = true,
+            description = "Customer placing the order. Will come from the JWT claims in REQ-05.",
+            schema = @Schema(type = "string", maxLength = 64))
+    @ApiResponse(responseCode = "201", description = "Order created; Location points to the order")
+    public ResponseEntity<CreateOrderResponse> create(@Parameter(hidden = true) RequestContext context,
+                                                      @Valid @RequestBody CreateOrderRequest request) {
+        String customerId = RequestContextResolver.requireCustomer(context);
+        List<OrderLine> lines = request.lines().stream().map(OrderController::toLine).toList();
+        OrderId id = createOrder.create(new CreateOrderCommand(
+                context.tenantId(),
+                customerId,
+                lines,
+                Money.of(request.deliveryFee()),
+                Money.of(request.discount()),
+                new GeoPoint(request.pickup().lat(), request.pickup().lon()),
+                new DeliveryAddress(request.deliveryAddress().street(), request.deliveryAddress().reference(),
+                        new GeoPoint(request.deliveryAddress().lat(), request.deliveryAddress().lon()))));
+        URI location = ServletUriComponentsBuilder.fromCurrentRequestUri().path("/{id}")
+                .buildAndExpand(id.value()).toUri();
+        return ResponseEntity.created(location).body(new CreateOrderResponse(id.value(), OrderStatus.CREATED.name()));
+    }
+
+    @PostMapping("/{orderId}/payment-confirmation")
+    @Operation(operationId = "confirmPayment", summary = "Confirm the payment (interim)",
+            description = """
+                    Interim endpoint: moves the order from CREATED to PAID and records OrderPaid. It will be \
+                    replaced by a consumer of PaymentCaptured once payment-service publishes that event.""")
+    @ApiResponse(responseCode = "204", description = "Order is PAID")
+    @ApiResponse(responseCode = "404", description = "No such order for the tenant",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<Void> confirmPayment(@Parameter(hidden = true) RequestContext context,
+                                               @PathVariable UUID orderId,
+                                               @Valid @RequestBody(required = false) PaymentConfirmationRequest request) {
+        confirmPayment.confirmPayment(new ConfirmPaymentCommand(new OrderId(orderId), context.tenantId(),
+                request == null ? null : request.paymentReference()));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{orderId}/acceptance")
+    @Operation(operationId = "acceptOrder", summary = "Merchant accepts the order",
+            description = "Moves the order from PAID to ACCEPTED and records OrderAccepted.")
+    @ApiResponse(responseCode = "204", description = "Order is ACCEPTED")
+    @ApiResponse(responseCode = "404", description = "No such order for the tenant",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<Void> accept(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId) {
+        acceptOrder.accept(new AcceptOrderCommand(new OrderId(orderId), context.tenantId()));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{orderId}/ready")
+    @Operation(operationId = "markOrderReady", summary = "Order ready for pickup",
+            description = """
+                    Moves the order from ACCEPTED or PREPARING to READY_FOR_PICKUP and records \
+                    OrderReadyForPickup (topic order-ready-topic, consumed by fleet-dispatch-engine).""")
+    @ApiResponse(responseCode = "204", description = "Order is READY_FOR_PICKUP")
+    @ApiResponse(responseCode = "404", description = "No such order for the tenant",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<Void> markReady(@Parameter(hidden = true) RequestContext context,
+                                          @PathVariable UUID orderId) {
+        markOrderReady.markReady(new MarkOrderReadyCommand(new OrderId(orderId), context.tenantId()));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{orderId}/cancellation")
+    @Operation(operationId = "cancelOrder", summary = "Cancel the order",
+            description = "Allowed in any status before IN_TRANSIT; records OrderCancelled.")
+    @ApiResponse(responseCode = "204", description = "Order is CANCELLED")
+    @ApiResponse(responseCode = "404", description = "No such order for the tenant",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<Void> cancel(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId,
+                                       @Valid @RequestBody CancellationRequest request) {
+        cancelOrder.cancel(new CancelOrderCommand(new OrderId(orderId), context.tenantId(), request.reason()));
+        return ResponseEntity.noContent().build();
+    }
+
+    private static OrderLine toLine(OrderLineRequest line) {
+        return new OrderLine(line.productId(), line.name(), Money.of(line.unitPrice()), line.quantity());
+    }
+}

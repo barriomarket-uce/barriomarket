@@ -1,0 +1,77 @@
+package ec.barriomarket.order.adapters.in.rest;
+
+import ec.barriomarket.order.domain.exception.InvalidOrderException;
+import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
+import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
+import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+import java.util.List;
+import java.util.Map;
+
+/** Maps errors to RFC 9457 problem details: 400 validation, 404 not found, 409 conflicts. */
+@RestControllerAdvice
+public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(InvalidOrderException.class)
+    ProblemDetail invalidOrder(InvalidOrderException e) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid order", e.getMessage());
+    }
+
+    @ExceptionHandler(MissingRequestContextException.class)
+    ProblemDetail missingContext(MissingRequestContextException e) {
+        return problem(HttpStatus.BAD_REQUEST, "Missing request context", e.getMessage());
+    }
+
+    @ExceptionHandler(OrderNotFoundException.class)
+    ProblemDetail notFound(OrderNotFoundException e) {
+        ProblemDetail problem = problem(HttpStatus.NOT_FOUND, "Order not found", e.getMessage());
+        problem.setProperty("orderId", e.orderId().value());
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidOrderTransitionException.class)
+    ProblemDetail invalidTransition(InvalidOrderTransitionException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Invalid order transition", e.getMessage());
+        problem.setProperty("orderId", e.orderId().value());
+        problem.setProperty("currentStatus", e.from().name());
+        problem.setProperty("requestedStatus", e.to().name());
+        return problem;
+    }
+
+    @ExceptionHandler(OrderConcurrencyException.class)
+    ProblemDetail concurrentUpdate(OrderConcurrencyException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Concurrent update", e.getMessage());
+        problem.setProperty("orderId", e.orderId().value());
+        return problem;
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
+                                                                  HttpHeaders headers, HttpStatusCode status,
+                                                                  WebRequest request) {
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Validation failed",
+                "The request body has invalid fields");
+        List<Map<String, String>> errors = ex.getBindingResult().getFieldErrors().stream()
+                .map(f -> Map.of("field", f.getField(),
+                        "message", f.getDefaultMessage() == null ? "invalid" : f.getDefaultMessage()))
+                .toList();
+        problem.setProperty("errors", errors);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String title, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(title);
+        return problem;
+    }
+}

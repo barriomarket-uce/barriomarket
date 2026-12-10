@@ -91,5 +91,7 @@ springdoc:
   api-docs:
     version: openapi_3_1
   writer-with-order-by-keys: true
+  # Responses are declared on each operation; do not add the generic advice responses
+  override-with-generic-response: false
   swagger-ui:
     path: /swagger-ui.html
