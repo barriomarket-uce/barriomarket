@@ -7,8 +7,7 @@
     "sharedGlobals": [
       "{workspaceRoot}/.nvmrc",
       "{workspaceRoot}/.java-version",
-      "{workspaceRoot}/.python-version",
-      "{workspaceRoot}/go.work"
+      "{workspaceRoot}/.python-version"
     ],
     "production": [
       "default",
@@ -26,6 +25,13 @@
       "{workspaceRoot}/pom.xml",
       "{workspaceRoot}/.mvn/wrapper/maven-wrapper.properties",
       "{workspaceRoot}/libs/contracts/avro/order/**/*"
+    ],
+    "goShared": [
+      "{workspaceRoot}/go.work",
+      "{workspaceRoot}/go.work.sum",
+      "{workspaceRoot}/libs/contracts/avro/order/**/*",
+      "{workspaceRoot}/libs/contracts/avro/fleet/**/*",
+      "{workspaceRoot}/libs/contracts/mqtt/**/*"
     ]
   },
   "targetDefaults": {
@@ -63,6 +69,7 @@
       "options": {
         "graphOptions": { "skipProjectWithoutProjectJson": true }
       }
-    }
+    },
+    "@nx-go/nx-go"
   ]
 }

@@ -1,0 +1,86 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "fleet-dispatch-engine",
+  "projectType": "application",
+  "sourceRoot": "apps/fleet-dispatch-engine",
+  "tags": ["scope:fleet", "type:app", "lang:go"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "goShared"],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go build -trimpath -o dist/ ./cmd/engine"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["build"],
+      "inputs": ["default", "goShared"],
+      "outputs": ["{projectRoot}/coverage.unit.out"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go test -count=1 -coverprofile=coverage.unit.out ./..."
+      },
+      "configurations": {
+        "ci": {
+          "command": "go test -count=1 -race -coverprofile=coverage.unit.out ./...",
+          "env": { "CGO_ENABLED": "1" }
+        }
+      }
+    },
+    "integration-test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["test"],
+      "inputs": ["default", "goShared", "{workspaceRoot}/infra/sql/bm-schemas.sql"],
+      "outputs": ["{projectRoot}/coverage.integration.out"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go test -tags=integration -count=1 -p=1 -timeout=15m -run=Integration -coverprofile=coverage.integration.out ./..."
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "goShared"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "parallel": false,
+        "commands": [
+          "go vet ./...",
+          "go vet -tags=integration ./...",
+          "go tool -modfile=tools.mod go-arch-lint check --project-path ."
+        ],
+        "env": { "GOWORK": "off" }
+      }
+    },
+    "generate": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go generate ./...",
+        "env": { "GOWORK": "off" }
+      }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/fleet-dispatch-engine/Dockerfile -t barriomarket/fleet-dispatch-engine:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/fleet-dispatch-engine/Dockerfile -t ${ECR_REGISTRY}/barriomarket/fleet-dispatch-engine:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}
