@@ -17,3 +17,18 @@ output "tracking_table" {
   description = "DynamoDB table holding courier tracking history."
   value       = aws_dynamodb_table.tracking_history.name
 }
+
+output "backup_manifest_function" {
+  description = "Lambda that writes a manifest to catalog/backups/ for each object created under backups/."
+  value       = aws_lambda_function.backup_manifest.function_name
+}
+
+output "glue_database" {
+  description = "Glue database holding the backup_manifests table."
+  value       = aws_glue_catalog_database.backups.name
+}
+
+output "athena_workgroup" {
+  description = "Athena workgroup for queries over the backup manifests."
+  value       = aws_athena_workgroup.academy.name
+}

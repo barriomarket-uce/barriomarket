@@ -65,7 +65,7 @@ jobs:
           --verbose
 
   # Always runs so the "terraform" check exists on every PR; the Terraform steps only run
-  # when infra/terraform or the lint configuration change.
+  # when infra/terraform, the Lambda code or the lint configuration change.
   terraform:
     name: terraform
     runs-on: ubuntu-latest
@@ -88,13 +88,14 @@ jobs:
           filters: |
             terraform:
               - 'infra/terraform/**'
+              - 'infra/lambda/**'
               - '.tflint.hcl'
               - '.checkov.yaml'
               - '.github/workflows/ci.yml'
 
       - name: No Terraform changes
         if: steps.filter.outputs.terraform != 'true'
-        run: echo "No changes under infra/terraform or the lint configuration; Terraform checks skipped."
+        run: echo "No changes under infra/terraform, infra/lambda or the lint configuration; Terraform checks skipped."
 
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         if: steps.filter.outputs.terraform == 'true'
@@ -134,10 +135,22 @@ jobs:
             echo "::endgroup::"
           done
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.filter.outputs.terraform == 'true'
+        with:
+          python-version-file: .python-version
+
+      - name: Lambda unit tests (backup-manifest)
+        if: steps.filter.outputs.terraform == 'true'
+        working-directory: infra/lambda/backup-manifest
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest
+
       - name: checkov
         if: steps.filter.outputs.terraform == 'true'
         run: |
           # Isolated virtualenv: checkov pins its own dependency versions
-          python3 -m venv "$RUNNER_TEMP/checkov"
+          python -m venv "$RUNNER_TEMP/checkov"
           "$RUNNER_TEMP/checkov/bin/pip" install --quiet "checkov==${CHECKOV_VERSION}"
           "$RUNNER_TEMP/checkov/bin/checkov" --config-file .checkov.yaml

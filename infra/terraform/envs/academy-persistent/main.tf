@@ -103,6 +103,41 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
       days_after_initiation = 1
     }
   }
+
+  # Manifests expire with the backups they describe, so the catalog never lists deleted backups.
+  rule {
+    id     = "expire-backup-manifests"
+    status = "Enabled"
+
+    filter {
+      prefix = "catalog/backups/"
+    }
+
+    expiration {
+      days = var.backups_retention_days
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+  }
+
+  rule {
+    id     = "expire-athena-results"
+    status = "Enabled"
+
+    filter {
+      prefix = "athena-results/"
+    }
+
+    expiration {
+      days = var.athena_results_retention_days
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+  }
 }
 
 # -----------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 # Daily logical backup of the RDS database to S3 (REQ-19, REQ-24); down.sh also runs it
 # once before every destroy. The db-backup Secret (PGHOST, PGUSER, PGPASSWORD, PGDATABASE,
-# BUCKET) is created by scripts/academy/up.sh. The upload uses the node credentials
+# BUCKET, ENVIRONMENT) is created by scripts/academy/up.sh. The object metadata
+# "environment" (qa or prod) is copied into the manifest written by the
+# bm-backup-manifest Lambda (infra/lambda/backup-manifest). The upload uses the node credentials
 # (LabRole), so the pod carries aws-access: "true" (see netpol-imds.yaml).
 apiVersion: batch/v1
 kind: CronJob
@@ -47,7 +49,7 @@ spec:
               command:
                 - sh
                 - -c
-                - aws s3 cp /backup/barriomarket.dump "s3://${BUCKET}/backups/$(date +%Y%m%dT%H%M%S)/barriomarket.dump"
+                - aws s3 cp /backup/barriomarket.dump "s3://${BUCKET}/backups/$(date +%Y%m%dT%H%M%S)/barriomarket.dump" --metadata "environment=${ENVIRONMENT}"
               resources:
                 requests:
                   cpu: 50m
