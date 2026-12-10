@@ -162,7 +162,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.5), Fleet/Tracking (Go 1.23), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
 | **REQ-03** | Multiplataforma | apps/web-customer (Next.js), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD |
 | **REQ-04** | Microservicios (≥ 10) | 16 microservicios independientes (§3.3), cada uno con su Helm release (infra/helm/bm-service) | Microservicios por Bounded Context, despliegue independiente | Aislamiento de fallos: la caída de Reporting no afecta Order ni Fleet | Servicios del hito desplegados por separado | 16 Helm releases independientes |
-| **REQ-05** | Seguridad | Auth Service (JWT RS256 con JWKS), Kong (JWT, rate limiting, CORS), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
+| **REQ-05** | Seguridad | Amazon Cognito User Pool (emite JWT RS256 con JWKS; tenant\_id por Lambda Pre Token Generation), Kong OSS (plugin jwt con la clave pública fija del pool, rate limiting, CORS; ADR-014), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
 | **REQ-06** | AWS & PaaS | Strapi (Headless CMS) en EKS con esquema catalog en la RDS; proveedor SRI API-First consumido por la ACL | PaaS para capacidades no diferenciadoras | Evitar construir un panel de administración de catálogo desde cero | Webhook Strapi invalida caché < 1 s | Catálogo desde Strapi vía gateway; factura en ambiente de pruebas SRI |
 | **REQ-07** | DevOps & CI/CD | GitHub Actions (.github/workflows/ci.yml, academy-publish.yml) + Nx Cloud; Amazon ECR | nx affected, flujo feat/\* → qa → main, publicación a ECR con credenciales temporales del laboratorio | CI proporcional al cambio, no al tamaño del repo | PR a qa bloqueado si falla lint/test/build | PR qa → main con aprobación; imágenes con tag de release |
 | **REQ-08** | Testing | JUnit 5 + Testcontainers, go test -race, Jest, Pytest, k6, JMeter | Pirámide de pruebas + pruebas de carga | Detectar regresiones de rendimiento antes de PROD | Cobertura ≥ 80% en domain; k6 smoke | k6 ≈ 50 RPS contra el NLB, errores < 0,1% |
@@ -180,7 +180,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | **REQ-20** | Automatización | n8n en EKS (modo regular, 1 pod) con esquema n8n en la RDS | Orquestación visual de flujos de negocio | Flujos cambiantes sin redeploy de microservicios | HU-03 con WhatsApp sandbox | Workflows importados desde el pipeline y ejecutados |
 | **REQ-21** | Documentación | OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en docs/adr/, docs/evidence/EVIDENCE.md | Docs-as-code, Conventional Commits | Onboarding rápido y contratos explícitos | commitlint y Spectral en CI | Swagger publicado por Kong; EVIDENCE.md al día |
 | **REQ-22** | Orquestación | Amazon EKS con Managed Node Group (LabRole) + HPA con metrics-server | Autoescalado de pods (HPA) y escalado del node group por script | Elasticidad ante picos de almuerzo/cena dentro de las restricciones de IAM | HPA y metrics-server desplegados | HPA 1→3 réplicas bajo k6; nodos 3→4 |
-| **REQ-23** | Directorio Activo | Amazon Cognito User Pool con grupos como claims y MFA para GLOBAL\_ADMIN; federación SAML/OIDC con AD documentada | Identidad gestionada y grupos como claims | Gobierno de accesos administrativos | Tokens con grupos como claims | Login admin con grupos y MFA |
+| **REQ-23** | Directorio Activo | Amazon Cognito User Pool (pila persistente, plan Essentials) con grupos como claims (cognito:groups) y MFA TOTP para GLOBAL\_ADMIN; federación SAML (AD FS) u OIDC con AD documentada (ADR-014) | Identidad gestionada y grupos como claims | Gobierno de accesos administrativos | Tokens con grupos como claims | Login admin con grupos y MFA |
 | **REQ-24** | Backups DB | Respaldos automáticos de RDS (1 día) + pg\_dump diario y previo a cada destroy; PITR en DynamoDB | Respaldos programados y bajo demanda | Recuperación verificable en cada ciclo efímero | Backups RDS y PITR DynamoDB habilitados | Restauración del dump verificada |
 | **REQ-25** | IA / VLM | ai-vision-service (Python) con puerto desacoplado (libs/py/llm-port) + flujos n8n; inferencia vía API externa | Puerto de IA desacoplado (adapter a proveedor LLM/VLM) | OCR de catálogos y verificación de fotos de entrega | Precisión ≥ 90% en dataset | OCR y verificación de foto en flujo en vivo |
 
@@ -201,12 +201,12 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 
 ### 3.2.1 Auth & Tenant Context
 
-* **Responsabilidad:** identidad, autenticación, emisión de JWT RS256, ciclo de vida de tenants (alta, plan, suspensión), roles y permisos.
+* **Responsabilidad:** ciclo de vida de tenants (alta, plan, suspensión) y relación de cada usuario del Amazon Cognito User Pool con su tenant (grupo y atributo custom:tenant\_id). No emite tokens: los JWT RS256 los emite Cognito (ADR-014).
 * **Agregados:** Tenant (raíz; TenantId, Ruc, Plan, Status), UserAccount, RoleAssignment.
 * **Objetos de valor:** Ruc (13 dígitos con validación módulo 11), Email, PlanTier.
 * **Invariantes:** un tenant SUSPENDED no puede recibir pedidos; un TENANT\_STAFF solo opera dentro de su tenant\_id.
 * **Eventos publicados:** TenantRegistered, TenantSuspended, TenantPlanChanged.
-* **Persistencia:** esquema auth\_tenant en la RDS (rol svc\_auth); identidades de administradores en Amazon Cognito User Pool.
+* **Persistencia:** esquema auth\_tenant en la RDS (rol svc\_auth); identidades de todos los usuarios en Amazon Cognito User Pool, con los grupos GLOBAL\_ADMIN, TENANT\_OWNER, TENANT\_STAFF, CUSTOMER y COURIER.
 
 ### 3.2.2 Core Order Context
 
@@ -1106,7 +1106,7 @@ Alternativas descartadas (ADR-007): Karpenter y EKS Auto Mode (requieren crear r
 | **Control** | **Implementación en AWS Academy** | **Parámetros** |
 | --- | --- | --- |
 | Punto de entrada | Kong DB-less detrás de 1 NLB en PROD; sin exposición en QA (port-forward) (ADR-010) | El NLB es el único recurso público del clúster |
-| Autenticación | auth-tenant-service emite JWT RS256 con JWKS; Amazon Cognito User Pool para administradores (REQ-23) | Access token 15 min, refresh 30 días, MFA obligatorio para GLOBAL\_ADMIN; federación con AD documentada |
+| Autenticación | Amazon Cognito User Pool emite JWT RS256 con JWKS para todos los usuarios; Kong OSS los valida con la clave pública fija del pool (ADR-014, REQ-23) | Access token 15 min, refresh 30 días, MFA obligatorio para GLOBAL\_ADMIN; federación con AD documentada |
 | Autorización | Claims JWT (role, tenant\_id, scope) validados en Kong y en cada servicio | Row-level filtering por tenant\_id obligatorio en repositorios |
 | Rate limiting y CORS | Plugins rate-limiting (política local), CORS y correlation-id de Kong | Respuesta 429 al exceder el límite |
 | Identidad de los pods | Herencia de LabRole por IMDSv2; NetworkPolicy que bloquea 169.254.169.254/32 salvo pods aws-access: "true" (ADR-013) | Adaptadores AWS solo en tracking-service, billing-sri-acl, ai-vision-service y el CronJob de respaldo |
@@ -3548,7 +3548,7 @@ protocol mqtt
 allow\_anonymous true
 persistence false
 
-**kong/kong.yml** (local; la validación JWT la realizan los servicios contra el JWKS de auth-tenant-service, y en EKS se activa además el plugin jwt de Kong)
+**kong/kong.yml** (local; la validación JWT en local es una decisión abierta de ADR-014; en EKS el plugin jwt de Kong valida los access tokens de Cognito con la clave pública fija del pool, ADR-014)
 
 \_format\_version: "3.0"
 services:

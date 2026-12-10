@@ -13,9 +13,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H2 — Núcleo Transaccional
-- **Rama activa:** `feat/BM-23-order-command-service` (PR hacia `qa`)
-- **Requerimiento en curso:** H2 — BM-23 (`order-command-service`: dominio del pedido, Transactional Outbox con relevo a Kafka, Avro con Apicurio, REST con OpenAPI 3.1, Compose local, Dockerfile y values de Helm; REQ-02, REQ-04, REQ-10, REQ-11, REQ-16 y REQ-21). Ningún `[REQ-XX]` se marca: faltan el despliegue en QA y la evidencia `EV-H2-01`.
-- **Microservicio en construcción:** `order-command-service` (Java 21 + Spring Boot 3.5.16, BM-23, rama `feat/BM-23-order-command-service`).
+- **Rama activa:** `docs/BM-29-adr-014-identity` (PR hacia `qa`)
+- **Requerimiento en curso:** H2 — BM-29 (ADR-014: identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS; REQ-05, REQ-14 y REQ-23). Solo documentación; ningún `[REQ-XX]` se marca. BM-23 (`order-command-service`) ya está mergeado en `qa` (PR #15).
+- **Microservicio en construcción:** ninguno (BM-29 es solo documentación). El último fue `order-command-service` (BM-23, mergeado en `qa`).
 - **Consumo AWS Academy acumulado:** USD 0.45 (2 ciclos QA, 2.04 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-10
 
@@ -129,6 +129,21 @@
     2. Values de Helm con las claves reales del chart, sin `REDIS_HOST` ni `DB_SCHEMA`, con `MaxRAMPercentage=60` y `pdb.enabled=false`; las réplicas y el PDB de PROD son de BM-25 (nota en C.6).
     3. La ruta de Kong del C.7 (`/v1/orders`) se ajusta a `/api/v1/orders` cuando se configure el gateway (REQ-14).
   - **Pendiente:** despliegue en QA con publicación en ECR, dashboard de Grafana, Spectral, Trivy y la evidencia `EV-H2-01`.
+- 2026-12-10: **BM-23 mergeado en `qa`** (PR #15, *Squash and merge*); el issue quedó en Done. **Pendiente para el próximo PR que toque `order-command-service`:** mover los valores por defecto de `DB_USER` y `DB_PASSWORD` de `application.yml` a `application-local.yml`.
+- 2026-12-10: REQ-05, REQ-14 y REQ-23 (en curso, `docs/BM-29-adr-014-identity`) — **BM-29, decisión de identidad ([ADR-014](adr/ADR-014-identidad-amazon-cognito.md), estado Propuesta, pendiente de confirmación del profesor).**
+  - **Verificación manual (Learner Lab `us-east-1`, consola web):** Cognito no figura en el Readme del laboratorio, pero se creó un user pool de prueba sin errores de permisos. Se creó el grupo `GLOBAL_ADMIN` y se activó MFA con app autenticadora (TOTP). El feature plan Essentials viene activo por defecto e incluye Lambda triggers y federación SAML/OIDC. El pool de prueba se borró.
+  - **Decisión:**
+    - Amazon Cognito User Pool (Essentials) en la pila persistente, sin costo en reposo y con la clave de firma estable entre ciclos.
+    - Grupos `GLOBAL_ADMIN`, `TENANT_OWNER`, `TENANT_STAFF`, `CUSTOMER` y `COURIER` (nombres de la Visión, §1.6), emitidos como `cognito:groups` en el access token.
+    - `tenant_id` agregado por una Lambda Pre Token Generation v2 con `LabRole`.
+    - MFA TOTP obligatorio para `GLOBAL_ADMIN` y opcional para el resto. Como el MFA de Cognito es por pool, se impone al crear la cuenta y el app client no concede `aws.cognito.signin.user.admin`.
+    - Kong OSS valida con el plugin `jwt` (RS256, `key_claim_name: iss`, `claims_to_verify: [exp]`) y solo la clave pública del access token, así que un ID token falla la firma. Un `post-function` copia las claims a cabeceras, que reemplazarán a `X-Tenant-Id` y `X-Customer-Id` de `RequestContextResolver`.
+    - `auth-tenant-service` gestiona tenants y no emite tokens.
+    - La federación con AD (SAML con AD FS u OIDC) se documenta con un diagrama y no se despliega.
+    - El desarrollo local queda como decisión abierta.
+  - **Alternativas descartadas:** Keycloak in-cluster (≈ 1000 MB por pod y realm con clave fija en cada ciclo), AD/AD FS en EC2 Windows, AWS Managed Microsoft AD y auth propio en `auth-tenant-service`.
+  - **Primer paso de la implementación:** verificar en vivo las claims del access token y el MFA de `GLOBAL_ADMIN`. Si fallan, se vuelve a evaluar Keycloak.
+  - Alineados `docs/requirements.md` (REQ-05 y REQ-23) y la propuesta (§3.2.1, filas REQ-05 y REQ-23 del Capítulo 2, fila "Autenticación" de §8.5 y comentario de `kong/kong.yml` del Anexo) sin cambiar los criterios de QA y PROD. ADR-010 y ADR-013 referencian ADR-014.
 
 ---
 
@@ -223,7 +238,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
     - [ ] 14. `merchant-ops-service` (Java 21) — `feat/merchant-ops-service`
     - [ ] 15. `bff-graphql` (Node 22 / TS) — `feat/bff-graphql`
     - [ ] 16. `n8n-orchestrator` (n8n) — `feat/n8n-orchestrator`
-- [ ] **[REQ-05] Seguridad:** Auth Service con JWT RS256 (JWKS), RBAC por claims (`role`, `tenant_id`, `scope`), JWT y rate limiting en Kong, CORS, NetworkPolicy que bloquea IMDS salvo pods `aws-access: "true"` (ADR-013), acceso a datos solo por `kubectl port-forward`. | Branch: `feat/auth-tenant-service` | Evidencia: `EV-H2-01`
+- [ ] **[REQ-05] Seguridad:** Auth Service con JWT RS256 (JWKS), RBAC por claims (`role`, `tenant_id`, `scope`), JWT y rate limiting en Kong, CORS, NetworkPolicy que bloquea IMDS salvo pods `aws-access: "true"` (ADR-013), acceso a datos solo por `kubectl port-forward`. | Branch: `docs/BM-29-adr-014-identity` · `feat/auth-tenant-service` | Evidencia: `EV-H2-01` | **Estado: en curso (decisión registrada; falta implementación y EV-H2-01)** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Propuesta): emisor Amazon Cognito, `tenant_id` por Lambda Pre Token Generation v2 y validación en Kong OSS con la clave pública fija del pool.
   - [ ] QA: OWASP ZAP baseline sin hallazgos High; respuesta 429 al exceder el límite.
   - [ ] PROD: el NLB público solo expone Kong; RDS, Redis y brokers sin acceso externo; Cloudflare WAF solo si se usa un dominio propio (plan gratuito, opcional).
 - [ ] **[REQ-11] Bases de Datos:** Database per Service: 1 RDS PostgreSQL 16 con 13 esquemas aislados, un rol por servicio (`infra/sql/bm-schemas.sql`), + DynamoDB `bm-tracking-history` + Redis. | Branch: `infra/rds-service-schemas` · `feat/BM-23-order-command-service` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): primer servicio con su propia credencial. `order-command-service` se conecta como `svc_order_cmd` y Flyway crea sus tablas en `order_write` sin crear el esquema (`create-schemas=false`). Los IT ejecutan el `bm-schemas.sql` real y comprueban que las tablas pertenecen a `svc_order_cmd`. Faltan la prueba de aislamiento en QA y `EV-H2-01`.
@@ -240,8 +255,8 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
   - Faltan `order-query-service` (`order_read`), la verificación en QA y `EV-H2-01`.
   - [ ] QA: ArchUnit verifica que `domain` no importa adapters ni Spring; outbox publica `OrderCreated` en Kafka.
   - [ ] PROD: proyección de lectura con retraso p95 < 500 ms.
-- [ ] **[REQ-23] Directorio Activo:** Amazon Cognito User Pool con grupos emitidos como claims y MFA para `GLOBAL_ADMIN`; la federación SAML/OIDC con Active Directory queda documentada. | Branch: `feat/cognito-ad-federation` | Evidencia: `EV-H2-01`
-  - [ ] QA: Cognito emite tokens con grupos como claims (si el laboratorio lo habilita).
+- [ ] **[REQ-23] Directorio Activo:** Amazon Cognito User Pool con grupos emitidos como claims y MFA para `GLOBAL_ADMIN`; la federación SAML/OIDC con Active Directory queda documentada. | Branch: `docs/BM-29-adr-014-identity` | Evidencia: `EV-H2-01` | **Estado: en curso (decisión registrada; falta implementación y EV-H2-01)** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Propuesta): disponibilidad de Cognito verificada a mano en el laboratorio (2026-12-10); grupos como `cognito:groups`, MFA TOTP para `GLOBAL_ADMIN` y federación con AD documentada con diagrama.
+  - [ ] QA: Cognito emite tokens con grupos como claims.
   - [ ] PROD: login de administrador con grupos y MFA en el web-admin.
 
 ### H3 — Logística Go
@@ -382,8 +397,9 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 | [ADR-011](adr/ADR-011-n8n-orquestacion.md) | n8n para orquestación de flujos de negocio | Aceptada | REQ-20 |
 | [ADR-012](adr/ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
 | [ADR-013](adr/ADR-013-perfil-aws-academy.md) | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero (rige QA y PROD) | Aceptada | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
+| [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) | Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS | Propuesta | REQ-05, REQ-14, REQ-23 |
 
-Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0.
+Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0; ADR-014 se agrega en H2 (BM-29) y queda en Propuesta hasta la confirmación del profesor.
 
 ---
 
