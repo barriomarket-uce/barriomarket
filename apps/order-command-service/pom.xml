@@ -66,6 +66,11 @@
           <groupId>org.apache.kafka</groupId>
           <artifactId>kafka-clients</artifactId>
         </exclusion>
+        <!-- Old copy of the classes in swagger-annotations-jakarta (springdoc); breaks /v3/api-docs -->
+        <exclusion>
+          <groupId>io.swagger.core.v3</groupId>
+          <artifactId>swagger-annotations</artifactId>
+        </exclusion>
       </exclusions>
     </dependency>
     <dependency>

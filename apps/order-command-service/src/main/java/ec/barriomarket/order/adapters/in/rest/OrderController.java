@@ -29,6 +29,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,7 +69,7 @@ public class OrderController {
         this.cancelOrder = cancelOrder;
     }
 
-    @PostMapping
+    @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "createOrder", summary = "Place an order",
             description = "Creates the order in CREATED and records OrderCreated (topic order-events).")
     @Parameter(in = ParameterIn.HEADER, name = RequestContextResolver.CUSTOMER_HEADER, required = true,
