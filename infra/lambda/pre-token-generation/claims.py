@@ -7,6 +7,10 @@ Pure functions without AWS dependencies, so they can be unit tested directly:
     client (managed login with TOTP and without the
     aws.cognito.signin.user.admin scope), so an administrator can never hold a
     token that lets them turn off their own MFA (ADR-014).
+
+Every nested field of the event is optional: Cognito sends null for absent
+parts (for example response.claimsAndScopeOverrideDetails, or
+groupConfiguration.groupsToOverride for a user without groups).
 """
 
 from __future__ import annotations
@@ -27,9 +31,14 @@ class InvalidTriggerEvent(Exception):
     """The event is not a Pre Token Generation V2 event."""
 
 
-def _groups(event: dict[str, Any]) -> list[str]:
-    group_configuration = event.get("request", {}).get("groupConfiguration") or {}
-    return list(group_configuration.get("groupsToOverride") or [])
+def _mapping(value: Any) -> dict[str, Any]:
+    """The value when it is a JSON object; an empty one for null or any other type."""
+    return value if isinstance(value, dict) else {}
+
+
+def _groups(request: dict[str, Any]) -> list[str]:
+    groups = _mapping(request.get("groupConfiguration")).get("groupsToOverride")
+    return [group for group in groups if isinstance(group, str)] if isinstance(groups, list) else []
 
 
 def build_response(event: dict[str, Any], admin_client_id: str) -> dict[str, Any]:
@@ -38,21 +47,29 @@ def build_response(event: dict[str, Any], admin_client_id: str) -> dict[str, Any
         raise ValueError("The bm-admin client id is not configured")
     if str(event.get("version")) not in SUPPORTED_VERSIONS:
         raise InvalidTriggerEvent(f"Unsupported trigger event version: {event.get('version')!r}")
-    if not isinstance(event.get("request"), dict):
+    request = event.get("request")
+    if not isinstance(request, dict):
         raise InvalidTriggerEvent("The trigger event has no request")
 
-    client_id = (event.get("callerContext") or {}).get("clientId")
-    if GLOBAL_ADMIN_GROUP in _groups(event) and client_id != admin_client_id:
+    client_id = _mapping(event.get("callerContext")).get("clientId")
+    if GLOBAL_ADMIN_GROUP in _groups(request) and client_id != admin_client_id:
         raise AdminClientRequired("GLOBAL_ADMIN users must sign in through the bm-admin client")
 
     claims: dict[str, str] = {}
-    tenant_id = (event["request"].get("userAttributes") or {}).get(TENANT_ATTRIBUTE)
-    if tenant_id:
+    tenant_id = _mapping(request.get("userAttributes")).get(TENANT_ATTRIBUTE)
+    if isinstance(tenant_id, str) and tenant_id:
         claims[TENANT_CLAIM] = tenant_id
 
-    response = dict(event.get("response") or {})
+    response = dict(_mapping(event.get("response")))
     if claims:
         response["claimsAndScopeOverrideDetails"] = {
             "accessTokenGeneration": {"claimsToAddOrOverride": claims},
         }
     return {**event, "response": response}
+
+
+def added_claims(result: dict[str, Any]) -> list[str]:
+    """Names of the claims a response adds to the access token (for logging)."""
+    details = _mapping(_mapping(result.get("response")).get("claimsAndScopeOverrideDetails"))
+    added = _mapping(_mapping(details.get("accessTokenGeneration")).get("claimsToAddOrOverride"))
+    return sorted(added)

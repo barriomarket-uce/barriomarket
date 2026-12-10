@@ -52,3 +52,35 @@ def test_logs_carry_no_personal_data(monkeypatch, caplog):
     assert "secret-person@example.com" not in caplog.text
     assert "user-sub" not in caplog.text
     assert "claims=['tenant_id']" in caplog.text
+
+
+def test_user_without_groups_tenant_or_claims_details_signs_in(monkeypatch, caplog):
+    """Regression (BM-32): Cognito sends claimsAndScopeOverrideDetails = null and no groups."""
+    monkeypatch.setenv("ADMIN_CLIENT_ID", ADMIN_CLIENT)
+    caplog.set_level(logging.INFO)
+    real = {
+        "version": "2",
+        "triggerSource": "TokenGeneration_Authentication",
+        "callerContext": {"clientId": "api-client-id"},
+        "request": {
+            "userAttributes": {"sub": "user-sub"},
+            "groupConfiguration": {"groupsToOverride": [], "iamRolesToOverride": [], "preferredRole": None},
+        },
+        "response": {"claimsAndScopeOverrideDetails": None},
+    }
+
+    result = lambda_handler(real)
+
+    assert result["response"] == {"claimsAndScopeOverrideDetails": None}
+    assert "claims=[]" in caplog.text
+
+
+def test_null_caller_context_is_logged_as_unknown(monkeypatch, caplog):
+    monkeypatch.setenv("ADMIN_CLIENT_ID", ADMIN_CLIENT)
+    caplog.set_level(logging.INFO)
+    no_caller = event(["CUSTOMER"])
+    no_caller["callerContext"] = None
+
+    lambda_handler(no_caller)
+
+    assert "client=unknown" in caplog.text

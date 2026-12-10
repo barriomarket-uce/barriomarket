@@ -12,25 +12,20 @@ import logging
 import os
 from typing import Any
 
-from claims import AdminClientRequired, build_response
+from claims import AdminClientRequired, added_claims, build_response
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 
 def lambda_handler(event: dict, context: Any = None) -> dict:
-    trigger = event.get("triggerSource", "unknown")
-    client_id = (event.get("callerContext") or {}).get("clientId", "unknown")
+    trigger = event.get("triggerSource") or "unknown"
+    caller = event.get("callerContext")
+    client_id = (caller.get("clientId") if isinstance(caller, dict) else None) or "unknown"
     try:
         result = build_response(event, os.environ.get("ADMIN_CLIENT_ID", ""))
     except AdminClientRequired:
         logger.warning("Denied GLOBAL_ADMIN token: trigger=%s client=%s", trigger, client_id)
         raise
-    added = sorted(
-        result["response"]
-        .get("claimsAndScopeOverrideDetails", {})
-        .get("accessTokenGeneration", {})
-        .get("claimsToAddOrOverride", {})
-    )
-    logger.info("Token claims added: trigger=%s client=%s claims=%s", trigger, client_id, added)
+    logger.info("Token claims added: trigger=%s client=%s claims=%s", trigger, client_id, added_claims(result))
     return result

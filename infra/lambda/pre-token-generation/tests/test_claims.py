@@ -1,6 +1,6 @@
 import pytest
 
-from claims import AdminClientRequired, InvalidTriggerEvent, build_response
+from claims import AdminClientRequired, InvalidTriggerEvent, added_claims, build_response
 
 API_CLIENT = "api-client-id"
 ADMIN_CLIENT = "admin-client-id"
@@ -100,3 +100,80 @@ def test_rejects_event_without_request():
 
     with pytest.raises(InvalidTriggerEvent):
         build_response(malformed, ADMIN_CLIENT)
+
+
+def real_event(group_configuration, attributes=None, response=None):
+    """Shape of the event Cognito sent for bm-global-admin before joining a group (BM-32)."""
+    return {
+        "version": "2",
+        "triggerSource": "TokenGeneration_Authentication",
+        "region": "us-east-1",
+        "userPoolId": "us-east-1_test",
+        "userName": "bm-global-admin",
+        "callerContext": {"awsSdkVersion": "aws-sdk-unknown-unknown", "clientId": API_CLIENT},
+        "request": {
+            "userAttributes": attributes
+            if attributes is not None
+            else {"sub": "user-sub", "email_verified": "true", "email": "bm-global-admin@example.com"},
+            "groupConfiguration": group_configuration,
+            "scopes": ["aws.cognito.signin.user.admin"],
+        },
+        "response": response if response is not None else {"claimsAndScopeOverrideDetails": None},
+    }
+
+
+@pytest.mark.parametrize(
+    "group_configuration",
+    [
+        None,
+        {},
+        {"groupsToOverride": None, "iamRolesToOverride": None, "preferredRole": None},
+        {"groupsToOverride": [], "iamRolesToOverride": [], "preferredRole": None},
+    ],
+    ids=["null", "empty-object", "null-lists", "empty-lists"],
+)
+def test_user_without_groups_and_tenant_signs_in(group_configuration):
+    result = build_response(real_event(group_configuration), ADMIN_CLIENT)
+
+    assert not result["response"].get("claimsAndScopeOverrideDetails")
+    assert added_claims(result) == []
+
+
+@pytest.mark.parametrize("attributes", [{}, {"custom:tenant_id": None}, {"custom:tenant_id": ""}])
+def test_missing_or_empty_tenant_attribute_adds_no_claim(attributes):
+    result = build_response(real_event({"groupsToOverride": ["CUSTOMER"]}, attributes=attributes), ADMIN_CLIENT)
+
+    assert added_claims(result) == []
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("userAttributes", None), ("groupConfiguration", None), ("userAttributes", "not-an-object")],
+)
+def test_null_nested_request_fields_are_optional(field, value):
+    event = real_event({"groupsToOverride": ["CUSTOMER"]})
+    event["request"][field] = value
+
+    assert added_claims(build_response(event, ADMIN_CLIENT)) == []
+
+
+@pytest.mark.parametrize("caller_context", [None, {}, {"clientId": None}])
+def test_missing_caller_context_still_blocks_global_admin(caller_context):
+    event = real_event({"groupsToOverride": ["GLOBAL_ADMIN"]})
+    event["callerContext"] = caller_context
+
+    with pytest.raises(AdminClientRequired):
+        build_response(event, ADMIN_CLIENT)
+
+
+def test_null_response_is_replaced():
+    event = real_event({"groupsToOverride": ["CUSTOMER"]}, attributes={"custom:tenant_id": TENANT})
+    event["response"] = None
+
+    assert added_claims(build_response(event, ADMIN_CLIENT)) == ["tenant_id"]
+
+
+def test_null_entries_in_groups_are_ignored():
+    event = real_event({"groupsToOverride": [None, "CUSTOMER"]}, attributes={"custom:tenant_id": TENANT})
+
+    assert added_claims(build_response(event, ADMIN_CLIENT)) == ["tenant_id"]
