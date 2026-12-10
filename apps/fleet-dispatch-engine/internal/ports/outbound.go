@@ -72,7 +72,8 @@ type TripRepository interface {
 	// ClaimDue locks one trip whose offer expired at now, or that stayed in SEARCHING longer than
 	// staleSearching, skipping rows locked by other replicas. It returns nil when none is due.
 	ClaimDue(ctx context.Context, now time.Time, staleSearching time.Duration) (*domain.Trip, error)
-	// Update stores the trip if its stored version is trip.Version-1 (optimistic locking).
+	// Update stores the trip if its stored version is trip.Version-1 (optimistic locking), so it is
+	// called once after every state transition.
 	Update(ctx context.Context, trip *domain.Trip) error
 	// OfferedCouriers lists the couriers that already received an offer for the trip.
 	OfferedCouriers(ctx context.Context, tripID string) ([]string, error)
