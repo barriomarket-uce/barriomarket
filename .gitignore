@@ -103,3 +103,10 @@ desktop.ini
 # Evidencias pesadas (los videos se enlazan, no se versionan)
 # ---------------------------------------------------------------
 docs/evidence/**/*.mp4
+
+# ---------------------------------------------------------------
+# Release gate (BM-26): E2E reports, k6 summary and dispatch report
+# ---------------------------------------------------------------
+apps/e2e-tests/reports/
+k6-summary.json
+dispatch-report.md
