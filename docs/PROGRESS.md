@@ -13,9 +13,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H2 — Núcleo Transaccional
-- **Rama activa:** `docs/BM-30-qa-cycle-h2` (PR hacia `qa`)
-- **Requerimiento en curso:** H2 — BM-30 (primer ciclo QA de H2 en AWS Academy con `order-command-service` y `fleet-dispatch-engine`, evidencia [`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)). Ningún `[REQ-XX]` principal se marca; solo el checkpoint QA de REQ-22.
-- **Microservicio en construcción:** ninguno; BM-30 despliega en QA los dos servicios de `qa` (imágenes `5da7059` en ECR). Los anteriores fueron `order-command-service` (BM-23) y `fleet-dispatch-engine` (BM-24), mergeados en `qa`.
+- **Rama activa:** `fix/BM-31-tracing-logs` (PR hacia `qa`)
+- **Requerimiento en curso:** H2 — BM-31 (trazabilidad: `correlationId`, `causationId` y `orderId` en eventos y logs INFO de `order-command-service` y `fleet-dispatch-engine`; cierra los defectos 1–3 del ciclo QA de BM-30). Ningún `[REQ-XX]` se marca.
+- **Microservicio en construcción:** ninguno; BM-31 corrige la trazabilidad de `order-command-service` (BM-23) y `fleet-dispatch-engine` (BM-24), ya mergeados en `qa`.
 - **Consumo AWS Academy acumulado:** USD 0.83 (3 ciclos QA, 3.77 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-10
 
@@ -267,12 +267,49 @@
   - **`down.sh`: 9 min 25 s, exit 0, sin recursos huérfanos.** Fases: limpieza de Kubernetes 1 min 11 s (incluye el respaldo previo) y `terraform destroy` 7 min 45 s. Checklist del Anexo C.10 verificado aparte con `aws eks list-clusters`, `elbv2`/`elb describe-load-balancers`, volúmenes EBS `available`, NAT Gateways, ENI `available`, VPC `bm-academy-vpc`, RDS e instancias EC2: todos vacíos.
   - **Costo:** sesión de 1,73 h, USD 0,38 (`cost-meter.sh`); acumulado USD 0,83. El Learner Lab mostraba "Used $0.3 of $50" (USD 49,70) al cerrar, todavía sin reflejar la sesión.
   - **Defectos y observaciones para issues aparte** (ninguno bloqueó el ciclo):
-    1. `fleet-dispatch-engine` no propaga `correlationId`: el header no llega a `fleet-events` y no aparece en sus logs.
-    2. Ni `order-command-service` ni `fleet-dispatch-engine` registran a nivel INFO las transiciones de pedido o trip. "offer published" es DEBUG y el relevo del outbox de order también. Por eso un pedido no se puede seguir por logs.
-    3. Cuando el cliente no envía `X-Correlation-Id`, `order-command-service` genera uno por request, así que los eventos de un mismo pedido llevan `correlationId` distintos. k6 y la E2E no lo envían. Hay que decidir si se correlaciona por pedido (lo envía el cliente o el plugin `correlation-id` de Kong, REQ-14) o si fleet usa el del `OrderReadyForPickup`.
+    1. ~~`fleet-dispatch-engine` no propaga `correlationId`: el header no llega a `fleet-events` y no aparece en sus logs.~~ Cerrado en BM-31.
+    2. ~~Ni `order-command-service` ni `fleet-dispatch-engine` registran a nivel INFO las transiciones de pedido o trip. "offer published" es DEBUG y el relevo del outbox de order también. Por eso un pedido no se puede seguir por logs.~~ Cerrado en BM-31.
+    3. ~~Cuando el cliente no envía `X-Correlation-Id`, `order-command-service` genera uno por request, así que los eventos de un mismo pedido llevan `correlationId` distintos. k6 y la E2E no lo envían. Hay que decidir si se correlaciona por pedido (lo envía el cliente o el plugin `correlation-id` de Kong, REQ-14) o si fleet usa el del `OrderReadyForPickup`.~~ Cerrado en BM-31: se correlaciona por petición y el pedido se sigue por `orderId`; fleet hereda el `correlationId` del `OrderReadyForPickup`.
     4. `order-dispatch-load.js` no admite tasas menores a 1 flujo/s (`timeUnit` fijo); conviene una variable `TIME_UNIT`.
-    5. `up.sh` no tiene `infra/k6/smoke.js` (ya pendiente en REQ-08).
+    5. `up.sh` no tiene `infra/k6/smoke.js` (ya pendiente en REQ-08). Los defectos 4 y 5 siguen pendientes y pasan al issue de identidad.
   - **Matriz:** solo se marca el checkpoint QA de REQ-22 (HPA con métricas, visible en `EV-H2-02`). El de REQ-13 (`up.sh` < 45 min y `down.sh` sin huérfanos) se cumplió, pero el video no muestra `up.sh` ni `down.sh`. El de REQ-19 (CronJob y dump en S3) se cumplió sin video. A REQ-11 le falta la prueba de aislamiento entre roles. Ningún `[REQ-XX]` principal se marca: faltan los checkpoints de PROD.
+- 2026-12-10: REQ-14 y REQ-16 (en curso, `fix/BM-31-tracing-logs`) — **BM-31, trazabilidad en `order-command-service` y `fleet-dispatch-engine`.** Cierra los defectos 1–3 del ciclo QA de BM-30; los defectos 4 (tasa < 1 en `order-dispatch-load.js`) y 5 (`smoke.js`) quedan para el issue de identidad. Sin video: la evidencia es local (pruebas, E2E y logs de Compose).
+  - **Criterio** (documentado en inglés en la sección *Tracing* del README de cada servicio):
+    - `correlationId` sigue **una petición**: se toma de `X-Correlation-Id` o se genera si falta (comportamiento que se conserva) y lo hereda cada evento causado por ella.
+    - `orderId` sigue el **ciclo de vida** del pedido: está en todos los logs del pedido y es cabecera Kafka de todos sus eventos.
+    - `causationId` = `eventId` del evento que originó otro.
+    - Cada paso del pedido es una petición distinta, así que sus eventos de `order-events` tienen `correlationId` distintos: el pedido se sigue por `orderId`. `CourierAssigned` y `DispatchFailed` heredan el `correlationId` del `OrderReadyForPickup`.
+  - **`order-command-service`:**
+    - `application` no puede usar SLF4J (ArchUnit), así que el log de comandos sale por un puerto de salida nuevo, `OrderCommandLog` (registro `OrderCommandApplied`), que llama `OrderChangeHandler` con el estado anterior, el nuevo y la versión del último evento. El adaptador `Slf4jOrderCommandLog` registra en INFO después del commit (`TransactionSynchronization.afterCommit`), así un comando revertido nunca aparece como aplicado. El dominio no cambia.
+    - MDC por petición: `CorrelationIdFilter` (sin cambios) más `OrderMdcInterceptor` con `tenantId` (cabecera) y `orderId` (ruta).
+    - El relevo del outbox pone en el MDC el `correlationId`, `orderId`, `tenantId` y `eventId` de cada fila mientras la envía y la confirma, y registra en INFO cada evento publicado con tópico, partición y offset. Cabecera Kafka nueva `orderId` en todos los eventos.
+    - Logs en texto plano con `[corr=… order=… tenant=…]` (`logging.pattern.correlation`); en Academy el formato ECS ya lleva todo el MDC.
+  - **`fleet-dispatch-engine`** (sin tocar `domain`; go-arch-lint en Linux `OK - No warnings found` y `check-adapter-imports.mjs` OK):
+    - El consumidor de `order-ready-topic` lee las cabeceras `correlationId` y `eventId` (respaldo: `eventId` del payload) y las pasa en `ports.OrderReady` (`CorrelationID`, `CausationID`). Un valor de más de 128 caracteres se descarta para que nunca bloquee la partición.
+    - Migración `000002_trace` (columnas nulas, compatible hacia atrás): `trips.correlation_id`, `trips.causation_id`, `outbox_events.order_id` y `outbox_events.causation_id`. `TripRepository.CreateIfAbsent` guarda el trace, y `Get` y `ClaimDue` lo devuelven en la misma consulta.
+    - Cada fila del outbox copia `order_id`, `correlation_id` y `causation_id` de su trip al insertarse, así el reaper y la aceptación, que corren fuera del evento original, publican con el trace correcto. `CourierAssigned` y `DispatchFailed` salen con las cabeceras `eventId`, `eventType`, `tenantId`, `orderId`, `correlationId` y `causationId`.
+    - slog INFO con `orderId`, `tripId`, `courierId`, `tenantId` y `correlationId` en `offer published`, `offer accepted`, `offer rejected`, `offer expired`, `trip assigned` y `trip failed: no courier available`. Pasan a DEBUG el duplicado ignorado, las respuestas desconocidas, obsoletas o tardías y el despacho diferido; WARN, ERROR y los logs de arranque no cambian.
+  - **Pruebas:**
+    - Unitarias de order: cabecera `orderId`, MDC por fila durante el envío y restauración del MDC del llamador en `OutboxRelayTest`; línea INFO con partición y offset; `Slf4jOrderCommandLogTest` (mensaje, MDC, solo después del commit y nada si hay rollback); `OrderMdcInterceptorTest`; comando, transición y versión de los 5 comandos en `OrderApplicationServicesTest`. 213 pruebas; ArchUnit en verde.
+    - Unitarias de fleet: cabeceras del sink (con y sin trace), `traceFromHeaders` y `toOrderReady` del consumidor, el relevo entrega el trace intacto al sink, el trip guarda el trace del evento y las líneas INFO del ciclo de vida llevan el trace.
+    - Integración: `OutboxRelayIT` verifica la cabecera `orderId`; en fleet, el flujo HU-01 verifica que `CourierAssigned` lleva el `correlationId` y, como `causationId`, el `eventId` del `OrderReadyForPickup` publicado (también `DispatchFailed`), y la migración queda en la versión 2.
+    - E2E caso (a): `CourierAssigned` tiene el mismo `correlationId` que el `OrderReadyForPickup`, `causationId` = su `eventId`, y los 5 eventos del pedido llevan la cabecera `orderId`.
+    - Cobertura de `domain`: order 91,4 % de líneas (171/187) y fleet 92,3 % (72/78).
+  - **Validación local:** `nx affected -t lint test integration-test build --base=origin/qa` en verde en 1 min 19 s. Compose con `up -d --build --wait` (fleet migró a la versión 2), courier-sim con 20 repartidores y E2E 3/3 en verde (caso (a) 1,4 s).
+  - **Pedido seguido por `orderId`** (`docker compose logs order-command-service fleet-dispatch-engine | Select-String <orderId>`, un `X-Correlation-Id` por paso; extracto abreviado):
+
+    ```text
+    order  [corr=bm31-create-demo order=10acb06f-… tenant=tenant-bm31] Order command applied: command=CreateOrder … status=NONE->CREATED version=0
+    order  [corr=bm31-payment-confirmation-demo …] Order command applied: command=ConfirmPayment … status=CREATED->PAID version=1
+    order  [corr=bm31-acceptance-demo …] Order command applied: command=AcceptOrder … status=PAID->ACCEPTED version=2
+    order  [corr=bm31-ready-demo …] Order command applied: command=MarkOrderReady … status=ACCEPTED->READY_FOR_PICKUP version=3
+    order  [corr=bm31-create-demo …] Outbox event published: eventType=OrderCreated … topic=order-events partition=3 offset=2
+    order  [corr=bm31-ready-demo …] Outbox event published: eventType=OrderReadyForPickup … topic=order-ready-topic partition=3 offset=0
+    fleet  {"level":"INFO","msg":"offer published","orderId":"10acb06f-…","tripId":"1596d072-…","courierId":"sim-courier-016","tenantId":"tenant-bm31","correlationId":"bm31-ready-demo"}
+    fleet  {"level":"INFO","msg":"offer accepted", … ,"correlationId":"bm31-ready-demo"}
+    fleet  {"level":"INFO","msg":"trip assigned", … ,"correlationId":"bm31-ready-demo"}
+    ```
+
 
 ---
 
