@@ -1,0 +1,24 @@
+# Compensating control for ADR-013: every pod inherits the LabRole credentials of its node
+# through IMDSv2 (hop limit 2). This policy blocks the instance metadata endpoint for all
+# pods in bm-apps except those labelled aws-access: "true" (tracking-service,
+# billing-sri-acl, ai-vision-service and the pg-backup CronJob). It is enforced by the
+# VPC CNI network policy agent (enableNetworkPolicy).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-imds-unless-aws-access
+  namespace: bm-apps
+spec:
+  podSelector:
+    matchExpressions:
+      - key: aws-access
+        operator: NotIn
+        values: ["true"]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32

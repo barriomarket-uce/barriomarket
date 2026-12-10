@@ -1,0 +1,64 @@
+# Daily logical backup of the RDS database to S3 (REQ-19, REQ-24); down.sh also runs it
+# once before every destroy. The db-backup Secret (PGHOST, PGUSER, PGPASSWORD, PGDATABASE,
+# BUCKET, ENVIRONMENT) is created by scripts/academy/up.sh. The object metadata
+# "environment" (qa or prod) is copied into the manifest written by the
+# bm-backup-manifest Lambda (infra/lambda/backup-manifest). The upload uses the node credentials
+# (LabRole), so the pod carries aws-access: "true" (see netpol-imds.yaml).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-backup
+  namespace: bm-apps
+spec:
+  schedule: "0 8 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: pg-backup
+            aws-access: "true"
+        spec:
+          restartPolicy: Never
+          initContainers:
+            - name: dump
+              image: postgres:16-alpine
+              envFrom:
+                - secretRef:
+                    name: db-backup
+              command: ["sh", "-c", "pg_dump -Fc -f /backup/barriomarket.dump"]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.43.1
+              envFrom:
+                - secretRef:
+                    name: db-backup
+              command:
+                - sh
+                - -c
+                - aws s3 cp /backup/barriomarket.dump "s3://${BUCKET}/backups/$(date +%Y%m%dT%H%M%S)/barriomarket.dump" --metadata "environment=${ENVIRONMENT}"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              emptyDir: {}

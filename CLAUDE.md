@@ -20,7 +20,8 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 | Servicios | Subconjunto del hito | Los 16 microservicios |
 
 - Ambos entornos son **efímeros**: `up.sh` → validar → grabar evidencia → `down.sh`. Nunca dejar el clúster encendido.
-- Tope de gasto: USD 20 de los USD 100 del laboratorio (`scripts/academy/cost-meter.sh` corta en USD 18).
+- Tope de gasto: USD 20 de los USD 50 de crédito de cada laboratorio (`scripts/academy/cost-meter.sh` corta en USD 18).
+- Hay 10 laboratorios disponibles con el mismo saldo. Si uno se agota se cambia de laboratorio; como cada laboratorio es una cuenta AWS distinta, hay que volver a ejecutar `scripts/academy/bootstrap.sh` (pila persistente nueva) y volver a publicar las imágenes en ECR.
 - Desarrollo diario: local con Docker Compose (`deploy/compose/`).
 
 ## Restricciones de AWS Academy (obligatorias en todo Terraform, Helm y código)
@@ -46,7 +47,10 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - Ramas: `feat/*`, `infra/*`, `ci/*`, `docs/*`, `test/*` → PR a `qa` → PR a `main`.
 - Una rama por microservicio, módulo de infraestructura o feature (`feat/order-command-service`, `infra/academy-terraform`).
 - Commits con Conventional Commits: `feat(order): add kafka producer adapter`.
+- Jira: cada rama, PR y commit lleva la clave del issue de Jira (proyecto BM): rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)` y la clave al final del asunto del commit.
 - Nunca hacer commit directo a `qa` ni a `main`.
+- Idioma: commits, títulos y descripciones de PR, nombres de ramas, código, comentarios (incluidos YAML, Terraform y Dockerfiles), mensajes de log y README en inglés. La documentación en `docs/`, CLAUDE.md y los ADRs va en español. Responder al desarrollador en español.
+- Sin atribución de IA: no agregar Co-Authored-By, "Generated with Claude Code", enlaces de sesión ni ninguna mención a Claude o a IA en commits, descripciones de PR, código, comentarios ni documentación.
 
 ## Al cerrar cada paso
 

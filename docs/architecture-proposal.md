@@ -4,7 +4,7 @@ Propuesta de Arquitectura y Acta de Constitución Técnica (Architecture Proposa
 
 Oficina de Arquitectura Empresarial — CTO Office
 
-17 de noviembre de 2026 — Versión 1.1
+30 de noviembre de 2026 — Versión 1.2
 
 Tabla de Contenidos
 
@@ -13,12 +13,12 @@ Tabla de Contenidos
 | **Campo** | **Valor** |
 | --- | --- |
 | Código del documento | BM-ARCH-PROP-001 |
-| Versión | 1.1 (Línea base aprobable + Perfil AWS Academy) |
-| Fecha de emisión | 17/11/2026 |
+| Versión | 1.2 (Alineación con AWS Academy Learner Lab) |
+| Fecha de emisión | 30/11/2026 |
 | Clasificación | Interno — Ingeniería |
 | Autor | Enterprise Software Architect / CTO Office |
-| Fuentes de verdad | docs/BarrioMarket Vision And Architecture.pdf; docs/requirements.md (REQ-01 … REQ-25) |
-| Documentos derivados | docs/PROGRESS.md, docs/evidence/EVIDENCE.md, ADRs en docs/adr/, contratos en libs/contracts/, artefactos del Anexo C |
+| Fuentes de verdad | docs/BarrioMarket Vision And Architecture.pdf; docs/requirements.md (REQ-01 … REQ-25); docs/adr/ (ADR-001 … ADR-013) |
+| Documentos derivados | docs/PROGRESS.md, docs/evidence/EVIDENCE.md, contratos en libs/contracts/, artefactos del Anexo C |
 | Ciclo de revisión | Por hito de arquitectura o al cerrar cada épica [REQ-XX] |
 
 ## Historial de Versiones
@@ -29,20 +29,26 @@ Tabla de Contenidos
 | 0.5 | 10/11/2026 | Matriz formal de 25 requerimientos técnicos | Ingeniería de Requerimientos |
 | 1.0 | 17/11/2026 | Propuesta de arquitectura integral y Acta de Constitución Técnica | CTO Office |
 | 1.1 | 17/11/2026 | Perfil de Ejecución y Despliegue Efímero en AWS Academy (Capítulo 13, Anexo C), columna de equivalencias en la matriz REQ, ADR-013 | CTO Office / DevOps Lead |
+| 1.2 | 30/11/2026 | Alineación integral con AWS Academy Learner Lab: QA y PROD como únicos entornos; ADR-001 a ADR-013 | CTO Office / DevOps Lead |
 
 ## Convenciones
 
 * Los identificadores REQ-XX refieren a la matriz docs/requirements.md.
 * Los identificadores HU-XX refieren a las historias de usuario BDD del documento de visión.
-* Los identificadores ADR-XXX refieren a registros de decisión de arquitectura que se versionan en docs/adr/.
+* Los identificadores ADR-XXX refieren a los registros de decisión de arquitectura versionados en docs/adr/ (índice en docs/adr/README.md).
 * Los términos MUST / SHOULD / MAY se interpretan según RFC 2119 (DEBE / DEBERÍA / PUEDE).
-* **Perfil Objetivo** designa la arquitectura de producción ideal (Capítulos 1–12); **Perfil AWS Academy** designa la adaptación ejecutable en AWS Academy Learner Lab (Capítulo 13 y Anexo C).
+* **Entornos.** El sistema tiene tres entornos y ninguno más:
+  * **Local:** desarrollo diario con Docker Compose (deploy/compose/). No es un entorno de despliegue; en él se ejecutan además las pruebas de carga completas.
+  * **QA:** rama qa, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile integration (2 nodos EKS, sin NAT ni balanceador, acceso por kubectl port-forward, servicios del hito en curso).
+  * **PROD:** rama main, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile full (3–4 nodos EKS, 1 NAT Gateway, NLB público delante de Kong, los 16 microservicios).
+* QA y PROD son efímeros (apply → validar → grabar evidencia → destroy) y comparten la misma cuenta del laboratorio; nunca están encendidos a la vez.
+* Cuando el documento menciona una tecnología que no se usa (por ejemplo Karpenter, MSK o Transit Gateway), lo hace como **alternativa descartada** (con el ADR que la descarta) o como **fuera de alcance**.
 
 # 1. Resumen Ejecutivo y Acta de Constitución del Proyecto (Project Charter)
 
 ## 1.1 Propósito del Documento
 
-Este documento constituye la línea base arquitectónica y el acta de constitución técnica de **BarrioMarket / LocalDelivery Engine**, una plataforma multi-tenant y de marca blanca para la logística de última milla y el comercio local en Ecuador. Formaliza las decisiones de diseño, la trazabilidad completa de los 25 requerimientos técnicos, los contratos de integración y el plan de verificación con el que los equipos de ingeniería, infraestructura y producto construirán el sistema dentro de un monorepo Nx políglota desplegado sobre AWS.
+Este documento constituye la línea base arquitectónica y el acta de constitución técnica de **BarrioMarket / LocalDelivery Engine**, una plataforma multi-tenant y de marca blanca para la logística de última milla y el comercio local en Ecuador. Formaliza las decisiones de diseño, la trazabilidad completa de los 25 requerimientos técnicos, los contratos de integración y el plan de verificación con el que los equipos de ingeniería, infraestructura y producto construirán el sistema dentro de un monorepo Nx políglota desplegado en AWS Academy Learner Lab, donde viven los entornos QA y PROD.
 
 ## 1.2 Problema de Negocio
 
@@ -66,26 +72,30 @@ BarrioMarket sustituye el modelo extractivo por dos esquemas de monetización se
 | Margen resultante | **USD 0,00** | **USD 3,45** | **USD 4,43** |
 | Propiedad de datos del cliente | Plataforma | Comercio | Comercio |
 
-La viabilidad del modelo depende de un costo unitario de infraestructura bajo, lo que justifica arquitectónicamente: (a) autoescalado JIT con Karpenter, instancias Spot y ARM Graviton (ahorro proyectado de 20%–40% de cómputo frente a Cluster Autoscaler), (b) delegación de la facturación SRI a proveedores API-First para evitar meses de desarrollo propio, y (c) un monorepo con ejecución afectada (nx affected) que minimiza el costo de CI.
+La viabilidad del modelo depende de un costo unitario de infraestructura bajo, lo que justifica arquitectónicamente: (a) infraestructura efímera con un Managed Node Group de instancias medium, autoescalado de pods con HPA y servicios de mensajería y caché in-cluster en lugar de servicios gestionados (ADR-007, ADR-013); (b) delegación de la facturación SRI a proveedores API-First para evitar meses de desarrollo propio (ADR-009); y (c) un monorepo con ejecución afectada (nx affected) que minimiza el costo de CI (ADR-001).
 
 ## 1.4 Objetivos de Ingeniería (SMART)
 
-| **ID** | **Objetivo** | **Métrica** | **Umbral** | **Medición** |
+Todos los objetivos se miden dentro de AWS Academy Learner Lab con las mismas verificaciones de docs/requirements.md. Las pruebas de carga completas (500 RPS, soak y dispatch) se ejecutan en el entorno Local (§12.4.2).
+
+| **ID** | **Objetivo** | **Métrica** | **Umbral** | **Entorno y medición** |
 | --- | --- | --- | --- | --- |
-| OBJ-01 | Disponibilidad del núcleo transaccional | Uptime mensual de Order, Fleet, Payment y Gateway | **≥ 99,99%** (≤ 4,38 min/mes de indisponibilidad) | SLO en Prometheus + sondas externas Site24x7 |
-| OBJ-02 | Latencia de tracking GPS | p95 entre publicación MQTT del repartidor y render WebSocket en el cliente | **< 300 ms** | Trazas OpenTelemetry con timestamp de origen |
-| OBJ-03 | Latencia de asignación | p99 entre evento order-ready-topic y propuesta MQTT al repartidor | **< 1 s** | Histograma dispatch\_assignment\_seconds |
-| OBJ-04 | Concurrencia del motor Go | Conexiones persistentes de repartidores por réplica | **≥ 20.000** con < 2 GiB RAM | Prueba k6 de soak (MQTT/WS) |
-| OBJ-05 | Throughput de pedidos | Pedidos creados por segundo sostenidos en pico | **≥ 500 RPS** con error < 0,1% | Prueba k6 de stress en QA |
-| OBJ-06 | Elasticidad | Tiempo desde pod Pending hasta nodo Ready | **< 60 s** | Métricas de Karpenter |
-| OBJ-07 | Cumplimiento SRI | Comprobantes transmitidos en tiempo real tras DELIVERED | **100%**, p95 < 5 s a estado RECIBIDA | Métrica billing\_invoice\_submit\_seconds |
-| OBJ-08 | Recuperación ante desastres | RPO / RTO de bases transaccionales | **RPO ≤ 5 min / RTO ≤ 30 min** | Simulacro trimestral de restauración |
+| OBJ-01 | Latencia de asignación (HU-01) | p99 entre el evento order-ready-topic y la propuesta MQTT al repartidor | **< 1 s** | PROD; histograma dispatch\_assignment\_seconds en Prometheus (REQ-15) |
+| OBJ-02 | Latencia de tracking GPS (HU-02) | p95 entre la publicación MQTT del repartidor y el render WebSocket en el cliente | **< 300 ms** | PROD; métrica tracking\_e2e\_latency\_ms y trazas OpenTelemetry (REQ-15) |
+| OBJ-03 | Throughput y estabilidad | Carga k6 de creación y lectura de pedidos contra el NLB | **≈ 50 RPS con errores < 0,1%** | PROD; reporte k6 (REQ-08) |
+| OBJ-04 | Elasticidad | Escalado de order-command-service y del node group bajo k6 | **HPA 1 → 3 réplicas; nodos 3 → 4** | PROD; kubectl get hpa,nodes durante k6 (REQ-22) |
+| OBJ-05 | Resiliencia | Errores ante la eliminación de un pod o el drenado de un nodo durante k6 | **Sin 5xx sostenidos** (≥ 2 réplicas + PDB en Order, Payment, Fleet, Tracking y Kong) | PROD (REQ-18) |
+| OBJ-06 | Consistencia CQRS | Retraso de la proyección order\_read respecto del modelo de escritura | **p95 < 500 ms** | PROD (REQ-16) |
+| OBJ-07 | Sobrecarga del gateway | Latencia añadida por Kong | **p95 < 10 ms** | PROD, contra el NLB (REQ-14) |
+| OBJ-08 | Cumplimiento SRI | Tiempo desde DELIVERED hasta SUBMITTED en el ambiente de pruebas del proveedor | **p95 < 5 s** | QA y PROD; métrica billing\_invoice\_submit\_seconds (REQ-06) |
+| OBJ-09 | Recuperación de datos | Restauración del dump previo al destroy | **Conteo de filas por esquema idéntico** | PROD → Local (REQ-19, REQ-24) |
+| OBJ-10 | Reproducibilidad y costo | Duración del apply, recursos huérfanos y gasto acumulado | **up.sh --profile integration < 45 min; down.sh sin huérfanos; gasto ≤ USD 20** | QA y PROD; cost-meter.sh (REQ-13) |
 
 ## 1.5 Alcance
 
-**Dentro del alcance (MVP + Fase 2):** registro y gestión de tenants; catálogo e inventario vía Headless CMS; carrito, checkout y pedidos con CQRS; pagos; asignación algorítmica concurrente de repartidores; tracking en tiempo real; facturación electrónica SRI vía ACL; notificaciones multicanal y reportes diarios por WhatsApp con n8n; IA/VLM para OCR de catálogos y verificación de fotos de entrega; infraestructura AWS completa con Terraform; CI/CD, observabilidad, pruebas de carga y respaldos on-premise.
+**Dentro del alcance (MVP + Fase 2):** registro y gestión de tenants; catálogo e inventario vía Headless CMS; carrito, checkout y pedidos con CQRS; pagos; asignación algorítmica concurrente de repartidores; tracking en tiempo real; facturación electrónica SRI vía ACL; notificaciones multicanal y reportes diarios por WhatsApp con n8n; IA/VLM para OCR de catálogos y verificación de fotos de entrega; infraestructura en AWS Academy Learner Lab con Terraform (pila persistente y pila efímera); CI/CD, observabilidad, pruebas de carga y respaldos con sitio on-premise simulado.
 
-**Fuera del alcance de esta línea base:** expansión multi-país (otras autoridades tributarias), marketplace de crédito para comercios, planificación de rutas multi-parada con optimización VRP completa (se deja preparado el puerto de dominio), y programas de lealtad tokenizados.
+**Fuera del alcance de esta línea base:** operación comercial 24/7 con SLO de disponibilidad mensual, despliegue multi-cuenta o multi-región, expansión multi-país (otras autoridades tributarias), marketplace de crédito para comercios, planificación de rutas multi-parada con optimización VRP completa (se deja preparado el puerto de dominio), y programas de lealtad tokenizados.
 
 ## 1.6 Matriz de Actores
 
@@ -94,7 +104,7 @@ La viabilidad del modelo depende de un costo unitario de infraestructura bajo, l
 | **Cliente Final** | App móvil iOS/Android (Flutter) y Web App (Next.js) | REST (CRUD), WebSockets (tracking en vivo), Push (FCM/APNs) | Explorar catálogo, gestionar carrito, pagar (fiat/crypto), seguir el pedido en tiempo real, recibir RIDE por email | CUSTOMER |
 | **Comercio (Tenant)** | Web App y Desktop (Electron con acceso a impresoras térmicas) | GraphQL (inventario, reportes), WebSockets (alertas de pedidos), TCP/IP ESC/POS (impresoras) | Gestionar catálogo en CMS, aceptar pedidos, fijar tiempos de preparación, consultar métricas y facturación | TENANT\_OWNER, TENANT\_STAFF |
 | **Repartidor (Courier)** | App móvil nativa (Flutter / Kotlin / Swift) | MQTT 5 (telemetría ligera), WebSockets, gRPC-Web hacia el motor Go | Aceptar viajes, transmitir GPS cada 5 s, gestionar ciclo de vida de la entrega y prueba fotográfica | COURIER |
-| **Administrador Global** | Dashboard Desktop / Web Admin | GraphQL (mutaciones complejas), SSO con Amazon Cognito federado a Active Directory | Alta y suspensión de tenants, auditoría de transacciones y comisiones, resolución de disputas, monitoreo 24/7 | GLOBAL\_ADMIN |
+| **Administrador Global** | Dashboard Desktop / Web Admin | GraphQL (mutaciones complejas), Amazon Cognito User Pool con grupos y MFA (la federación con Active Directory se documenta, REQ-23) | Alta y suspensión de tenants, auditoría de transacciones y comisiones, resolución de disputas, monitoreo | GLOBAL\_ADMIN |
 | **Sistemas externos** | SRI vía proveedor (Factuplan/Invoka/Cipherbyte), WhatsApp Cloud API, pasarelas de pago, LLM/VLM | REST + Webhooks firmados (HMAC) | Autorización tributaria, mensajería, cobro, inferencia de IA | Credenciales M2M (client\_credentials) |
 
 ## 1.7 Interesados (Stakeholders) y Matriz RACI
@@ -115,60 +125,64 @@ R = Responsable, A = Aprobador, C = Consultado, I = Informado.
 
 | **Hito** | **Entregable verificable** | **Requerimientos cubiertos** |
 | --- | --- | --- |
-| H0 — Fundación | Monorepo Nx, convenciones, CI base, ADR-001…ADR-010 | REQ-01, REQ-07, REQ-10, REQ-21 |
-| H1 — Plataforma | Terraform VPC Multi-AZ, EKS + Karpenter, RDS, ECR, Secrets Manager | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 |
+| H0 — Fundación | Monorepo Nx, convenciones, CI base, ADR-001…ADR-013 (se demuestra en Local) | REQ-01, REQ-07, REQ-10, REQ-21 |
+| H1 — Plataforma AWS | Pila persistente (ECR, S3, DynamoDB, estado Terraform) y ciclo efímero de VPC en 2 AZ, EKS con Managed Node Group (LabRole) + HPA y RDS; secretos como Kubernetes Secrets | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 |
 | H2 — Núcleo transaccional | Auth/Tenant, Catalog, Order Command/Query, Payment, API Gateway | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 |
 | H3 — Logística en tiempo real | Fleet Dispatch Engine (Go), Tracking, MQTT/WS (HU-01, HU-02) | REQ-15, REQ-16 |
 | H4 — Cumplimiento y automatización | Billing SRI ACL, Notification, n8n (HU-03), IA/VLM | REQ-06, REQ-20, REQ-25 |
-| H5 — Operación productiva | Observabilidad, pruebas de carga, backups on-premise, clientes multiplataforma | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 |
+| H5 — Operación y pruebas | Observabilidad, pruebas de carga, respaldos con sitio on-premise simulado, clientes multiplataforma | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 |
 
 ## 1.9 Supuestos, Restricciones y Riesgos Principales
 
 | **Tipo** | **Descripción** | **Mitigación** |
 | --- | --- | --- |
 | Restricción | Todo el código reside en un único monorepo Nx | Límites de módulo con @nx/enforce-module-boundaries y tags por dominio |
-| Restricción | Base de datos por microservicio (mín. 11 + Redis) | Esquemas aislados y credenciales IAM por servicio |
+| Restricción | QA y PROD viven solo en AWS Academy Learner Lab: us-east-1, solo LabRole, instancias hasta medium, sin servicios gestionados de mensajería ni búsqueda | Decisiones ADR-007, ADR-008, ADR-010 y ADR-013; plataforma in-cluster (Capítulo 13) |
+| Restricción | Base de datos por microservicio con una sola instancia RDS | 13 esquemas aislados por rol (infra/sql/bm-schemas.sql) + DynamoDB + Redis |
 | Supuesto | Los tenants poseen RUC activo y certificado .p12 vigente | Validación en onboarding y alerta 30 días antes de vencimiento |
 | Riesgo alto | Indisponibilidad del SRI en horas pico tributarias | ACL con estado PENDING\_AUTHORIZATION y reintentos delegados al proveedor |
-| Riesgo alto | Interrupción de instancias Spot durante pico | Spot solo para cargas tolerantes; núcleo en On-Demand con PDB |
+| Riesgo alto | Olvidar destruir el clúster al cerrar la sesión del laboratorio | down.sh obligatorio y cost-meter.sh con corte en USD 18 (§13.11) |
+| Riesgo alto | Agotamiento del crédito de USD 50 del laboratorio | Tope interno de USD 20 por laboratorio, plan de consumo (§13.7) y cambio a otro de los 10 laboratorios disponibles |
+| Riesgo medio | Expiración de las credenciales temporales (≈ 4 h) a mitad de un apply | Iniciar con más de 60 min de sesión restante; apply idempotente (§13.11) |
+| Riesgo medio | Memoria insuficiente en nodos t3.medium | Presupuesto de memoria (§13.4) y despliegue del subconjunto del hito en QA |
+| Riesgo medio | NLB, ENI o volúmenes EBS huérfanos bloquean el destroy | down.sh elimina primero el Service LoadBalancer y verifica recursos huérfanos (§13.11) |
 | Riesgo medio | Conectividad intermitente de repartidores | MQTT QoS 1 con sesiones persistentes y buffer local en la app |
-| Riesgo medio | Costo de Transit Gateway prematuro | Inicio con VPC Peering; umbral de migración formalizado (Capítulo 8) |
 
 ## 1.10 Criterios de Éxito y Aprobación del Acta
 
-El proyecto se considera técnicamente constituido cuando: (1) este documento es aprobado por el CTO y el Product Owner; (2) el monorepo y el pipeline base compilan de forma hermética con nx affected:build y nx affected:test; (3) docs/PROGRESS.md existe y registra el estado de cada [REQ-XX]; (4) la infraestructura del entorno QA es reproducible desde cero con terraform apply en menos de 45 minutos; y (5) el Perfil AWS Academy completa un ciclo apply → validación → destroy sin recursos huérfanos y dentro del presupuesto definido en el Capítulo 13.
+El proyecto se considera técnicamente constituido cuando: (1) este documento es aprobado por el CTO y el Product Owner; (2) el monorepo y el pipeline base compilan de forma hermética con nx affected -t lint test build en cada PR hacia qa; (3) docs/PROGRESS.md existe y registra el estado de cada [REQ-XX]; (4) QA (scripts/academy/up.sh --profile integration) se levanta desde cero en menos de 45 minutos y down.sh termina sin recursos huérfanos; y (5) PROD (scripts/academy/up.sh --profile full) completa un ciclo apply → validación → destroy con las verificaciones PROD de la matriz del Capítulo 2, dentro del presupuesto definido en el Capítulo 13.
 
 # 2. Matriz de Trazabilidad Integral de Requerimientos (REQ-01 a REQ-25)
 
-La siguiente matriz correlaciona cada requerimiento con el componente técnico responsable, el patrón aplicado, la justificación de ingeniería y los criterios de verificación objetivos en QA y Producción. La última columna indica la equivalencia entre la **Producción Ideal** (Perfil Objetivo) y el **Perfil AWS Academy** del Capítulo 13; “Sin cambios” significa que el requerimiento se cumple de forma idéntica en ambos perfiles.
+La siguiente matriz correlaciona cada requerimiento con el componente técnico responsable, el patrón aplicado, la justificación de ingeniería y los criterios de verificación objetivos en QA y PROD, ambos en AWS Academy Learner Lab. Las columnas de verificación coinciden con docs/requirements.md.
 
-| **ID** | **Requerimiento** | **Componente técnico** | **Patrón / Tecnología aplicada** | **Justificación de ingeniería** | **Verificación QA** | **Verificación PROD** | **Equivalencia Producción Ideal → Perfil AWS Academy** |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **REQ-01** | Mono Repo | Workspace Nx raíz (nx.json, apps/, libs/) | Monorepo con grafo de dependencias, caché remoto, @nx-go/nx-go, @nx/node, @nxlv/python, @jnxplus/nx-maven | Refactorizaciones atómicas entre dominios, versiones únicas de contratos y builds incrementales | nx graph sin ciclos; nx affected:build ejecuta solo proyectos impactados | Hit-rate de caché remoto ≥ 70% en pipeline main | Sin cambios: mismo monorepo y caché remoto |
-| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory (Java 21 + Spring Boot 3.3), Fleet/Tracking (Go 1.23), Billing ACL/BFF (Node 22 + TS), IA/Reportes (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Compilación y tests de cada runtime en CI | Imágenes firmadas por runtime en ECR con SBOM | Sin cambios: mismos runtimes e imágenes multi-arquitectura |
-| **REQ-03** | Multiplataforma | apps/web-customer (Next.js), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | Matriz E2E (Playwright/Flutter integration) por rol con accesos denegados verificados | Telemetría de errores Sentry por plataforma; crash-free sessions ≥ 99,5% | Sin cambios funcionales; demo con web, emulador móvil y desktop |
-| **REQ-04** | Microservicios (≥ 10) | 16 microservicios independientes (Capítulo 3.3) | Microservicios por Bounded Context, despliegue independiente | Aislamiento de fallos: la caída de Reporting no afecta Order ni Fleet | Cada servicio con pipeline, imagen y Helm chart propios; prueba de caos que mata un servicio no crítico | 16 Deployments independientes en EKS con versiones semánticas distintas | Los mismos 16 microservicios, 1 réplica cada uno (HPA 1–3 en servicios de demostración) |
-| **REQ-05** | Seguridad | Cloudflare WAF, API Gateway, Bastion EC2 (SSM), Auth Service | Defensa en profundidad, JWT RS256, Rate Limiting por token/IP | Superficie expuesta mínima; tokens verificables sin consultar la base de usuarios | OWASP ZAP baseline sin hallazgos High; prueba de 429 al exceder límite | Reglas WAF administradas activas; rotación de claves JWKS cada 90 días | Cloudflare WAF y bastion EC2 → rate limiting y JWT en Kong; acceso a datos por kubectl port-forward |
-| **REQ-06** | AWS & PaaS | AWS + Strapi (Headless CMS) autoalojado en EKS con RDS; Supabase opcional para storage de prototipos | PaaS para capacidades no diferenciadoras | Evitar construir un panel de administración de catálogo desde cero | Webhook de Strapi invalida caché Redis en < 1 s | Disponibilidad CMS ≥ 99,9% | Strapi en EKS con esquema catalog en la RDS única |
-| **REQ-07** | DevOps & CI/CD | GitHub Actions + Nx Cloud | nx affected sobre base origin/main, despliegue GitOps a EKS | CI proporcional al cambio, no al tamaño del repo | PR bloqueado si fallan lint, test o build afectados | Tiempo medio de pipeline < 12 min; frecuencia de despliegue diaria | Sin cambios en CI; publicación a ECR por workflow\_dispatch con credenciales temporales del laboratorio |
-| **REQ-08** | Testing | JUnit 5 + Testcontainers, go test -race, Jest, Pytest, k6, JMeter | Pirámide de pruebas + pruebas de carga en CI | Detectar regresiones de rendimiento antes de producción | Cobertura ≥ 80% en domain; k6 smoke en cada merge | k6 stress nocturno contra staging con umbrales del Capítulo 12 | k6 500 RPS → k6 smoke y carga reducida (≈ 50 RPS) en AWS; JMeter y k6 completos en local |
-| **REQ-09** | Contenedores | Dockerfiles multi-stage por app; Amazon ECR | Multi-stage, distroless/alpine, BuildKit --mount=type=cache | Imágenes delgadas, builds rápidos, menor superficie de ataque | Imagen Go < 25 MB, Java < 220 MB; Trivy sin CVE críticos | Escaneo ECR on-push habilitado; política de retención de imágenes | Sin cambios; ECR en la pila persistente con retención de 5 imágenes |
-| **REQ-10** | Principios de Diseño | Todo el código | SOLID, DRY, KISS, YAGNI, Encapsulación, GRASP | Mantenibilidad a escala de ~50 servicios | ArchUnit (Java) y go-arch-lint validan dependencias de capas | Revisión de ADR y deuda técnica por sprint | Sin cambios |
-| **REQ-11** | Bases de Datos | 13 almacenes dedicados + Redis Cluster (Capítulo 7) | Database per Service | Elimina acoplamiento por datos compartidos | Ningún servicio posee credenciales de otra BD (test de IAM) | Inventario de BDs en Terraform state; alarmas por BD | 13 almacenes dedicados → 1 RDS db.t4g.micro con 13 esquemas aislados por rol + DynamoDB + Redis in-cluster |
-| **REQ-12** | Servicios AWS Core | EKS, RDS PostgreSQL, DynamoDB, Lambda, Athena, Secrets Manager | Servicios gestionados | Reducir carga operativa del equipo | terraform plan sin drift | AWS Config conforme; Lambda de archivado y consultas Athena operativas | EKS (LabRole), RDS Single-AZ, DynamoDB, Lambda y Athena; Secrets Manager → Kubernetes Secrets |
-| **REQ-13** | IaC | infra/terraform/modules/\* y infra/terraform/envs/{qa,prod} | Terraform modular con backend S3 + bloqueo DynamoDB | Reproducibilidad y revisión por PR | terraform validate, tflint, checkov en CI | Despliegues solo vía pipeline con aprobación manual | Sin cambios de herramienta; entornos academy-persistent y academy-ephemeral (apply/destroy por ciclo) |
-| **REQ-14** | API Gateway | Kong Gateway (Ingress en EKS) detrás de AWS NLB y Cloudflare | Gateway perimetral con plugin JWT, rate limiting y enrutamiento | Punto único de entrada, terminación TLS y políticas transversales | Rutas sin token responden 401; token de rol incorrecto responde 403 | Latencia añadida del gateway p95 < 10 ms | Kong detrás de 1 NLB, sin Cloudflare |
-| **REQ-15** | Comunicaciones | gRPC, Kafka (MSK), RabbitMQ (Amazon MQ), WebSockets, MQTT (EMQX), REST, GraphQL | Comunicación híbrida según necesidad (Capítulo 6) | Cada protocolo se elige por latencia, garantía de entrega y tipo de cliente | Pruebas de contrato (buf breaking, Pact) | Métricas de lag Kafka < 1.000 mensajes; colas RabbitMQ sin DLQ crecientes | MSK → Kafka Strimzi; Amazon MQ → RabbitMQ Operator; EMQX → Mosquitto; Schema Registry → Apicurio |
-| **REQ-16** | Arquitecturas | Order (CQRS + Event-Driven), todos los servicios (Hexagonal) | Microservicios, Hexagonal, Event-Driven, CQRS | Separación de lectura/escritura y núcleo de dominio independiente de infraestructura | ArchUnit: domain no importa adapters ni Spring | Proyección de lectura con retraso p95 < 500 ms | Sin cambios; lectura CQRS en esquema order\_read en lugar de Elasticsearch |
-| **REQ-17** | Monitoreo | kube-prometheus-stack, Grafana, Sentry, Site24x7 | Observabilidad de 3 pilares (métricas, logs, trazas) + sondas externas | Detección temprana y SLO medibles | Dashboards y alertas desplegados como código | Alertas SLO burn-rate enrutadas a guardia 24/7 | kube-prometheus-stack reducido (retención 6 h, sin Alertmanager); Sentry plan gratuito; Site24x7 solo el día final |
-| **REQ-18** | Alta Disponibilidad | VPC Multi-AZ (3 AZ), EKS + Karpenter, RDS Multi-AZ, MSK 3 brokers | Redundancia por zona, PDB, topology spread | Uptime 99,99% en horas pico | Prueba de caída de una AZ simulada (FIS) sin pérdida de pedidos | Uptime mensual ≥ 99,99% | 3 AZ + Karpenter → 2 AZ (mínimo de EKS), 1 NAT, RDS Single-AZ; HA demostrada a nivel de pod (réplicas y PDB) |
-| **REQ-19** | On-Premise Backup | AWS Site-to-Site VPN + Storage Gateway / réplica lógica a servidor on-premise | Regla 3-2-1 de respaldo | Soberanía de datos y continuidad ante fallo regional | Restauración desde on-premise en entorno aislado | Copia diaria verificada por checksum | VPN Site-to-Site + Storage Gateway → CronJob pg\_dump a S3 y descarga al equipo local (simulación on-premise) |
-| **REQ-20** | Automatización | n8n en EKS con BD propia | Orquestación visual de flujos de negocio | Flujos cambiantes sin redeploy de microservicios | Workflow HU-03 ejecutado en QA con WhatsApp sandbox | Ejecuciones exitosas ≥ 99% diarias | n8n en modo regular (1 pod) con esquema n8n en la RDS |
-| **REQ-21** | Documentación | OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs | Docs-as-code, Conventional Commits | Onboarding rápido y contratos explícitos | commitlint en CI; Spectral lint de OpenAPI | Portal de APIs publicado en cada release | Sin cambios; se añade docs/evidence/EVIDENCE.md |
-| **REQ-22** | Orquestación | Amazon EKS con HPA + KEDA + Karpenter | Autoescalado en dos niveles (pods y nodos) | Elasticidad ante picos de almuerzo/cena | HPA escala de 2 a 20 réplicas en prueba k6 | Escalado automático sin intervención en picos | HPA + KEDA + Karpenter → HPA con metrics-server; Managed Node Group 2–4 nodos con escalado manual |
-| **REQ-23** | Directorio Activo | Amazon Cognito federado (SAML/OIDC) con AD para administradores | Identidad federada y SSO | Gobierno corporativo de accesos administrativos | Login SSO de admin y emisión de grupos como claims | Desactivación en AD revoca acceso en < 15 min | Cognito federado con AD → Cognito User Pool si el laboratorio lo habilita; la federación con AD solo se documenta |
-| **REQ-24** | Backups DB | AWS Backup (RDS PITR, snapshots DynamoDB, EBS) | Planes de respaldo programados con retención | RPO ≤ 5 min y cumplimiento | Restauración PITR verificada en QA | Reporte mensual de cumplimiento de AWS Backup | AWS Backup PITR 35 días → respaldos automáticos RDS de 1 día + pg\_dump diario y previo a cada destroy |
-| **REQ-25** | IA / VLM | ai-vision-service (Python) + flujos n8n | Puerto de IA desacoplado (adapter a proveedor LLM/VLM) | OCR de catálogos y verificación de fotos de entrega | Dataset de validación con precisión ≥ 90% | Tasa de revisión manual < 10% de entregas | Sin cambios; inferencia LLM/VLM vía API externa (costo fuera del crédito AWS) |
+| **ID** | **Requerimiento** | **Componente técnico** | **Patrón / Tecnología aplicada** | **Justificación de ingeniería** | **Verificación QA (AWS Academy)** | **Verificación PROD (AWS Academy)** |
+| --- | --- | --- | --- | --- | --- | --- |
+| **REQ-01** | Mono Repo | Workspace Nx raíz (nx.json, apps/, libs/) | Monorepo con grafo de dependencias, caché remoto, @nx-go/nx-go, @nx/node, @nxlv/python, @jnxplus/nx-maven | Refactorizaciones atómicas entre dominios, versiones únicas de contratos y builds incrementales | nx graph sin ciclos; nx affected solo construye lo impactado | main compila hermético; caché remoto ≥ 70% |
+| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.3), Fleet/Tracking (Go 1.23), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
+| **REQ-03** | Multiplataforma | apps/web-customer (Next.js), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD |
+| **REQ-04** | Microservicios (≥ 10) | 16 microservicios independientes (§3.3), cada uno con su Helm release (infra/helm/bm-service) | Microservicios por Bounded Context, despliegue independiente | Aislamiento de fallos: la caída de Reporting no afecta Order ni Fleet | Servicios del hito desplegados por separado | 16 Helm releases independientes |
+| **REQ-05** | Seguridad | Auth Service (JWT RS256 con JWKS), Kong (JWT, rate limiting, CORS), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
+| **REQ-06** | AWS & PaaS | Strapi (Headless CMS) en EKS con esquema catalog en la RDS; proveedor SRI API-First consumido por la ACL | PaaS para capacidades no diferenciadoras | Evitar construir un panel de administración de catálogo desde cero | Webhook Strapi invalida caché < 1 s | Catálogo desde Strapi vía gateway; factura en ambiente de pruebas SRI |
+| **REQ-07** | DevOps & CI/CD | GitHub Actions (.github/workflows/ci.yml, academy-publish.yml) + Nx Cloud; Amazon ECR | nx affected, flujo feat/\* → qa → main, publicación a ECR con credenciales temporales del laboratorio | CI proporcional al cambio, no al tamaño del repo | PR a qa bloqueado si falla lint/test/build | PR qa → main con aprobación; imágenes con tag de release |
+| **REQ-08** | Testing | JUnit 5 + Testcontainers, go test -race, Jest, Pytest, k6, JMeter | Pirámide de pruebas + pruebas de carga | Detectar regresiones de rendimiento antes de PROD | Cobertura ≥ 80% en domain; k6 smoke | k6 ≈ 50 RPS contra el NLB, errores < 0,1% |
+| **REQ-09** | Contenedores | Dockerfiles multi-stage por app; Amazon ECR en la pila persistente | Multi-stage, distroless/alpine, BuildKit --mount=type=cache, multi-arquitectura | Imágenes delgadas, builds rápidos, menor superficie de ataque | Go < 25 MB, Java < 220 MB, Trivy sin críticos | Escaneo ECR on-push; retención 5 imágenes |
+| **REQ-10** | Principios de Diseño | Todo el código | SOLID, DRY, KISS, YAGNI, Encapsulación, GRASP (§5.3) | Mantenibilidad y evolución independiente de cada servicio | Reglas de arquitectura en cada PR | main sin violaciones |
+| **REQ-11** | Bases de Datos | 1 RDS PostgreSQL 16 db.t4g.micro con 13 esquemas aislados por rol (infra/sql/bm-schemas.sql) + DynamoDB bm-tracking-history + Redis in-cluster (Capítulo 7) | Database per Service como frontera lógica (esquema + rol) | Elimina acoplamiento por datos compartidos dentro del presupuesto del laboratorio | Verificación devuelve 13 esquemas; aislamiento entre roles | 16 servicios con credencial propia; respaldos activos |
+| **REQ-12** | Servicios AWS Core | EKS, RDS, DynamoDB, Lambda, Athena, ECR y S3 con LabRole; secretos como Kubernetes Secrets | Servicios gestionados disponibles en el laboratorio | Reducir carga operativa sin crear roles IAM (ADR-013) | terraform plan sin drift; EKS, RDS, DynamoDB operativos | Además Lambda y consulta Athena operativas |
+| **REQ-13** | IaC | infra/terraform/envs/academy-persistent y academy-ephemeral; scripts bootstrap.sh, up.sh, down.sh, cost-meter.sh | Terraform modular con backend S3 y bloqueo nativo (use\_lockfile) | Reproducibilidad, revisión por PR y ciclo apply/destroy por sesión | validate/tflint/checkov; apply < 45 min; destroy sin huérfanos | Apply con NAT y NLB; destroy sin huérfanos |
+| **REQ-14** | API Gateway | Kong Gateway DB-less (Ingress en EKS) detrás de 1 NLB en PROD; port-forward en QA | Gateway perimetral con plugins jwt, rate-limiting, CORS y correlation-id | Punto único de entrada y políticas transversales | 401/403 vía port-forward | 401/403 vía NLB; latencia añadida p95 < 10 ms |
+| **REQ-15** | Comunicaciones | gRPC, Kafka (Strimzi, KRaft), RabbitMQ (Cluster Operator), WebSockets, MQTT 5 (Mosquitto), REST, GraphQL; Avro en Apicurio Registry | Comunicación híbrida según necesidad (Capítulo 6) | Cada protocolo se elige por latencia, garantía de entrega y tipo de cliente | Pruebas de contrato; brokers operativos | HU-01 p99 < 1 s; HU-02 p95 < 300 ms; lag Kafka < 1.000 |
+| **REQ-16** | Arquitecturas | Order (CQRS + Transactional Outbox + Event-Driven), todos los servicios (Hexagonal); lectura en el esquema order\_read | Microservicios, Hexagonal, Event-Driven, CQRS | Separación de lectura/escritura y núcleo de dominio independiente de infraestructura | ArchUnit; outbox publica eventos | Proyección de lectura p95 < 500 ms |
+| **REQ-17** | Monitoreo | kube-prometheus-stack (retención 6 h, sin Alertmanager), Grafana, OpenTelemetry, Sentry (plan gratuito), Site24x7 | Métricas, trazas y errores de aplicación + sonda externa | Detección temprana y SLO medibles durante la demostración | Dashboards como código, métricas visibles | Dashboards SLO en demo; Sentry; Site24x7 contra el NLB |
+| **REQ-18** | Alta Disponibilidad | VPC con subredes en 2 AZ (mínimo de EKS), nodos repartidos entre zonas, réplicas + PodDisruptionBudget, readiness probes | Redundancia a nivel de pod y de zona dentro de una VPC | Tolerar la caída de un pod o de un nodo sin errores sostenidos | Subredes y nodos en 2 AZ; pods se recuperan solos | Pod/nodo caído durante k6 sin 5xx sostenidos |
+| **REQ-19** | On-Premise Backup | CronJob pg-backup (pg\_dump a S3) y descarga al equipo local como sitio on-premise simulado | Regla 3-2-1 simulada | Copia fuera de la nube verificable sin infraestructura física | CronJob genera dump en S3 | Dump previo a destroy restaurado en local |
+| **REQ-20** | Automatización | n8n en EKS (modo regular, 1 pod) con esquema n8n en la RDS | Orquestación visual de flujos de negocio | Flujos cambiantes sin redeploy de microservicios | HU-03 con WhatsApp sandbox | Workflows importados desde el pipeline y ejecutados |
+| **REQ-21** | Documentación | OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en docs/adr/, docs/evidence/EVIDENCE.md | Docs-as-code, Conventional Commits | Onboarding rápido y contratos explícitos | commitlint y Spectral en CI | Swagger publicado por Kong; EVIDENCE.md al día |
+| **REQ-22** | Orquestación | Amazon EKS con Managed Node Group (LabRole) + HPA con metrics-server | Autoescalado de pods (HPA) y escalado del node group por script | Elasticidad ante picos de almuerzo/cena dentro de las restricciones de IAM | HPA y metrics-server desplegados | HPA 1→3 réplicas bajo k6; nodos 3→4 |
+| **REQ-23** | Directorio Activo | Amazon Cognito User Pool con grupos como claims y MFA para GLOBAL\_ADMIN; federación SAML/OIDC con AD documentada | Identidad gestionada y grupos como claims | Gobierno de accesos administrativos | Tokens con grupos como claims | Login admin con grupos y MFA |
+| **REQ-24** | Backups DB | Respaldos automáticos de RDS (1 día) + pg\_dump diario y previo a cada destroy; PITR en DynamoDB | Respaldos programados y bajo demanda | Recuperación verificable en cada ciclo efímero | Backups RDS y PITR DynamoDB habilitados | Restauración del dump verificada |
+| **REQ-25** | IA / VLM | ai-vision-service (Python) con puerto desacoplado (libs/py/llm-port) + flujos n8n; inferencia vía API externa | Puerto de IA desacoplado (adapter a proveedor LLM/VLM) | OCR de catálogos y verificación de fotos de entrega | Precisión ≥ 90% en dataset | OCR y verificación de foto en flujo en vivo |
 
 # 3. Modelado de Dominio y Contextos Delimitados (DDD)
 
@@ -192,7 +206,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 * **Objetos de valor:** Ruc (13 dígitos con validación módulo 11), Email, PlanTier.
 * **Invariantes:** un tenant SUSPENDED no puede recibir pedidos; un TENANT\_STAFF solo opera dentro de su tenant\_id.
 * **Eventos publicados:** TenantRegistered, TenantSuspended, TenantPlanChanged.
-* **Persistencia:** PostgreSQL auth\_tenant\_db; identidades en Amazon Cognito.
+* **Persistencia:** esquema auth\_tenant en la RDS (rol svc\_auth); identidades de administradores en Amazon Cognito User Pool.
 
 ### 3.2.2 Core Order Context
 
@@ -201,7 +215,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 * **Máquina de estados:** CREATED → PAID → ACCEPTED → PREPARING → READY\_FOR\_PICKUP → ASSIGNED → IN\_TRANSIT → DELIVERED con ramas CANCELLED y REJECTED.
 * **Invariantes:** total = Σ(líneas) + envío − descuentos; solo se puede cancelar antes de IN\_TRANSIT; transición a READY\_FOR\_PICKUP exige ACCEPTED/PREPARING.
 * **Eventos publicados (Kafka):** OrderCreated, OrderPaid, OrderAccepted, OrderReadyForPickup (order-ready-topic), OrderDelivered, OrderCancelled.
-* **Persistencia:** escritura en PostgreSQL order\_write\_db con Transactional Outbox; lectura en Elasticsearch order\_read\_idx + Redis.
+* **Persistencia:** escritura en el esquema order\_write con Transactional Outbox; lectura en el esquema order\_read (índices GIN) + Redis in-cluster (ADR-003).
 
 ### 3.2.3 Fleet & Routing Context
 
@@ -210,7 +224,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 * **Objetos de valor:** GeoPoint (lat/lon WGS84), Distance, Eta.
 * **Invariantes:** un repartidor tiene como máximo un Trip activo (configurable a lote en Fase 2); una propuesta expira en 20 s y se reasigna al siguiente candidato.
 * **Eventos publicados:** CourierAssigned, TripStarted, CourierLocationUpdated (stream interno), TripCompleted.
-* **Persistencia:** Redis Geo (estado caliente), PostgreSQL fleet\_db (repartidores y viajes), DynamoDB tracking\_history (rutas).
+* **Persistencia:** Redis Geo in-cluster (estado caliente), esquema fleet con PostGIS (repartidores y viajes), DynamoDB bm-tracking-history (rutas).
 
 ### 3.2.4 Catalog & Inventory Context
 
@@ -219,7 +233,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 * **Invariantes:** no se puede reservar más que Quantity − ReservedQuantity; precio > 0.
 * **Integración:** Strapi como fuente editorial; webhooks invalidan y reconstruyen caché Redis catalog:{tenantId}.
 * **Eventos:** ProductPublished, ProductOutOfStock, StockReserved, StockReleased.
-* **Persistencia:** PostgreSQL catalog\_db (Strapi), PostgreSQL inventory\_db.
+* **Persistencia:** esquemas catalog (Strapi) e inventory en la RDS; caché Redis catalog:{tenantId}.
 
 ### 3.2.5 Billing & SRI Context (Ecuador)
 
@@ -227,56 +241,57 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 * **Agregado:** ElectronicInvoice (InvoiceId, OrderId, TenantRuc, AccessKey de 49 dígitos, SriStatus, RideUrl, XmlUrl).
 * **Estados:** DRAFT → SUBMITTED → RECEIVED → AUTHORIZED | REJECTED | PENDING\_AUTHORIZATION.
 * **Eventos consumidos:** OrderDelivered. **Publicados:** InvoiceAuthorized, InvoiceRejected.
-* **Persistencia:** PostgreSQL billing\_db; XML y RIDE en S3 con cifrado SSE-KMS.
+* **Persistencia:** esquema billing en la RDS; XML y RIDE en S3 con cifrado del lado del servidor.
 
 ### 3.2.6 Notification & Events Context
 
 * **Responsabilidad:** comunicación asíncrona hacia el exterior (email, push, WhatsApp, SMS) y disparo de workflows n8n.
 * **Modelo:** NotificationRequest, Template, DeliveryAttempt; suscriptor pasivo de Kafka.
-* **Persistencia:** DynamoDB notification\_log; n8n con PostgreSQL n8n\_db.
+* **Persistencia:** esquema notification en la RDS; n8n con el esquema n8n.
 
 ### 3.2.7 Contextos de Soporte Adicionales
 
 | **Contexto** | **Responsabilidad** | **Persistencia** |
 | --- | --- | --- |
-| Payment | Autorización y captura de pagos fiat/crypto, conciliación de comisiones | PostgreSQL payment\_db |
-| Reporting & Analytics | Ventas diarias, comisiones, KPIs por tenant (GraphQL) | PostgreSQL reporting\_db + S3/Athena |
-| AI & Vision | OCR de catálogos, verificación de fotos de entrega | DynamoDB ai\_inference\_audit |
-| Merchant Operations | Horarios, tiempos de preparación, impresoras, zonas de cobertura | PostgreSQL merchant\_db |
+| Payment | Autorización y captura de pagos fiat/crypto, conciliación de comisiones | Esquema payment |
+| Reporting & Analytics | Ventas diarias, comisiones, KPIs por tenant (GraphQL) | Esquema reporting + S3/Athena |
+| AI & Vision | OCR de catálogos, verificación de fotos de entrega | Esquema ai\_audit |
+| Merchant Operations | Horarios, tiempos de preparación, impresoras, zonas de cobertura | Esquema merchant |
 
 ## 3.3 Inventario de Microservicios
 
 | **#** | **Microservicio** | **Contexto** | **Lenguaje** | **Base de datos** | **Protocolos expuestos** |
 | --- | --- | --- | --- | --- | --- |
-| 1 | api-gateway (Kong) | Transversal | Config. declarativa | — (config en kong\_db opcional) | HTTPS REST/GraphQL/WS |
-| 2 | auth-tenant-service | Auth & Tenant | Java 21 | PostgreSQL auth\_tenant\_db | REST, gRPC (validación interna) |
-| 3 | order-command-service | Core Order | Java 21 | PostgreSQL order\_write\_db | REST, Kafka producer |
-| 4 | order-query-service | Core Order | Java 21 | Elasticsearch order\_read\_idx + Redis | REST, GraphQL (vía BFF) |
-| 5 | payment-service | Payment | Java 21 | PostgreSQL payment\_db | REST, Kafka |
-| 6 | inventory-service | Catalog & Inventory | Java 21 | PostgreSQL inventory\_db | gRPC, Kafka |
-| 7 | catalog-service | Catalog & Inventory | Node 22 / TS | PostgreSQL catalog\_db (Strapi) + Redis | REST, Webhooks |
-| 8 | fleet-dispatch-engine | Fleet & Routing | Go 1.23 | Redis Geo + PostgreSQL fleet\_db | gRPC, MQTT, Kafka consumer |
-| 9 | tracking-service | Fleet & Routing | Go 1.23 | DynamoDB tracking\_history | WebSockets, MQTT subscriber |
-| 10 | billing-sri-acl | Billing & SRI | Node 22 / TS | PostgreSQL billing\_db | REST (webhooks), Kafka |
-| 11 | notification-service | Notification | Python 3.12 | DynamoDB notification\_log | Kafka consumer, RabbitMQ |
-| 12 | reporting-service | Reporting | Python 3.12 | PostgreSQL reporting\_db + Athena | GraphQL |
-| 13 | ai-vision-service | AI & Vision | Python 3.12 | DynamoDB ai\_inference\_audit | gRPC, RabbitMQ |
-| 14 | merchant-ops-service | Merchant Ops | Java 21 | PostgreSQL merchant\_db | REST, WebSockets |
+| 1 | api-gateway (Kong) | Transversal | Config. declarativa | — (DB-less, configuración declarativa) | HTTPS REST/GraphQL/WS |
+| 2 | auth-tenant-service | Auth & Tenant | Java 21 | Esquema auth\_tenant | REST, gRPC (validación interna) |
+| 3 | order-command-service | Core Order | Java 21 | Esquema order\_write | REST, Kafka producer |
+| 4 | order-query-service | Core Order | Java 21 | Esquema order\_read + Redis | REST, GraphQL (vía BFF) |
+| 5 | payment-service | Payment | Java 21 | Esquema payment | REST, Kafka |
+| 6 | inventory-service | Catalog & Inventory | Java 21 | Esquema inventory | gRPC, Kafka |
+| 7 | catalog-service | Catalog & Inventory | Node 22 / TS | Esquema catalog (Strapi) + Redis | REST, Webhooks |
+| 8 | fleet-dispatch-engine | Fleet & Routing | Go 1.23 | Redis Geo + esquema fleet (PostGIS) | gRPC, MQTT, Kafka consumer |
+| 9 | tracking-service | Fleet & Routing | Go 1.23 | DynamoDB bm-tracking-history + Redis | WebSockets, MQTT subscriber |
+| 10 | billing-sri-acl | Billing & SRI | Node 22 / TS | Esquema billing | REST (webhooks), Kafka |
+| 11 | notification-service | Notification | Python 3.12 | Esquema notification | Kafka consumer, RabbitMQ |
+| 12 | reporting-service | Reporting | Python 3.12 | Esquema reporting + Athena | GraphQL |
+| 13 | ai-vision-service | AI & Vision | Python 3.12 | Esquema ai\_audit | gRPC, RabbitMQ |
+| 14 | merchant-ops-service | Merchant Ops | Java 21 | Esquema merchant | REST, WebSockets |
 | 15 | bff-graphql | Transversal (BFF) | Node 22 / TS | — | GraphQL |
-| 16 | n8n-orchestrator | Automatización | n8n | PostgreSQL n8n\_db | Webhooks, cron |
+| 16 | n8n-orchestrator | Automatización | n8n | Esquema n8n | Webhooks, cron |
 
 ## 3.4 Context Map
 
-![Figura 1](data:image/png;base64...)
 
-Figura 1
+Figura 1 — Context Map de los Bounded Contexts y sus relaciones (§3.5).
+
+*Diagrama pendiente de regenerar.*
 
 ## 3.5 Patrones de Integración entre Contextos
 
 | **Relación** | **Upstream** | **Downstream** | **Patrón** | **Mecanismo** |
 | --- | --- | --- | --- | --- |
 | Identidad | Auth & Tenant | Todos | Open Host Service + Published Language | JWT RS256 con JWKS público; claims sub, tenant\_id, role, scope |
-| Pedido listo → Asignación | Core Order | Fleet & Routing | Published Language (Avro en Schema Registry) | Kafka order-ready-topic, partición por tenant\_id |
+| Pedido listo → Asignación | Core Order | Fleet & Routing | Published Language (Avro en Apicurio Registry) | Kafka order-ready-topic, partición por tenant\_id |
 | Reserva de stock | Inventory | Core Order | Customer/Supplier | gRPC InventoryService.Reserve con idempotency key |
 | Cobro | Payment | Core Order | Customer/Supplier | REST síncrono + evento PaymentCaptured |
 | Facturación | Proveedor SRI | Billing | **Anticorruption Layer** | Traductor de dominio ElectronicInvoice ↔ JSON del proveedor |
@@ -290,9 +305,10 @@ Figura 1
 
 ## 4.1 Diagrama de Casos de Uso General
 
-![Figura 2](data:image/png;base64...)
 
-Figura 2
+Figura 2 — Diagrama de casos de uso general por actor.
+
+*Diagrama pendiente de regenerar.*
 
 | **Caso de uso** | **Actor primario** | **Precondición** | **Postcondición** | **Requerimientos** |
 | --- | --- | --- | --- | --- |
@@ -307,23 +323,26 @@ Figura 2
 
 **Criterio Gherkin:** *Given* un pedido cambia a READY\_FOR\_PICKUP, *When* el evento entra a order-ready-topic, *Then* el motor Go dispara goroutines que calculan distancias en paralelo sobre el índice geoespacial Redis, *And* notifica al repartidor óptimo vía MQTT en menos de 1 segundo.
 
-![Figura 3](data:image/png;base64...)
 
-Figura 3
+Figura 3 — Secuencia HU-01: order-ready-topic (Kafka Strimzi) → fleet-dispatch-engine → oferta MQTT (Mosquitto) al repartidor.
+
+*Diagrama pendiente de regenerar.*
 
 ## 4.3 HU-02 — Tracking GPS en Tiempo Real
 
 **Criterio Gherkin:** *Given* un repartidor en ruta con pedido IN\_TRANSIT, *When* su app emite coordenadas cada 5 s por MQTT, *Then* el servicio de Tracking las retransmite inmediatamente al cliente por WebSocket, *And* un proceso secundario guarda el historial de forma asíncrona en NoSQL.
 
-![Figura 4](data:image/png;base64...)
 
-Figura 4
+Figura 4 — Secuencia HU-02: telemetría MQTT → tracking-service → WebSocket al cliente y escritura asíncrona en DynamoDB bm-tracking-history.
+
+*Diagrama pendiente de regenerar.*
 
 ## 4.4 HU-03 / SRI ACL — Facturación Electrónica Ecuador y RIDE
 
-![Figura 5](data:image/png;base64...)
 
-Figura 5
+Figura 5 — Flujo HU-03 y facturación SRI: OrderDelivered → billing-sri-acl → proveedor SRI → RIDE.
+
+*Diagrama pendiente de regenerar.*
 
 # 5. Arquitectura de Software, Patrones de Diseño y Estándares de Código
 
@@ -685,18 +704,19 @@ func TestDispatchPicksBestScoredCourier(t \*testing.T) {
 
 ## 5.2 CQRS y Arquitectura Orientada a Eventos
 
-![Figura 6](data:image/png;base64...)
 
-Figura 6
+Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strimzi) → proyección en el esquema order_read y Redis.
+
+*Diagrama pendiente de regenerar.*
 
 | **Aspecto** | **Decisión** |
 | --- | --- |
 | Modelo de escritura | PostgreSQL 16 con aislamiento READ COMMITTED y bloqueo optimista (@Version) |
-| Publicación de eventos | Transactional Outbox + Debezium; semántica *at-least-once* |
+| Publicación de eventos | Transactional Outbox con un relevo hacia Kafka (Strimzi); semántica *at-least-once*. El mecanismo del relevo es una **decisión abierta (ADR-003)** que se fija al implementar order-command-service; un clúster de Kafka Connect con Debezium no está reservado en el presupuesto de memoria del §13.4 |
 | Idempotencia de consumidores | Tabla processed\_events(event\_id PK) o clave Redis SETNX con TTL 7 días |
-| Esquemas de eventos | Avro en Confluent/Glue Schema Registry, compatibilidad BACKWARD |
-| Lectura caliente | Redis para estado actual del pedido (TTL 24 h) |
-| Lectura analítica/búsqueda | Elasticsearch para historial y búsqueda de comercios |
+| Esquemas de eventos | Avro en Apicurio Registry (API compatible con Confluent, /apis/ccompat/v7), compatibilidad BACKWARD |
+| Lectura caliente | Redis in-cluster para el estado actual del pedido (TTL 24 h) |
+| Lectura analítica/búsqueda | Esquema order\_read en la RDS con índices GIN para historial y búsqueda de comercios (ADR-003) |
 | Consistencia | Eventual en lectura, objetivo p95 < 500 ms; el cliente recibe cambios por WebSocket |
 | Sagas | Coreografía para checkout: OrderCreated → StockReserved → PaymentCaptured → OrderPaid; compensaciones StockReleased, PaymentRefunded |
 | Kafka vs RabbitMQ | Kafka para eventos de dominio con replay; RabbitMQ para colas de trabajo (OCR, envío de emails) con DLQ y prioridad |
@@ -711,7 +731,7 @@ Figura 6
 | **I** — Segregación de Interfaces | Puertos pequeños: OfferNotifier, GeoIndex, TripRepository en lugar de un FleetGateway monolítico | Lint de tamaño de interfaz |
 | **D** — Inversión de Dependencias | Casos de uso dependen de puertos; adaptadores se inyectan en el composition root (BeanConfiguration, cmd/engine/main.go) | ArchUnit / go-arch-lint |
 | **DRY** | Contratos .proto, Avro y tipos compartidos en libs/contracts; generación de código, nunca duplicación manual | buf generate en CI; diff limpio |
-| **KISS** | Peering antes que Transit Gateway; coreografía antes que orquestador de sagas | ADR con umbral explícito de evolución |
+| **KISS** | Una sola VPC en 2 AZ (ADR-008); coreografía antes que orquestador de sagas | ADR con umbral explícito de evolución |
 | **YAGNI** | Sin multi-región, sin VRP multi-parada ni sharding de PostgreSQL en el MVP; solo puertos preparados | Revisión de alcance contra la matriz REQ |
 | **Encapsulación** | Agregados con colecciones inmutables (List.copyOf), sin setters públicos; paquetes internal/ en Go | Compilador + lint |
 | **GRASP — Information Expert** | Order.total() calcula el total porque posee las líneas | Revisión de diseño |
@@ -719,7 +739,7 @@ Figura 6
 | **GRASP — Controller** | OrderController y DispatchServer solo traducen y delegan al caso de uso | Tests de adaptador sin lógica de negocio |
 | **GRASP — Low Coupling / High Cohesion** | Comunicación entre contextos solo por eventos o contratos versionados | @nx/enforce-module-boundaries |
 | **GRASP — Indirection / Protected Variations** | ACL de SRI protege al dominio de cambios del XSD y de proveedores | Tests de traductor ACL |
-| **GRASP — Polymorphism** | Estrategias de scoring intercambiables (scoreFn) para experimentar con algoritmos de asignación | Pruebas A/B en staging |
+| **GRASP — Polymorphism** | Estrategias de scoring intercambiables (scoreFn) para experimentar con algoritmos de asignación | Pruebas A/B en QA |
 
 ## 5.4 Estándares de Código
 
@@ -738,18 +758,19 @@ Figura 6
 | **Protocolo** | **Patrón** | **Garantía de entrega** | **Latencia típica** | **Formato** | **Uso en BarrioMarket** | **Razón de elección** |
 | --- | --- | --- | --- | --- | --- | --- |
 | **gRPC** | Request/response, streaming bidireccional | Síncrona, con deadlines y reintentos | < 5 ms intra-clúster | Protobuf binario | Order ↔ Fleet, Order ↔ Inventory, AI vision | Contratos tipados, HTTP/2, baja latencia |
-| **Kafka (MSK)** | Pub/Sub log persistente | At-least-once; exactly-once con transacciones | 5–20 ms | Avro + Schema Registry | Eventos de dominio (order-ready-topic, order-events, billing-events) | Replay, orden por partición, alto throughput |
-| **RabbitMQ (Amazon MQ)** | Colas de trabajo, routing | At-least-once con ACK y DLQ | 1–5 ms | JSON | Jobs de OCR, envío de emails, reintentos con prioridad | Enrutamiento flexible, colas con TTL y DLQ |
+| **Kafka (Strimzi, KRaft)** | Pub/Sub log persistente | At-least-once; exactly-once con transacciones | 5–20 ms | Avro + Apicurio Registry | Eventos de dominio (order-ready-topic, order-events, billing-events) | Replay, orden por partición, alto throughput |
+| **RabbitMQ (Cluster Operator)** | Colas de trabajo, routing | At-least-once con ACK y DLQ | 1–5 ms | JSON | Jobs de OCR, envío de emails, reintentos con prioridad | Enrutamiento flexible, colas con TTL y DLQ |
 | **WebSockets** | Full-duplex persistente | Sin garantía nativa (reconexión con lastEventId) | < 50 ms | JSON | Tracking al cliente, alertas de pedidos al comercio | Push en navegadores y apps |
-| **MQTT 5 (EMQX)** | Pub/Sub ligero | QoS 0/1/2, sesiones persistentes | < 30 ms | JSON compacto / Protobuf | Telemetría GPS y ofertas de viaje a repartidores | Bajo consumo de batería y datos en redes móviles intermitentes |
+| **MQTT 5 (Mosquitto)** | Pub/Sub ligero | QoS 0/1/2, sesiones persistentes | < 30 ms | JSON compacto / Protobuf | Telemetría GPS y ofertas de viaje a repartidores | Bajo consumo de batería y datos en redes móviles intermitentes |
 | **REST (OpenAPI 3.1)** | Request/response | Síncrona, idempotencia por Idempotency-Key | 20–100 ms | JSON | APIs públicas de cliente, webhooks de proveedores | Universal, cacheable, documentable |
 | **GraphQL** | Query/mutation/subscription | Síncrona | 30–150 ms | JSON | BFF para comercio y admin; reportes para n8n | Consultas flexibles, evita over/under-fetching |
 
 ## 6.2 Topología de Comunicación
 
-![Figura 7](data:image/png;base64...)
 
-Figura 7
+Figura 7 — Topología de comunicación: gRPC, Kafka (Strimzi), RabbitMQ, MQTT (Mosquitto), WebSockets, REST y GraphQL a través de Kong.
+
+*Diagrama pendiente de regenerar.*
 
 ## 6.3 Contrato gRPC: Order Context ↔ Fleet Engine
 
@@ -914,16 +935,16 @@ message RespondToOfferResponse {
  bool offer\_expired = 2;
 }
 
-**Políticas del contrato:** deadline de cliente de 800 ms para QuoteDelivery y 300 ms para GetTrip; reintentos solo en UNAVAILABLE con backoff exponencial (máx. 3); RequestDispatch es idempotente por idempotency\_key; autenticación mTLS intra-clúster (malla Linkerd) más token de servicio en metadata authorization.
+**Políticas del contrato:** deadline de cliente de 800 ms para QuoteDelivery y 300 ms para GetTrip; reintentos solo en UNAVAILABLE con backoff exponencial (máx. 3); RequestDispatch es idempotente por idempotency\_key; autenticación con token de servicio en la metadata authorization y NetworkPolicies que limitan qué pods pueden llamar al servicio. El mTLS intra-clúster con una malla de servicios (Linkerd) queda **fuera de alcance en AWS Academy**: sus proxies no caben en el presupuesto de memoria del §13.4.
 
 ## 6.4 Contratos de Eventos y APIs Externas
 
 | **Contrato** | **Ubicación en monorepo** | **Herramienta** |
 | --- | --- | --- |
-| Eventos Kafka (Avro) | libs/contracts/avro/order/OrderReadyForPickup.avsc | Schema Registry, compatibilidad BACKWARD |
+| Eventos Kafka (Avro) | libs/contracts/avro/order/OrderReadyForPickup.avsc | Apicurio Registry, compatibilidad BACKWARD |
 | REST público | apps/\*/openapi.yaml generado por springdoc / tsoa | Spectral lint, publicación en portal |
 | GraphQL | apps/bff-graphql/schema.graphql | GraphQL Inspector (breaking changes) |
-| Tópicos MQTT | libs/contracts/mqtt/topics.md + JSON Schema | Validación en el broker (EMQX rule engine) |
+| Tópicos MQTT | libs/contracts/mqtt/topics.md + JSON Schema | Validación con JSON Schema en el servicio consumidor (Mosquitto no valida payloads) |
 
 **Esquema Avro OrderReadyForPickup:**
 
@@ -955,250 +976,176 @@ message RespondToOfferResponse {
 
 ## 7.1 Database per Service (REQ-11)
 
-Cada microservicio posee de forma exclusiva su almacén. Ningún servicio lee ni escribe la base de otro; la integración ocurre por eventos o contratos. Las credenciales se emiten por servicio mediante IAM Database Authentication (RDS) o roles IRSA (DynamoDB).
+Cada microservicio posee de forma exclusiva su almacén. Ningún servicio lee ni escribe el esquema de otro; la integración ocurre por eventos o contratos. En AWS Academy la frontera es lógica: **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** (20 GiB gp3) aloja **13 esquemas aislados**, cada uno con un rol de base de datos propio creado por infra/sql/bm-schemas.sql (Anexo C.4). Las credenciales de cada rol se entregan al pod como **Kubernetes Secrets** generados por up.sh a partir de las salidas de Terraform (ADR-013); no se usan IAM Database Authentication ni roles por servicio, que el laboratorio no permite crear.
 
-| **#** | **Base de datos** | **Motor** | **Propietario** | **Tipo de datos** | **Justificación del motor** | **Backup / Retención** |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | auth\_tenant\_db | RDS PostgreSQL 16 Multi-AZ | auth-tenant-service | Tenants, roles, planes | Integridad referencial y ACID | PITR 35 días + snapshot diario |
-| 2 | order\_write\_db | RDS PostgreSQL 16 Multi-AZ | order-command-service | Pedidos, líneas, outbox | ACID, bloqueo optimista, CDC | PITR 35 días + réplica on-premise |
-| 3 | order\_read\_idx | Amazon OpenSearch (compatible Elasticsearch) | order-query-service | Proyecciones de lectura | Búsqueda full-text y agregaciones | Snapshot diario a S3 (reconstruible por replay) |
-| 4 | payment\_db | RDS PostgreSQL 16 Multi-AZ | payment-service | Transacciones, conciliación | ACID y auditoría financiera | PITR 35 días + retención legal 7 años en S3 Glacier |
-| 5 | inventory\_db | RDS PostgreSQL 16 | inventory-service | Stock y reservas | Bloqueo pesimista SELECT … FOR UPDATE en reservas | PITR 14 días |
-| 6 | catalog\_db | RDS PostgreSQL 16 | catalog-service (Strapi) | Productos, medios | Requisito de Strapi | Snapshot diario |
-| 7 | fleet\_db | RDS PostgreSQL 16 + PostGIS | fleet-dispatch-engine | Repartidores, viajes, zonas | Consultas geoespaciales persistentes | PITR 14 días |
-| 8 | tracking\_history | DynamoDB on-demand | tracking-service | Puntos GPS por viaje | Escritura masiva, PK=tripId, SK=ts, TTL 180 días | PITR DynamoDB + export a S3/Athena |
-| 9 | billing\_db | RDS PostgreSQL 16 Multi-AZ | billing-sri-acl | Comprobantes, estados SRI | Trazabilidad tributaria | PITR 35 días + retención 7 años |
-| 10 | notification\_log | DynamoDB | notification-service | Intentos de entrega | Esquema flexible, alto volumen | PITR, TTL 90 días |
-| 11 | reporting\_db | RDS PostgreSQL 16 | reporting-service | Agregados diarios | SQL analítico | Snapshot diario |
-| 12 | ai\_inference\_audit | DynamoDB | ai-vision-service | Resultados de OCR/VLM | Auditoría de inferencias | PITR, TTL 365 días |
-| 13 | merchant\_db | RDS PostgreSQL 16 | merchant-ops-service | Horarios, impresoras, cobertura | Relacional simple | Snapshot diario |
-| 14 | n8n\_db | RDS PostgreSQL 16 | n8n-orchestrator | Workflows y ejecuciones | Requisito de n8n | Snapshot diario |
-| + | **Redis Cluster** | Amazon ElastiCache for Redis 7 (cluster mode, Multi-AZ) | Fleet, Tracking, Catalog, Order Query | Geo index, Pub/Sub, caché de catálogo y estado | Submilisegundo, GEOSEARCH, Pub/Sub | Snapshot diario (datos reconstruibles) |
+| **#** | **Esquema** | **Servicio propietario** | **Rol de base de datos** | **Tipo de datos** | **Justificación** |
+| --- | --- | --- | --- | --- | --- |
+| 1 | auth\_tenant | auth-tenant-service | svc\_auth | Tenants, roles, planes | Integridad referencial y ACID |
+| 2 | order\_write | order-command-service | svc\_order\_cmd | Pedidos, líneas, outbox | ACID, bloqueo optimista, outbox transaccional |
+| 3 | order\_read | order-query-service | svc\_order\_qry | Proyecciones de lectura CQRS | Modelo de lectura separado con índices GIN (ADR-003) |
+| 4 | payment | payment-service | svc\_payment | Transacciones, conciliación | ACID y auditoría financiera |
+| 5 | inventory | inventory-service | svc\_inventory | Stock y reservas | Bloqueo pesimista SELECT … FOR UPDATE en reservas |
+| 6 | catalog | catalog-service (Strapi) | svc\_catalog | Productos, medios | Requisito de Strapi |
+| 7 | fleet | fleet-dispatch-engine | svc\_fleet | Repartidores, viajes, zonas | Consultas geoespaciales con PostGIS |
+| 8 | billing | billing-sri-acl | svc\_billing | Comprobantes, estados SRI | Trazabilidad tributaria |
+| 9 | notification | notification-service | svc\_notification | Intentos de entrega | Registro simple de envíos |
+| 10 | reporting | reporting-service | svc\_reporting | Agregados diarios | SQL analítico |
+| 11 | ai\_audit | ai-vision-service | svc\_ai | Resultados de OCR/VLM | Auditoría de inferencias |
+| 12 | merchant | merchant-ops-service | svc\_merchant | Horarios, impresoras, cobertura | Relacional simple |
+| 13 | n8n | n8n-orchestrator | svc\_n8n | Workflows y ejecuciones | Requisito de n8n |
 
-**Optimización de costo:** las bases PostgreSQL de bajo volumen (5, 6, 11, 13, 14) comparten una instancia RDS física en QA con bases lógicas y usuarios independientes; en producción las críticas (1, 2, 4, 9) poseen instancia dedicada Multi-AZ.
+Fuera de la RDS:
+
+| **Almacén** | **Motor** | **Propietario** | **Uso** |
+| --- | --- | --- | --- |
+| bm-tracking-history | DynamoDB on-demand (pila persistente) | tracking-service | Puntos GPS por viaje; PK tripId, SK ts, TTL |
+| Redis | Redis 7 standalone in-cluster (imagen oficial, chart interno infra/helm/redis-standalone) | Fleet, Tracking, Catalog, Order Query | Índice geoespacial, Pub/Sub, caché de catálogo y estado actual del pedido; sin persistencia (datos reconstruibles) |
+| S3 (bm-academy-artifacts-\*) | Amazon S3 | billing-sri-acl, CronJob pg-backup, Athena | XML y RIDE, dumps de respaldo, datos para consultas Athena |
+
+Cada rol recibe USAGE y CREATE solo sobre su esquema, con search\_path fijado y CREATE revocado sobre public; la verificación de QA comprueba que existen 13 esquemas y que un rol no puede leer el esquema de otro. Las alternativas de instancias dedicadas por servicio, RDS Multi-AZ, Amazon OpenSearch para la lectura CQRS y ElastiCache quedan **descartadas** por disponibilidad y presupuesto (ADR-003, ADR-013).
 
 ## 7.2 Modelo de Particionamiento y Claves
 
 | **Almacén** | **Estrategia** |
 | --- | --- |
-| order\_write\_db | Particionamiento declarativo por rango mensual en created\_at; índice compuesto (tenant\_id, status, created\_at) |
-| Kafka order-ready-topic | 24 particiones, clave tenant\_id (orden por comercio), réplica 3, min.insync.replicas=2 |
-| Redis Geo | Clave por ciudad y tipo: couriers:available:{city}:{vehicle}; sharding por hash tag {city} |
-| DynamoDB tracking\_history | PK tripId, SK ts (epoch ms); GSI courierId-ts para auditoría |
+| order\_write | Particionamiento declarativo por rango mensual en created\_at; índice compuesto (tenant\_id, status, created\_at) |
+| order\_read | Índice (tenant\_id, status) e índice GIN para búsqueda por texto |
+| Kafka order-ready-topic | Clave tenant\_id (orden por comercio); pocas particiones; replication.factor=1 y min.insync.replicas=1 porque Strimzi ejecuta 1 broker KRaft (Anexo C.5.1) |
+| Redis Geo | Clave por ciudad y tipo: couriers:available:{city}:{vehicle}, en Redis standalone (sin sharding) |
+| DynamoDB bm-tracking-history | PK tripId, SK ts (epoch ms); GSI courierId-ts para auditoría |
 
 ## 7.3 Estrategia de Backups Automáticos (REQ-24)
 
-| **Capa** | **Mecanismo** | **Frecuencia** | **Retención** | **RPO** | **Verificación** |
-| --- | --- | --- | --- | --- | --- |
-| RDS PostgreSQL | AWS Backup + PITR (WAL continuo) | Continuo + snapshot diario 03:00 ECT | 35 días (críticas), 14 días (resto) | ≤ 5 min | Restauración automatizada semanal en cuenta aislada |
-| DynamoDB | PITR + AWS Backup | Continuo + diario | 35 días | ≤ 5 min | Export a S3 y conteo de ítems |
-| OpenSearch | Snapshots automáticos a S3 | Cada hora | 14 días | 1 h (reconstruible por replay Kafka) | Restore en dominio de QA |
-| Kafka MSK | Retención de tópicos 7 días + MSK Connect S3 Sink | Continuo | 90 días en S3 | ≈ 0 | Replay de muestra |
-| S3 (XML/RIDE) | Versionado + Object Lock (compliance) + CRR a otra región | Continuo | 7 años | 0 | Inventario S3 |
-| Bóveda de backups | AWS Backup Vault Lock (WORM) en cuenta de seguridad | — | Inmutable | — | Auditoría AWS Config |
+| **Capa** | **Mecanismo** | **Frecuencia** | **Retención** | **Verificación** |
+| --- | --- | --- | --- | --- |
+| RDS (13 esquemas) | Respaldos automáticos de RDS | Diario | 1 día | Respaldo activo (QA) |
+| RDS (copia lógica) | CronJob pg-backup con pg\_dump -Fc hacia s3://bm-academy-artifacts-\*/backups/ | Diario y antes de cada destroy (down.sh) | Según el ciclo de vida del bucket | Restauración en Docker Compose con conteo de filas por esquema (PROD) |
+| DynamoDB | PITR | Continuo | 35 días | PITR habilitado (QA) |
+| S3 (XML, RIDE y dumps) | Versionado del bucket | Continuo | Según el ciclo de vida del bucket | — |
+| Kafka y Redis | Sin respaldo: se reconstruyen en cada ciclo (replay de eventos o recarga de caché) | — | — | — |
 
-## 7.4 Canal de Conexión y Replicación con Infraestructura On-Premise (REQ-19)
+AWS Backup con PITR de 35 días, Backup Vault Lock, snapshots de OpenSearch y el conector S3 Sink de MSK son **alternativas descartadas**: no están disponibles en el laboratorio o no caben en el presupuesto (ADR-013).
 
-![Figura 8](data:image/png;base64...)
+## 7.4 Simulación del Sitio On-Premise (REQ-19)
 
-Figura 8
+No existe un sitio on-premise real; la regla **3-2-1** se simula así:
 
-* **Canal:** AWS Site-to-Site VPN con dos túneles IPsec IKEv2 y enrutamiento dinámico BGP, adjunto al Transit Gateway (o Virtual Private Gateway durante la fase de Peering). Evolución a AWS Direct Connect de 1 Gbps cuando el volumen supere 2 TB/mes.
-* **Réplica de datos críticos:** replicación lógica PostgreSQL (pglogical) de order\_write\_db, payment\_db y billing\_db hacia un standby on-premise de solo lectura, con retraso objetivo < 60 s.
-* **Copias de archivo:** exportación diaria de snapshots y dumps cifrados (pg\_dump -Fc + GPG/KMS) a S3, sincronizados al NAS on-premise mediante S3 File Gateway; cumple la regla **3-2-1** (3 copias, 2 medios, 1 fuera de la nube).
-* **Cifrado:** en tránsito (IPsec AES-256, TLS 1.3) y en reposo (KMS CMK en AWS, LUKS en on-premise).
-* **Prueba de restauración:** trimestral, levantando el stack mínimo (Order + Billing) desde las copias on-premise en un entorno aislado; resultado registrado en docs/PROGRESS.md como evidencia de [REQ-19].
+1. **Copia 1 — datos vivos:** la RDS del entorno (QA o PROD).
+2. **Copia 2 — nube:** el dump de pg\_dump en S3, generado por el CronJob pg-backup y por down.sh antes de cada destroy.
+3. **Copia 3 — fuera de la nube:** el dump descargado al equipo local del desarrollador (aws s3 cp), que actúa como sitio on-premise.
+
+* **Prueba de restauración:** en PROD, el dump previo al destroy se restaura en el PostgreSQL del entorno Docker Compose (Anexo C.7) y se compara el conteo de filas por esquema; el resultado se registra como evidencia EV-H5-02.
+* **Cifrado:** SSE-S3 en el bucket y TLS en tránsito.
+* **Fuera de alcance / descartado:** AWS Site-to-Site VPN, Storage Gateway / S3 File Gateway, réplica lógica con pglogical y Direct Connect. No hay sitio físico que conectar, el laboratorio no ofrece Transit Gateway ni varias cuentas (ADR-008) y el costo no cabe en el presupuesto.
 
 # 8. Infraestructura Cloud AWS, Redes y Autoescalado
 
-**Nota de perfil:** este capítulo describe el Perfil Objetivo de producción. Su adaptación a AWS Academy Learner Lab (LabRole, Managed Node Group en lugar de Karpenter, servicios in-cluster y una sola VPC) se define en el Capítulo 13 y se implementa en el Anexo C.
+## 8.1 Cuenta y Entornos
 
-## 8.1 Organización de Cuentas y Entornos
+QA y PROD comparten **una sola cuenta de AWS Academy Learner Lab** en us-east-1; no hay AWS Organizations ni cuentas separadas. La infraestructura se divide en dos pilas de Terraform:
 
-| **Cuenta AWS (Organizations)** | **Propósito** | **VPC CIDR** |
+| **Pila** | **Contenido** | **Ciclo de vida** |
 | --- | --- | --- |
-| bm-security | GuardDuty, Security Hub, CloudTrail organizacional, Backup Vault Lock | — |
-| bm-shared-services | CI/CD runners, ECR, Nx Cloud cache, bastion, VPN on-premise | 10.0.0.0/16 |
-| bm-qa | Entorno QA / Staging | 10.10.0.0/16 |
-| bm-prod | Producción (región us-east-1, 3 AZ) | 10.20.0.0/16 |
-| bm-dev | Desarrollo y sandboxes efímeros | 10.30.0.0/16 |
+| academy-persistent | ECR, bucket S3 de artefactos y respaldos, DynamoDB bm-tracking-history, estado de Terraform | Se crea una vez con bootstrap.sh y se conserva entre ciclos |
+| academy-ephemeral | VPC, EKS con Managed Node Group, RDS, plataforma in-cluster y microservicios | apply → validar → grabar evidencia → destroy en cada ciclo |
 
-## 8.2 Topología de VPC Multi-AZ
+| **Dimensión** | **QA** | **PROD** |
+| --- | --- | --- |
+| Rama | qa | main |
+| Comando | scripts/academy/up.sh --profile integration | scripts/academy/up.sh --profile full |
+| Nodos EKS | 2 × t3.medium | 3 × t3.medium (min 2 / max 4) |
+| Red | Nodos en subredes públicas, sin NAT | Nodos en subredes privadas, 1 NAT Gateway |
+| Exposición | Sin balanceador; kubectl port-forward | NLB público delante de Kong |
+| Servicios | Subconjunto del hito y sus dependencias | Los 16 microservicios |
 
-Cada VPC de entorno se despliega en **3 zonas de disponibilidad** con tres capas de subred:
+QA y PROD nunca están encendidos a la vez.
+
+## 8.2 VPC en 2 Zonas de Disponibilidad (ADR-008)
+
+EKS exige subredes en al menos **dos zonas de disponibilidad**; la plataforma usa **1 VPC en 2 AZ** con subredes públicas y privadas:
 
 | **Capa** | **Subredes** | **Contenido** | **Ruta de salida** |
 | --- | --- | --- | --- |
-| Pública | /24 × 3 | NLB, NAT Gateway (1 por AZ en prod) | Internet Gateway |
-| Privada de aplicación | /19 × 3 | Nodos EKS (Karpenter), pods (VPC CNI con prefix delegation) | NAT Gateway |
-| Privada de datos | /22 × 3 | RDS, ElastiCache, MSK, OpenSearch, Amazon MQ | Sin salida a Internet |
+| Pública | 1 por AZ | NLB de Kong (PROD), NAT Gateway (PROD), nodos EKS (QA) | Internet Gateway |
+| Privada | 1 por AZ | Nodos EKS (PROD), RDS (QA y PROD) | 1 NAT Gateway en una sola AZ (PROD); RDS sin salida a Internet |
 
-VPC Endpoints (Gateway: S3, DynamoDB; Interface: ECR, Secrets Manager, STS, CloudWatch, SSM) eliminan tráfico a Internet y reducen costo de NAT.
+* La topología se elige con la variable Terraform nodes\_in\_public\_subnets: opción A (PROD) y opción B (QA), detalladas en §13.6.
+* Solo se usan los **Gateway Endpoints** de S3 y DynamoDB, sin costo. Los Interface Endpoints quedan descartados por su cargo por hora.
+* Nodos, réplicas y PodDisruptionBudget se reparten entre las 2 AZ (REQ-18).
 
-## 8.3 Migración de VPC Peering a AWS Transit Gateway
+## 8.3 Conectividad Externa
 
-**Fase 1 — Startup (< 5 VPCs):** malla de VPC Peering entre shared-services ↔ qa, shared-services ↔ prod, shared-services ↔ dev. Sin cargo por hora, latencia mínima, rutas estáticas en Terraform.
+La plataforma usa una sola VPC, por lo que no hay interconexión entre redes que gestionar:
 
-**Limitación:** el Peering no es transitivo; con *n* VPCs la malla completa requiere n(n−1)/2 conexiones (10 VPCs → 45 conexiones), y la VPN on-premise no puede compartirse a través del peering.
+* **Salida a Internet:** por el NAT Gateway en PROD y por el Internet Gateway (nodos con IP pública) en QA; la usan los adaptadores hacia el proveedor SRI, WhatsApp Cloud API, la API de LLM/VLM y la descarga de imágenes.
+* **Entrada:** solo por el NLB de Kong en PROD (§8.5); en QA no hay entrada pública.
+* **Sitio on-premise:** simulado con pg\_dump a S3 y descarga al equipo local (§7.4).
 
-**Fase 2 — Escala (Hub-and-Spoke):** se adopta Transit Gateway cuando se cumpla cualquiera de los disparadores de migración:
+Alternativas descartadas (ADR-008): malla de VPC Peering entre cuentas (shared-services, qa, prod, dev), migración a AWS Transit Gateway y VPN Site-to-Site. El laboratorio ofrece una sola cuenta sin AWS Organizations, Transit Gateway no está disponible y su costo no cabe en el presupuesto. También se descartan 3 AZ con un NAT por zona.
 
-| **Disparador** | **Umbral** |
-| --- | --- |
-| Número de VPCs | ≥ 5 |
-| Necesidad de enrutamiento transitivo | VPN on-premise o proveedor SRI accesible desde más de una VPC |
-| Multi-región | Expansión a una segunda región AWS |
-| Inspección centralizada | Requisito de Network Firewall para tráfico este-oeste |
+## 8.4 Cómputo: Managed Node Group con HPA (ADR-007)
 
-![Figura 9](data:image/png;base64...)
-
-Figura 9
-
-**Plan de migración sin interrupción:** (1) crear TGW y adjuntos en paralelo al peering; (2) tablas de ruteo TGW segmentadas (prod-rt, nonprod-rt, shared-rt) que impiden tráfico dev → prod; (3) mover rutas por VPC con prefijos más específicos hacia el TGW; (4) validar con Reachability Analyzer; (5) eliminar los peerings. Compartición del TGW entre cuentas vía AWS RAM.
-
-## 8.4 Cómputo: Amazon EKS con Karpenter vs. Cluster Autoscaler
-
-| **Criterio** | **Cluster Autoscaler (CA)** | **Karpenter (seleccionado)** |
+| **Parámetro** | **QA (--profile integration)** | **PROD (--profile full)** |
 | --- | --- | --- |
-| Mecanismo | Escaneo periódico y ajuste de Auto Scaling Groups predefinidos | Observa pods Pending y llama directamente a EC2 Fleet API |
-| Tiempo de aprovisionamiento | 3–5 minutos | **< 60 segundos (JIT)** |
-| Selección de instancia | Fija por node group | Dinámica por requisitos del pod (CPU, memoria, arquitectura, zona) |
-| Diversidad | Un tipo de instancia por ASG | Múltiples familias (c7g, m7g, r7g, c6i, m6i) y arquitecturas (x86\_64, ARM Graviton) |
-| Spot | Requiere ASGs separados | Nativo, con manejo de interrupciones vía SQS/EventBridge |
-| Consolidación | Pasiva (umbral de subutilización sostenido) | **Activa (bin-packing continuo)**: reubica pods y apaga nodos sobrantes |
-| Ahorro estimado | Línea base | **20%–40% del costo de cómputo** |
+| Rol de nodos | LabRole | LabRole |
+| Instancia | t3.medium (t4g.medium si el laboratorio lo permite) | t3.medium (t4g.medium si el laboratorio lo permite) |
+| Capacidad | ON\_DEMAND | ON\_DEMAND |
+| Nodos | 2 | min 2 / desired 3 / max 4 |
+| Disco | gp3 30 GiB por nodo | gp3 30 GiB por nodo |
 
-**NodePools de Karpenter (producción):**
+* **Densidad de pods:** VPC CNI con *prefix delegation* (ENABLE\_PREFIX\_DELEGATION=true, maxPods=110); el límite real lo marca la memoria (§13.4).
+* **Autoescalado de pods (REQ-22):** HPA por CPU con metrics-server. El chart genérico infra/helm/bm-service incluye HPA (por defecto minReplicas 1, maxReplicas 4, CPU 70%), PodDisruptionBudget y readiness probes.
+* **Demostración de elasticidad (PROD):** bajo k6, el HPA escala order-command-service de 1 a 3 réplicas y el node group pasa de 3 a 4 nodos mediante script o ajuste manual.
+* **Alta disponibilidad (REQ-18):** Order, Payment, Fleet, Tracking y Kong con ≥ 2 réplicas, PDB y topologySpreadConstraints por zona en PROD.
+* Las imágenes Go y Node se compilan multi-arquitectura (linux/amd64, linux/arm64) para poder usar t4g.medium.
 
-apiVersion: karpenter.sh/v1
-kind: NodePool
-metadata:
- name: core-on-demand
-spec:
- template:
- metadata:
- labels:
- workload-tier: core
- spec:
- nodeClassRef:
- group: karpenter.k8s.aws
- kind: EC2NodeClass
- name: default
- requirements:
- - key: karpenter.sh/capacity-type
- operator: In
- values: ["on-demand"]
- - key: kubernetes.io/arch
- operator: In
- values: ["arm64", "amd64"]
- - key: karpenter.k8s.aws/instance-category
- operator: In
- values: ["c", "m"]
- - key: karpenter.k8s.aws/instance-generation
- operator: Gt
- values: ["5"]
- taints:
- - key: workload-tier
- value: core
- effect: NoSchedule
- disruption:
- consolidationPolicy: WhenEmptyOrUnderutilized
- consolidateAfter: 5m
- budgets:
- - nodes: "10%"
- - nodes: "0"
- schedule: "0 17 \* \* \*" # 12:00 ECT: congelar consolidación en pico de almuerzo
- duration: 3h
- - nodes: "0"
- schedule: "0 0 \* \* \*" # 19:00 ECT: congelar consolidación en pico de cena
- duration: 4h
- limits:
- cpu: "400"
- memory: 1600Gi
----
-apiVersion: karpenter.sh/v1
-kind: NodePool
-metadata:
- name: async-spot
-spec:
- template:
- metadata:
- labels:
- workload-tier: async
- spec:
- nodeClassRef:
- group: karpenter.k8s.aws
- kind: EC2NodeClass
- name: default
- requirements:
- - key: karpenter.sh/capacity-type
- operator: In
- values: ["spot", "on-demand"]
- - key: kubernetes.io/arch
- operator: In
- values: ["arm64"]
- - key: karpenter.k8s.aws/instance-category
- operator: In
- values: ["c", "m", "r"]
- disruption:
- consolidationPolicy: WhenEmptyOrUnderutilized
- consolidateAfter: 1m
- limits:
- cpu: "200"
+Alternativas descartadas (ADR-007): Karpenter y EKS Auto Mode (requieren crear roles, colas SQS de interrupción e IRSA), KEDA (no cabe en el presupuesto de memoria), capacidad Spot (sin ahorro relevante en sesiones cortas) y Cluster Autoscaler por defecto (solo si LabRole concede permisos de Auto Scaling).
 
-**Asignación de cargas:** Order, Payment, Fleet Engine, Tracking y Gateway → core-on-demand con PodDisruptionBudget minAvailable: 2 y topologySpreadConstraints por zona. Notification, Reporting, AI Vision y n8n workers → async-spot (Graviton). Los servicios Go y Node se compilan multi-arquitectura (linux/amd64,linux/arm64) para aprovechar Graviton (≈ 20% mejor precio/rendimiento).
+## 8.5 Seguridad de Plataforma (REQ-05, REQ-14, REQ-23)
 
-**Autoescalado de pods (REQ-22):** HPA por CPU/memoria para servicios síncronos; **KEDA** para consumidores (lag de Kafka en fleet-dispatch, longitud de cola RabbitMQ en ai-vision, conexiones MQTT activas en tracking).
-
-## 8.5 Seguridad Perimetral y de Plataforma (REQ-05, REQ-14, REQ-23)
-
-![Figura 10](data:image/png;base64...)
-
-Figura 10
-
-| **Control** | **Implementación** | **Parámetros** |
+| **Control** | **Implementación en AWS Academy** | **Parámetros** |
 | --- | --- | --- |
-| WAF | Cloudflare Managed Rules + OWASP Core Ruleset | Paranoia nivel 2; bloqueo de geografías no operativas para endpoints admin |
-| Rate Limiting (borde) | Cloudflare | 100 req/min por IP en /auth/\*; 1.000 req/min por IP global |
-| Rate Limiting (aplicación) | Kong rate-limiting-advanced con Redis | Por tenant\_id y plan: Básico 50 rps, Pro 200 rps |
-| Autenticación | Cognito User Pools (clientes, comercios, repartidores); Cognito federado SAML con Active Directory (administradores) | Access token 15 min, refresh 30 días, MFA obligatorio para GLOBAL\_ADMIN |
-| Autorización | Claims JWT (role, tenant\_id, scope) + políticas en cada servicio | Row-level filtering por tenant\_id obligatorio en repositorios |
-| Bastion | EC2 t4g.micro en subred privada, acceso solo por SSM Session Manager, sesiones registradas en S3 | Sin puerto 22 abierto; MFA + IAM Identity Center |
-| Secretos | AWS Secrets Manager + External Secrets Operator; rotación automática Lambda para credenciales RDS | Rotación 30 días; secretos nunca en variables de imagen |
-| Cifrado | KMS CMK por dominio de datos; TLS 1.3 en borde, mTLS intra-clúster | — |
-| Postura | GuardDuty (incluye EKS Runtime), Security Hub (CIS AWS), Inspector para ECR | Hallazgos High enrutados a guardia |
-| Kubernetes | Pod Security Standards restricted, NetworkPolicies default-deny, IRSA / EKS Pod Identity | Kyverno para políticas de imagen firmada (cosign) |
+| Punto de entrada | Kong DB-less detrás de 1 NLB en PROD; sin exposición en QA (port-forward) (ADR-010) | El NLB es el único recurso público del clúster |
+| Autenticación | auth-tenant-service emite JWT RS256 con JWKS; Amazon Cognito User Pool para administradores (REQ-23) | Access token 15 min, refresh 30 días, MFA obligatorio para GLOBAL\_ADMIN; federación con AD documentada |
+| Autorización | Claims JWT (role, tenant\_id, scope) validados en Kong y en cada servicio | Row-level filtering por tenant\_id obligatorio en repositorios |
+| Rate limiting y CORS | Plugins rate-limiting (política local), CORS y correlation-id de Kong | Respuesta 429 al exceder el límite |
+| Identidad de los pods | Herencia de LabRole por IMDSv2; NetworkPolicy que bloquea 169.254.169.254/32 salvo pods aws-access: "true" (ADR-013) | Adaptadores AWS solo en tracking-service, billing-sri-acl, ai-vision-service y el CronJob de respaldo |
+| Secretos | Kubernetes Secrets generados por up.sh desde las salidas de Terraform | Ningún secreto se versiona; .env.academy en .gitignore |
+| Acceso a datos | RDS, Redis y brokers sin acceso externo; acceso administrativo por kubectl port-forward | RDS en subred privada |
+| Kubernetes | Pod Security Standards restricted y NetworkPolicies por espacio de nombres | Aplicación de políticas de red del VPC CNI habilitada |
+| Cifrado | Cifrado en reposo por defecto de RDS, EBS y S3; TLS en el NLB si se usa un dominio propio | — |
+| WAF perimetral | Cloudflare (plan gratuito) **opcional**, solo si se usa un dominio propio | No forma parte de la verificación de REQ-05 |
+
+Quedan **fuera de alcance** en AWS Academy: Secrets Manager con rotación automática, IRSA / EKS Pod Identity, bastion EC2 con IAM Identity Center, GuardDuty y Security Hub, y Kyverno con verificación de firmas. Las compensaciones se describen en §13.3.
 
 ## 8.6 Servicios AWS Core (REQ-12)
 
 | **Servicio** | **Uso concreto** |
 | --- | --- |
-| EKS | Plataforma de ejecución de los 16 microservicios, EMQX, Kong, n8n, Strapi |
-| RDS PostgreSQL | Bases transaccionales (Capítulo 7) |
-| DynamoDB | Tracking, notificaciones, auditoría de IA |
-| Lambda | Rotación de secretos, procesamiento de imágenes de entrega (thumbnails), exportaciones programadas a S3 |
-| Athena | Consultas analíticas sobre históricos de tracking y eventos Kafka en S3 (Parquet), auditoría de comisiones |
-| Secrets Manager | Credenciales de BD, API keys de proveedor SRI, WhatsApp Cloud API, LLM |
-| MSK / Amazon MQ / ElastiCache / OpenSearch | Mensajería, colas, caché y búsqueda gestionadas |
+| EKS | Plataforma de ejecución de los 16 microservicios y de la plataforma in-cluster (Kafka, RabbitMQ, Mosquitto, Redis, Apicurio, Kong, n8n, Strapi, observabilidad) |
+| RDS PostgreSQL | 1 instancia db.t4g.micro con 13 esquemas (Capítulo 7) |
+| DynamoDB | Tabla bm-tracking-history (tracking) |
+| Lambda | Procesamiento de imágenes de entrega (miniaturas), exportaciones programadas a S3 y conciliación diaria de facturación |
+| Athena | Consultas analíticas sobre históricos de tracking y eventos exportados a S3 |
+| ECR | Repositorios de imágenes con escaneo on-push y retención de 5 imágenes |
+| S3 | Artefactos, XML/RIDE, respaldos pg\_dump y estado de Terraform |
+
+Todos se aprovisionan con Terraform usando LabRole. MSK, Amazon MQ, ElastiCache, OpenSearch y Secrets Manager no se usan (ADR-005, ADR-013).
 
 ## 8.7 Infraestructura como Código (REQ-13)
 
 infra/terraform/
 ├── modules/
-│ ├── network/ # VPC Multi-AZ, subredes, NAT, endpoints, peering
-│ ├── transit-gateway/ # TGW, route tables, RAM share, VPN attachments
-│ ├── eks/ # Cluster, add-ons, IRSA/Pod Identity, Karpenter
-│ ├── rds/ # Instancias, parameter groups, IAM auth, backups
-│ ├── dynamodb/ # Tablas, PITR, TTL
-│ ├── msk/ elasticache/ opensearch/ mq/
-│ ├── ecr/ # Repositorios, escaneo, lifecycle
-│ ├── security/ # KMS, Secrets Manager, GuardDuty, bastion
-│ └── backup/ # AWS Backup plans, vault lock
+│ ├── network/ # VPC en 2 AZ, subredes, NAT opcional, Gateway Endpoints
+│ ├── eks/ # Clúster y Managed Node Group con LabRole, add-ons, sin IRSA
+│ ├── rds/ # Instancia db.t4g.micro, parameter group, respaldos de 1 día
+│ ├── dynamodb/ # bm-tracking-history, PITR, TTL
+│ └── ecr/ # Repositorios, escaneo on-push, retención de 5 imágenes
 └── envs/
- ├── qa/ main.tf, terraform.tfvars, backend.tf
- └── prod/ main.tf, terraform.tfvars, backend.tf
+ ├── academy-persistent/ # ECR, S3, DynamoDB, estado (bootstrap.sh)
+ └── academy-ephemeral/ # VPC, EKS, RDS (up.sh / down.sh)
 
-Estado remoto en S3 con versionado y bloqueo DynamoDB por entorno; terraform plan publicado como comentario de PR; apply solo tras aprobación en GitHub Environments; tflint, checkov y terraform validate obligatorios.
+Estado remoto en S3 con versionado y bloqueo nativo (use\_lockfile). tflint, checkov y terraform validate se ejecutan en CI. El ciclo de vida se opera con los scripts de scripts/academy/: bootstrap.sh (una vez por cuenta), up.sh --profile integration|full, down.sh (respaldo, eliminación del NLB, destroy y verificación de huérfanos) y cost-meter.sh (corte en USD 18). La estructura completa y los archivos están en el Anexo C.
 
 # 9. Estrategia Nx Monorepo Políglota y Empaquetado Docker
 
@@ -1417,7 +1364,7 @@ CMD ["uvicorn", "ai\_vision.main:app", "--host", "0.0.0.0", "--port", "8000"]
 | Node 22 | node:22-alpine | < 180 MB | node |
 | Python 3.12 | python:3.12-slim | < 250 MB | app |
 
-Las imágenes se construyen multi-arquitectura con docker buildx, se etiquetan con el SHA del commit y la versión semántica, se firman con **cosign** y se publican en **Amazon ECR** con escaneo on-push y política de ciclo de vida (conservar 30 últimas por repositorio).
+Las imágenes se construyen multi-arquitectura con docker buildx, se etiquetan con el SHA del commit y la versión semántica, pueden firmarse con **cosign** (opcional) y se publican en **Amazon ECR** (pila persistente) con escaneo on-push y política de ciclo de vida que **conserva las 5 últimas imágenes por repositorio**.
 
 # 10. Cumplimiento Tributario SRI Ecuador (Capa Anticorrupción — ACL)
 
@@ -1449,9 +1396,10 @@ Aunque el proveedor genera la clave, el ACL valida localmente su estructura y d�
 
 ## 10.3 Diseño de la Capa Anticorrupción
 
-![Figura 11](data:image/png;base64...)
 
-Figura 11
+Figura 8 — Capa anticorrupción de billing-sri-acl: puerto ElectronicInvoicingPort y adaptadores por proveedor.
+
+*Diagrama pendiente de regenerar.*
 
 **Puerto de salida (TypeScript):**
 
@@ -1543,7 +1491,7 @@ describe('SRI access key', () => {
 La resolución vigente desde el **1 de enero de 2026** prohíbe la transmisión en lotes al final del día y exige que cada comprobante se transmita en el momento en que se genera la venta. BarrioMarket cumple por diseño:
 
 1. La emisión se dispara por evento (OrderDelivered) y no por un cron de cierre.
-2. El consumidor Kafka de billing se escala con KEDA según lag; objetivo de lag < 10 mensajes.
+2. El consumidor Kafka de billing se escala con HPA por CPU (1 réplica base); el lag del grupo de consumidores se observa en Grafana con objetivo < 10 mensajes.
 3. Métrica billing\_invoice\_submit\_seconds (p95 < 5 s desde DELIVERED hasta SUBMITTED) con alerta si p95 > 30 s.
 4. Ante caída del proveedor, la factura queda en PENDING\_AUTHORIZATION con reintento automático; el comercio ve el estado en su panel y el administrador recibe alerta.
 5. Conciliación diaria (job Lambda): todo pedido DELIVERED debe tener comprobante AUTHORIZED o en curso; las discrepancias generan un ticket.
@@ -1552,15 +1500,16 @@ La resolución vigente desde el **1 de enero de 2026** prohíbe la transmisión 
 
 ## 11.1 Despliegue de n8n (REQ-20)
 
-* n8n en modo **queue** sobre EKS: un pod main (editor y webhooks) y workers escalables con KEDA (cola Redis/BullMQ), persistencia en n8n\_db.
+* n8n (imagen oficial n8nio/n8n) en modo **regular con 1 pod** sobre EKS, con persistencia en el esquema n8n de la RDS (rol svc\_n8n) (ADR-011).
 * Workflows exportados como JSON y versionados en apps/n8n-orchestrator/workflows/; despliegue por CLI (n8n import:workflow) desde el pipeline.
-* Credenciales (WhatsApp Cloud API, SMTP/SES, GraphQL service token) inyectadas desde Secrets Manager; nunca guardadas en el JSON del workflow.
+* Credenciales (WhatsApp Cloud API, SMTP/SES, GraphQL service token) inyectadas como Kubernetes Secrets; nunca guardadas en el JSON del workflow.
 
 ## 11.2 Workflow HU-03: Reporte Diario Consolidado por WhatsApp / Email
 
-![Figura 12](data:image/png;base64...)
 
-Figura 12
+Figura 9 — Workflow n8n HU-03: cron 23:00 → consulta GraphQL → WhatsApp o email.
+
+*Diagrama pendiente de regenerar.*
 
 **Consulta GraphQL utilizada por el workflow:**
 
@@ -1621,99 +1570,119 @@ query DailySales($tenantId: ID!, $date: Date!) {
 
 ## 12.1 Stack de Observabilidad (REQ-17)
 
+El stack se dimensiona para el presupuesto de memoria del §13.4 y para sesiones efímeras: los datos de observabilidad viven solo mientras dura el ciclo QA o PROD.
+
 | **Pilar** | **Herramienta** | **Alcance** |
 | --- | --- | --- |
-| Métricas | Prometheus (kube-prometheus-stack) + Grafana | RED (Rate, Errors, Duration) por servicio, USE por nodo, métricas de negocio |
-| Trazas | OpenTelemetry Collector → Grafana Tempo | Propagación W3C traceparent en HTTP, gRPC y headers Kafka |
-| Logs | Fluent Bit → Grafana Loki (CloudWatch para logs de plataforma AWS) | JSON estructurado con trace\_id, tenant\_id, order\_id |
-| Errores de aplicación | Sentry (backend y apps web/móvil/desktop) | Agrupación de excepciones, releases y source maps |
-| Monitoreo sintético externo | Site24x7 | Sondas HTTP/WSS desde múltiples ubicaciones, incluida Sudamérica; páginas de estado |
+| Métricas | kube-prometheus-stack (Prometheus con retención 6 h, sin Alertmanager) + Grafana | RED (Rate, Errors, Duration) por servicio, USE por nodo, métricas de negocio; dashboards versionados como código |
+| Trazas | SDK de OpenTelemetry en los servicios → OpenTelemetry Collector | Propagación W3C traceparent en HTTP, gRPC y headers Kafka; en Local se visualizan con el stack de deploy/compose/ |
+| Logs | Salida JSON estructurada a stdout, consultada con kubectl logs | Campos trace\_id, tenant\_id, order\_id |
+| Errores de aplicación | Sentry (plan gratuito) para backend y apps web/móvil/desktop | Agrupación de excepciones y releases |
+| Monitoreo sintético externo | Site24x7 | Monitor HTTP contra el DNS del NLB, solo en PROD durante la demostración |
 
-**Métricas de negocio y SLO instrumentados:**
+**Métricas de negocio y SLO instrumentados (coinciden con §1.4):**
 
-| **Métrica** | **Tipo** | **SLO / Alerta** |
+| **Métrica** | **Tipo** | **SLO verificado en PROD** |
 | --- | --- | --- |
-| dispatch\_assignment\_seconds | Histograma | p99 < 1 s; alerta burn-rate 2% en 1 h |
-| tracking\_e2e\_latency\_ms | Histograma | p95 < 300 ms |
-| orders\_created\_total{tenant} | Contador | Detección de anomalías (caída > 50% vs semana anterior en pico) |
+| dispatch\_assignment\_seconds | Histograma | p99 < 1 s (HU-01) |
+| tracking\_e2e\_latency\_ms | Histograma | p95 < 300 ms (HU-02) |
 | kafka\_consumergroup\_lag | Gauge | < 1.000 mensajes en fleet-dispatch |
 | billing\_invoice\_submit\_seconds | Histograma | p95 < 5 s |
-| http\_server\_requests\_seconds | Histograma | Disponibilidad 99,99% para rutas críticas |
+| http\_server\_requests\_seconds | Histograma | Errores < 0,1% bajo k6 ≈ 50 RPS |
+| orders\_created\_total{tenant} | Contador | Seguimiento de throughput en el dashboard |
 
-**Alertamiento:** Alertmanager → PagerDuty/Opsgenie para guardia 24/7 en severidad crítica; Slack para advertencias. Cada alerta enlaza un runbook en docs/runbooks/.
+**Fuera de alcance:** Alertmanager con enrutamiento a PagerDuty/Opsgenie y guardia 24/7, Grafana Loki y Tempo en el clúster, y CloudWatch Container Insights. Durante la demostración las condiciones de SLO se observan en los dashboards de Grafana.
 
 ## 12.2 Seguridad en el Ciclo de Vida (DevSecOps)
 
 | **Etapa** | **Control** |
 | --- | --- |
 | Pre-commit | Husky + commitlint, gitleaks (secretos) |
-| PR | SAST (Semgrep, CodeQL), SCA (Dependabot, npm audit, govulncheck, OWASP Dependency-Check), checkov para Terraform |
-| Build | SBOM con Syft, escaneo de imágenes con Trivy (falla con CVE Critical), firma cosign |
-| Despliegue | Kyverno verifica firma de imagen y políticas restricted |
-| Runtime | GuardDuty EKS Runtime, Falco opcional, WAF y rate limiting |
-| Periódico | OWASP ZAP DAST semanal contra staging; pentest externo antes del go-live |
+| PR | Checks de CI (affected, commitlint); reglas de arquitectura (REQ-10); tflint y checkov para Terraform; SCA con Dependabot, npm audit y govulncheck |
+| Build | Escaneo de imágenes con Trivy (falla con CVE Critical); SBOM con Syft |
+| Registro | Escaneo on-push de Amazon ECR |
+| Runtime | NetworkPolicy de IMDS y Pod Security Standards (§8.5); JWT y rate limiting en Kong |
+| QA | OWASP ZAP baseline contra el gateway (vía port-forward) sin hallazgos High |
+
+**Fuera de alcance en AWS Academy:** firma obligatoria con cosign verificada por Kyverno, GuardDuty EKS Runtime, Security Hub, Falco y pentest externo.
 
 ## 12.3 Pipeline CI/CD con GitHub Actions (REQ-07)
 
-![Figura 13](data:image/png;base64...)
+Figura 10 — Pipeline CI/CD (feat/\* → qa → main, CI con nx affected y publicación a ECR).
 
-Figura 13
+*Diagrama pendiente de regenerar.*
 
-**Workflow de referencia (.github/workflows/ci.yml):**
+**Workflow de integración continua (.github/workflows/ci.yml, tal como está en el repositorio):**
 
+```yaml
 name: ci
+
 on:
- pull\_request:
- push:
- branches: [main]
+  pull_request:
+    branches: [qa, main]
+  push:
+    branches: [qa, main]
 
 permissions:
- contents: read
- id-token: write # OIDC hacia AWS (sin llaves estáticas)
+  contents: read
+  # nrwl/nx-set-shas queries workflow runs to find the last successful SHA on push
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
- affected:
- runs-on: ubuntu-latest
- steps:
- - uses: actions/checkout@v4
- with:
- fetch-depth: 0
- - uses: nrwl/nx-set-shas@v4
- - uses: actions/setup-node@v4
- with: { node-version: 22, cache: npm }
- - uses: actions/setup-java@v4
- with: { distribution: temurin, java-version: 21, cache: maven }
- - uses: actions/setup-go@v5
- with: { go-version: '1.23' }
- - uses: actions/setup-python@v5
- with: { python-version: '3.12' }
- - run: npm ci
- - run: npx nx affected -t lint test build --parallel=4
- - run: npx nx affected -t k6-smoke --parallel=2
+  affected:
+    name: affected
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
- publish:
- if: github.ref == 'refs/heads/main'
- needs: affected
- runs-on: ubuntu-latest
- steps:
- - uses: actions/checkout@v4
- with: { fetch-depth: 0 }
- - uses: nrwl/nx-set-shas@v4
- - uses: actions/setup-node@v4
- with: { node-version: 22, cache: npm }
- - run: npm ci
- - uses: aws-actions/configure-aws-credentials@v4
- with:
- role-to-assume: ${{ secrets.AWS\_CI\_ROLE\_ARN }}
- aws-region: us-east-1
- - uses: aws-actions/amazon-ecr-login@v2
- - uses: docker/setup-buildx-action@v3
- - run: npx nx affected -t docker-push --parallel=3
- env:
- IMAGE\_TAG: ${{ github.sha }}
- - run: npx nx affected -t deploy-qa --parallel=3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
 
-Cada proyecto define los targets docker-push (buildx + push a ECR + cosign) y deploy-qa (actualización del values.yaml en el repositorio GitOps que sincroniza Argo CD en EKS). Producción se promueve con un workflow separado protegido por GitHub Environments.
+      - run: npm ci
+
+      - uses: nrwl/nx-set-shas@v4
+        with:
+          main-branch-name: ${{ github.base_ref || github.ref_name }}
+
+      - run: npx nx affected -t lint test build --parallel=3
+
+  commitlint:
+    name: commitlint
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: >-
+          npx commitlint
+          --from ${{ github.event.pull_request.base.sha }}
+          --to ${{ github.event.pull_request.head.sha }}
+          --verbose
+```
+
+* **Sin OIDC:** el workflow no declara id-token: write ni asume roles en AWS; el laboratorio no permite crear el proveedor OIDC ni el rol (ADR-013).
+* **Toolchains:** los pasos actions/setup-java, setup-go y setup-python se agregan al workflow con el primer servicio de cada lenguaje.
+* **Publicación de imágenes:** el workflow academy-publish.yml (Anexo C.9) se dispara manualmente (workflow\_dispatch). Usa las credenciales temporales de la sesión del laboratorio, cargadas como secretos del repositorio con gh secret set, y publica en ECR con el SHA del commit como tag; las imágenes que se despliegan en PROD llevan además el tag de release.
+* **Promoción:** los PR feat/\* → qa se bloquean si fallan los checks. El PR qa → main está protegido por **protección de rama** y requiere **1 aprobación del profesor**; no se usa un GitHub Environment.
+* **Despliegue:** es **manual**. QA se levanta con scripts/academy/up.sh --profile integration y PROD con scripts/academy/up.sh --profile full --tag <release>; no hay GitOps ni Argo CD.
+* **Objetivo:** pipeline de CI < 12 min.
 
 ## 12.4 Plan de Pruebas (REQ-08)
 
@@ -1723,187 +1692,207 @@ Cada proyecto define los targets docker-push (buildx + push a ECR + cosign) y de
 | --- | --- | --- | --- |
 | Unitarias | JUnit 5, go test, Jest, Pytest | Dominio y casos de uso con dobles de puertos | Cobertura ≥ 80% en domain/application |
 | Integración | Testcontainers (PostgreSQL, Kafka, Redis), LocalStack | Adaptadores de persistencia y mensajería | 100% de adaptadores con al menos un test |
-| Contrato | buf breaking, Pact, Schema Registry compatibility | gRPC, REST, Avro | Sin breaking changes no versionados |
+| Contrato | buf breaking, Pact, compatibilidad de esquemas en Apicurio | gRPC, REST, Avro | Sin breaking changes no versionados |
 | E2E | Playwright (web/desktop), Flutter integration\_test | Flujos HU-01, HU-02, HU-03 por rol | Escenarios Gherkin en verde |
-| Carga / rendimiento | k6 (HTTP, gRPC, WebSockets, MQTT vía xk6-mqtt), JMeter (escenarios legados y reportes HTML) | Capacidad y latencia | Umbrales de la tabla 12.4.3 |
-| Resiliencia | AWS Fault Injection Service, Chaos Mesh | Caída de AZ, pods, broker | Sin pérdida de pedidos; recuperación < RTO |
+| Carga / rendimiento | k6 (HTTP, gRPC, WebSockets, MQTT vía xk6-mqtt), JMeter (escenarios legados y reportes HTML) | Capacidad y latencia | Umbrales de §12.4.2 |
+| Resiliencia | kubectl delete pod y kubectl drain de un nodo durante k6 (PROD); Chaos Mesh opcional en Local | Caída de pods, nodos y brokers | Sin errores 5xx sostenidos ni pérdida de pedidos |
 
 ### 12.4.2 Escenarios de Carga
 
-| **Escenario** | **Perfil** | **Duración** | **Objetivo** |
-| --- | --- | --- | --- |
-| Smoke | 5 VUs | 1 min | Validar despliegue (en cada PR afectado) |
-| Load (pico almuerzo) | Rampa a 500 RPS de creación de pedidos + 5.000 RPS de lectura | 30 min | p95 < 400 ms, errores < 0,1% |
-| Stress | Rampa hasta 2× pico | 20 min | Identificar punto de quiebre y verificar escalado Karpenter < 60 s |
-| Spike | 0 → 1.500 RPS en 30 s | 10 min | Sin errores 5xx sostenidos; HPA/KEDA reaccionan |
-| Soak tracking | 20.000 conexiones MQTT publicando cada 5 s + 20.000 WebSockets | 4 h | p95 e2e < 300 ms; sin fugas de memoria |
-| Dispatch | 200 eventos/s en order-ready-topic | 30 min | p99 asignación < 1 s |
+| **Escenario** | **Perfil** | **Duración** | **Entorno** | **Objetivo** |
+| --- | --- | --- | --- | --- |
+| Smoke | 5 VUs | 1 min | QA (cada ciclo) | Validar despliegue |
+| Carga reducida | ≈ 50 RPS de creación y lectura de pedidos contra el NLB | 15 min | PROD | Errores < 0,1%; HPA 1 → 3 réplicas; nodos 3 → 4 |
+| Load (pico almuerzo) | Rampa a 500 RPS de creación de pedidos + lectura | 30 min | Local | p95 < 400 ms, errores < 0,1% |
+| Stress | Rampa hasta 2× pico | 20 min | Local | Identificar el punto de quiebre |
+| Spike | 0 → 1.500 RPS en 30 s | 10 min | Local | Sin errores 5xx sostenidos |
+| Soak tracking | Conexiones MQTT publicando cada 5 s + WebSockets | 4 h | Local | p95 e2e < 300 ms; sin fugas de memoria |
+| Dispatch | 200 eventos/s en order-ready-topic | 30 min | Local | p99 asignación < 1 s |
+
+Los escenarios de 500 RPS, stress, spike, soak y dispatch completos solo se ejecutan en Local: la capacidad de 3–4 nodos t3.medium y el presupuesto de USD 20 no permiten sostenerlos en AWS Academy. En PROD, HU-01 y HU-02 se miden con el flujo de la demostración y la carga reducida.
 
 ### 12.4.3 Script k6 de Referencia (pico de almuerzo)
 
+El mismo script se usa en Local (500 RPS) y en PROD; en PROD se ejecuta con TARGET\_RPS=50 contra el DNS del NLB y conserva los mismos umbrales.
+
+```javascript
 // infra/k6/order-lunch-peak.js
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { uuidv4 } from 'https://jslib.k6.io/k6-utils/1.4.0/index.js';
 
+const TARGET_RPS = Number(__ENV.TARGET_RPS || 500);
+
 export const options = {
- scenarios: {
- lunch\_peak: {
- executor: 'ramping-arrival-rate',
- startRate: 50,
- timeUnit: '1s',
- preAllocatedVUs: 200,
- maxVUs: 1500,
- stages: [
- { target: 200, duration: '5m' },
- { target: 500, duration: '10m' },
- { target: 500, duration: '10m' },
- { target: 0, duration: '5m' },
- ],
- },
- },
- thresholds: {
- http\_req\_failed: ['rate<0.001'],
- 'http\_req\_duration{endpoint:create\_order}': ['p(95)<400', 'p(99)<800'],
- 'http\_req\_duration{endpoint:get\_order}': ['p(95)<150'],
- },
+  scenarios: {
+    lunch_peak: {
+      executor: 'ramping-arrival-rate',
+      startRate: Math.max(1, Math.round(TARGET_RPS / 10)),
+      timeUnit: '1s',
+      preAllocatedVUs: Math.max(10, Math.round(TARGET_RPS * 0.4)),
+      maxVUs: Math.max(50, TARGET_RPS * 3),
+      stages: [
+        { target: Math.round(TARGET_RPS * 0.4), duration: '5m' },
+        { target: TARGET_RPS, duration: '10m' },
+        { target: TARGET_RPS, duration: '10m' },
+        { target: 0, duration: '5m' },
+      ],
+    },
+  },
+  thresholds: {
+    http_req_failed: ['rate<0.001'],
+    'http_req_duration{endpoint:create_order}': ['p(95)<400', 'p(99)<800'],
+    'http_req_duration{endpoint:get_order}': ['p(95)<150'],
+  },
 };
 
-const BASE\_URL = \_\_ENV.BASE\_URL;
-const TOKEN = \_\_ENV.CUSTOMER\_TOKEN;
-const TENANT\_ID = \_\_ENV.TENANT\_ID;
+const BASE_URL = __ENV.BASE_URL;
+const TOKEN = __ENV.CUSTOMER_TOKEN;
+const TENANT_ID = __ENV.TENANT_ID;
 
 export default function () {
- const headers = {
- 'Content-Type': 'application/json',
- Authorization: `Bearer ${TOKEN}`,
- 'Idempotency-Key': uuidv4(),
- };
- const payload = JSON.stringify({
- tenantId: TENANT\_ID,
- lines: [{ sku: 'SKU-ALMUERZO-01', quantity: 1 }],
- deliveryAddress: { lat: -0.1807, lon: -78.4678, reference: 'Prueba de carga' },
- paymentMethod: 'CARD\_TOKEN\_TEST',
- });
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${TOKEN}`,
+    'Idempotency-Key': uuidv4(),
+  };
+  const payload = JSON.stringify({
+    tenantId: TENANT_ID,
+    lines: [{ sku: 'SKU-ALMUERZO-01', quantity: 1 }],
+    deliveryAddress: { lat: -0.1807, lon: -78.4678, reference: 'Prueba de carga' },
+    paymentMethod: 'CARD_TOKEN_TEST',
+  });
 
- const res = http.post(`${BASE\_URL}/v1/orders`, payload, { headers, tags: { endpoint: 'create\_order' } });
- check(res, { 'order created 201': (r) => r.status === 201 });
+  const res = http.post(`${BASE_URL}/v1/orders`, payload, { headers, tags: { endpoint: 'create_order' } });
+  check(res, { 'order created 201': (r) => r.status === 201 });
 
- if (res.status === 201) {
- const id = res.json('orderId');
- const get = http.get(`${BASE\_URL}/v1/orders/${id}`, { headers, tags: { endpoint: 'get\_order' } });
- check(get, { 'order readable 200': (r) => r.status === 200 });
- }
- sleep(1);
+  if (res.status === 201) {
+    const id = res.json('orderId');
+    const get = http.get(`${BASE_URL}/v1/orders/${id}`, { headers, tags: { endpoint: 'get_order' } });
+    check(get, { 'order readable 200': (r) => r.status === 200 });
+  }
+  sleep(1);
 }
+```
 
-### 12.4.4 Criterios de Verificación QA vs. Producción
+### 12.4.4 Criterios de Verificación QA vs. PROD
 
-| **Dimensión** | **QA / Staging** | **Producción** |
+Ambos entornos son efímeros (apply → validar → grabar evidencia → destroy), comparten la misma cuenta del Learner Lab y nunca están encendidos a la vez.
+
+| **Dimensión** | **QA** | **PROD** |
 | --- | --- | --- |
-| Datos | Sintéticos generados por fixtures; ambiente SRI de **pruebas** (tipo ambiente = 1) | Reales; SRI ambiente de **producción** (tipo ambiente = 2) |
-| Escala | 1/4 de capacidad de producción; Karpenter con límites reducidos | Capacidad completa Multi-AZ |
-| Pruebas | Carga y caos completos | Sondas sintéticas, canary analysis, game days trimestrales |
-| Despliegue | Automático al merge | Aprobación manual + canario 10% con rollback automático |
-| Evidencia | Reportes k6/JMeter adjuntos al PR de release | Dashboards SLO y reporte mensual de disponibilidad |
+| Propósito | Integración y validación de cada hito | Ensayos generales y presentación final |
+| Rama Git que se despliega | qa (recibe PRs de feat/\*, infra/\*, …) | main (recibe PRs desde qa, con aprobación) |
+| Comando | scripts/academy/up.sh --profile integration | scripts/academy/up.sh --profile full |
+| Nodos EKS (Managed Node Group, LabRole) | 2 × t3.medium | 3 × t3.medium (min 2 / max 4) |
+| Red | 1 VPC, 2 AZ, nodos en subredes públicas, sin NAT | 1 VPC, 2 AZ, nodos en subredes privadas, 1 NAT Gateway |
+| Exposición | Sin balanceador; acceso por kubectl port-forward | NLB público delante de Kong (ELB + autoescalado) |
+| Servicios desplegados | Subconjunto del hito + sus dependencias | Los 16 microservicios + plataforma completa |
+| Autoescalado | HPA configurado (sin demostración de carga) | HPA bajo k6 + escalado del node group 3→4 |
+| Datos | 1 RDS db.t4g.micro (13 esquemas), DynamoDB, Redis in-cluster; datos sintéticos | Igual que QA, con datos semilla de demostración |
+| SRI | Ambiente de pruebas del proveedor (tipo ambiente = 1) | Ambiente de pruebas del proveedor (tipo ambiente = 1) |
+| Pruebas de carga | k6 smoke | k6 carga reducida (≈ 50 RPS) |
+| Observabilidad | Prometheus (retención 6 h) + Grafana | Prometheus + Grafana + Sentry + Site24x7 contra el NLB |
+| Costo estimado | ≈ USD 0.22/h | ≈ USD 0.34/h |
 
 ## 12.5 Definición de Hecho (Definition of Done) por Microservicio
 
-Un microservicio o módulo se considera terminado cuando:
+Un microservicio o módulo se considera terminado cuando (criterios idénticos a la Sección 6 de docs/PROGRESS.md):
 
-1. Respeta la estructura hexagonal domain / ports / adapters verificada por reglas de arquitectura.
+1. Respeta la estructura hexagonal domain / ports / adapters, verificada por reglas de arquitectura (ArchUnit, go-arch-lint, import-linter, @nx/enforce-module-boundaries).
 2. Incluye pruebas unitarias iniciales (\*Test.java, \*\_test.go, \*.spec.ts, test\_\*.py) y pruebas de integración de sus adaptadores.
 3. nx affected:test y nx affected:build pasan de forma hermética en CI.
-4. Expone OpenAPI/GraphQL/proto documentado y README con ejecución local.
-5. Publica métricas, trazas y logs estructurados y tiene dashboard y alertas.
-6. Tiene Dockerfile multi-stage, imagen firmada en ECR y Helm values para QA y PROD.
-7. Su base de datos está aprovisionada por Terraform con plan de backup.
-8. docs/PROGRESS.md se actualiza marcando el requerimiento [REQ-XX] correspondiente y los commits siguen Conventional Commits.
+4. Expone OpenAPI/GraphQL/proto documentado y un README con instrucciones de ejecución local.
+5. Publica métricas, trazas y logs estructurados, y tiene dashboard en Grafana.
+6. Tiene Dockerfile multi-stage, imagen en ECR y Helm values en infra/helm/values/academy/, desplegados con éxito en QA.
+7. Su esquema está creado por infra/sql/bm-schemas.sql (o su tabla por Terraform) y cubierto por el plan de respaldo.
+8. docs/PROGRESS.md se actualiza marcando el [REQ-XX] correspondiente, los commits siguen Conventional Commits y la entrada referencia al menos un ID de evidencia registrado en docs/evidence/EVIDENCE.md.
 
-## 12.6 Registro de Decisiones de Arquitectura (ADR) Iniciales
+## 12.6 Registro de Decisiones de Arquitectura (ADR)
 
-| **ADR** | **Decisión** | **Estado** |
-| --- | --- | --- |
-| ADR-001 | Monorepo Nx políglota | Aceptada |
-| ADR-002 | Arquitectura hexagonal obligatoria en todos los servicios | Aceptada |
-| ADR-003 | CQRS + Transactional Outbox en Core Order | Aceptada |
-| ADR-004 | Go para Fleet Dispatch y Tracking | Aceptada |
-| ADR-005 | Kafka para eventos de dominio, RabbitMQ para colas de trabajo | Aceptada |
-| ADR-006 | MQTT (EMQX) para repartidores, WebSockets para clientes | Aceptada |
-| ADR-007 | Karpenter en lugar de Cluster Autoscaler | Aceptada |
-| ADR-008 | VPC Peering inicial con migración planificada a Transit Gateway | Aceptada |
-| ADR-009 | ACL hacia proveedor SRI autorizado en lugar de integración SOAP directa | Aceptada |
-| ADR-010 | Kong como API Gateway en EKS detrás de Cloudflare | Aceptada |
-| ADR-011 | n8n para orquestación de flujos de negocio | Aceptada |
-| ADR-012 | Puerto de IA desacoplado del proveedor de modelos | Aceptada |
-| ADR-013 | Perfil de ejecución AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero | Aceptada (solo perfil Academy) |
+Cada ADR registra la decisión tal como se implementa en AWS Academy Learner Lab; las opciones descartadas figuran en su sección "Alternativas consideradas". Índice y plantilla: docs/adr/README.md.
 
-# 13. Perfil de Ejecución y Despliegue Efímero en AWS Academy
+| **ADR** | **Decisión** | **Estado** | **REQ** |
+| --- | --- | --- | --- |
+| [ADR-001](adr/ADR-001-monorepo-nx-poliglota.md) | Monorepo Nx políglota | Aceptada | REQ-01, REQ-07 |
+| [ADR-002](adr/ADR-002-arquitectura-hexagonal.md) | Arquitectura hexagonal obligatoria en todos los servicios | Aceptada | REQ-10, REQ-16 |
+| [ADR-003](adr/ADR-003-cqrs-outbox-order-read.md) | CQRS con Transactional Outbox en Core Order y modelo de lectura en el esquema order\_read | Aceptada | REQ-16, REQ-11 |
+| [ADR-004](adr/ADR-004-go-fleet-dispatch-tracking.md) | Go para Fleet Dispatch y Tracking | Aceptada | REQ-02, REQ-15 |
+| [ADR-005](adr/ADR-005-kafka-strimzi-rabbitmq-operator.md) | Kafka (Strimzi) para eventos de dominio y RabbitMQ (Cluster Operator) para colas de trabajo | Aceptada | REQ-15, REQ-16 |
+| [ADR-006](adr/ADR-006-mqtt-mosquitto-websockets.md) | MQTT (Mosquitto) para repartidores y WebSockets para clientes | Aceptada | REQ-15 |
+| [ADR-007](adr/ADR-007-managed-node-group-hpa.md) | Managed Node Group con HPA | Aceptada | REQ-22, REQ-18 |
+| [ADR-008](adr/ADR-008-vpc-2az-nat-gateway.md) | 1 VPC en 2 AZ con 1 NAT Gateway | Aceptada | REQ-13, REQ-18 |
+| [ADR-009](adr/ADR-009-acl-proveedor-sri.md) | Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa | Aceptada | REQ-06 |
+| [ADR-010](adr/ADR-010-kong-api-gateway-nlb.md) | Kong como API Gateway en EKS detrás de 1 NLB | Aceptada | REQ-05, REQ-14 |
+| [ADR-011](adr/ADR-011-n8n-orquestacion.md) | n8n para orquestación de flujos de negocio | Aceptada | REQ-20 |
+| [ADR-012](adr/ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
+| [ADR-013](adr/ADR-013-perfil-aws-academy.md) | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero | Aceptada | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
+
+# 13. Plataforma de ejecución en AWS Academy Learner Lab
 
 ## 13.1 Propósito y Principio Rector
 
-Los capítulos 1 a 12 describen la **Arquitectura Objetivo de Producción (Enterprise Target Architecture)**, que sigue siendo el estado ideal y la referencia de diseño del sistema. Este capítulo define un segundo **perfil de ejecución**, el **Perfil AWS Academy**, que permite construir, validar, evidenciar y presentar la plataforma dentro de AWS Academy Learner Lab (acceso por Canvas), bajo sus restricciones de IAM y un presupuesto de USD 100.
+QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (acceso por Canvas), bajo sus restricciones de IAM y un crédito de USD 50 por laboratorio (hay 10 laboratorios disponibles con el mismo saldo); no existe otro entorno en la nube. El desarrollo diario se hace en Local con Docker Compose. Este capítulo define cómo se construye, valida, evidencia y presenta la plataforma dentro del laboratorio; los artefactos ejecutables están en el Anexo C.
 
-**Principio rector — “mismo código, distinto perfil”:** el perfil Academy **no** introduce una arquitectura paralela. Los 16 microservicios, sus contratos (.proto, Avro, OpenAPI, GraphQL), su estructura hexagonal y sus imágenes Docker son idénticos en ambos perfiles. Solo cambian:
+| **Entorno** | **Rama** | **Comando** | **Infraestructura** | **Uso** |
+| --- | --- | --- | --- | --- |
+| Local | Cualquier rama de trabajo | docker compose (deploy/compose/) | Equipo del desarrollador | Desarrollo diario, pruebas de carga completas, restauración del sitio on-premise simulado |
+| **QA** | qa | scripts/academy/up.sh --profile integration | 2 × t3.medium, nodos en subredes públicas, sin NAT ni NLB (kubectl port-forward) | Integración y validación de cada hito con el subconjunto de servicios del hito |
+| **PROD** | main | scripts/academy/up.sh --profile full | 3–4 × t3.medium, subredes privadas, 1 NAT Gateway, NLB público delante de Kong | Ensayos generales y presentación final con los 16 microservicios |
+
+Ambos entornos en la nube son **efímeros** (apply → validar → grabar evidencia → destroy), comparten la misma cuenta y nunca están encendidos a la vez.
+
+**Principio rector — "mismo código, configuración por entorno":** Local, QA y PROD ejecutan los mismos 16 microservicios, contratos (.proto, Avro, OpenAPI, GraphQL), estructura hexagonal e imágenes Docker. Solo cambian:
 
 1. Los **adaptadores de infraestructura** seleccionados por configuración (perfil Spring academy, variables de entorno en Go/Node/Python).
-2. Los **valores de Helm** (infra/helm/values/academy/).
-3. El **entorno de Terraform** (infra/terraform/envs/academy-\*).
+2. Los **valores de Helm** (infra/helm/values/academy/) y el subconjunto de servicios que despliega up.sh.
+3. Las **variables de Terraform** (infra/terraform/envs/academy-\*), por ejemplo nodes\_in\_public\_subnets y el número de nodos.
 
-La arquitectura hexagonal (Capítulo 5) es precisamente lo que hace posible esta sustitución: por ejemplo, el puerto OrderReadModelPort tiene un adaptador Elasticsearch en el perfil objetivo y un adaptador PostgreSQL (esquema order\_read) en el perfil Academy, sin modificar el dominio ni los casos de uso.
-
-| **Dimensión** | **Perfil Objetivo (Producción ideal)** | **Perfil AWS Academy** |
-| --- | --- | --- |
-| Finalidad | Operación comercial con SLO 99,99% | Desarrollo, validación académica, evidencia y presentación final |
-| Ciclo de vida de la infraestructura | Permanente | **Efímero**: apply → validar → grabar evidencia → destroy |
-| Presupuesto | Según demanda | Tope consumible: **USD 20** de los USD 100 asignados |
-| IAM | Roles dedicados, IRSA/Pod Identity, OIDC | Solo LabRole / LabInstanceProfile preexistentes |
-| Servicios de datos y mensajería | Gestionados (MSK, ElastiCache, Amazon MQ, RDS Multi-AZ, OpenSearch) | **In-cluster** vía Helm/operadores + 1 RDS Single-AZ |
-| Red | Multi-VPC, 3 AZ, Transit Gateway | 1 VPC, 2 AZ (mínimo exigido por EKS), 1 NAT Gateway o ninguno |
+La arquitectura hexagonal (Capítulo 5) es lo que permite esta sustitución sin tocar el dominio: por ejemplo, el puerto OrderReadModelPort se implementa con PostgresOrderReadModelAdapter sobre el esquema order\_read.
 
 ## 13.2 Restricciones del Entorno AWS Academy Learner Lab
 
 | **Restricción** | **Detalle** | **Consecuencia arquitectónica** |
 | --- | --- | --- |
-| Regiones | El acceso a servicios está limitado a us-east-1 y us-west-2 | Todo el perfil se despliega en us-east-1 |
+| Regiones | El acceso a servicios está limitado a us-east-1 y us-west-2 | Todo se despliega en us-east-1 |
 | IAM | No se pueden crear roles, usuarios, políticas ni proveedores OIDC; existen LabRole y el perfil de instancia LabInstanceProfile preconfigurados | Clúster y nodos usan LabRole; no hay IRSA ni Pod Identity |
 | vockey | Es el **par de claves EC2** del laboratorio, no un rol IAM | Solo se usa si se requiere SSH a un nodo; el acceso preferente es SSM Session Manager |
 | Tipos de instancia | La documentación del laboratorio limita los tipos de instancia (familias pequeñas, hasta tamaño medium) | Nodos t3.medium (x86\_64) o t4g.medium (ARM Graviton) |
 | Credenciales | Temporales; se renuevan en cada sesión del laboratorio (≈ 4 h) | Los scripts verifican aws sts get-caller-identity antes de cada operación |
 | Fin de sesión | Las instancias EC2 en ejecución pueden detenerse, pero el plano de control EKS, el NAT Gateway, el balanceador y RDS **pueden seguir facturando** | Política obligatoria: **nunca dejar el clúster encendido al cerrar la sesión**; terraform destroy al final de cada ciclo |
-| EKS Auto Mode / Karpenter | Requieren crear roles, iam:PassRole sobre roles específicos, colas SQS de interrupción y permisos IRSA | Se reemplazan por un **Managed Node Group** tradicional |
-| Presupuesto | Al agotarse el crédito el laboratorio se deshabilita y los recursos pueden eliminarse | Tope interno de USD 20 con medidor de sesión (Anexo C) |
+| EKS Auto Mode / Karpenter | Requieren crear roles, iam:PassRole sobre roles específicos, colas SQS de interrupción y permisos IRSA | Se usa un **Managed Node Group** tradicional (ADR-007) |
+| Presupuesto | Crédito de USD 50 por laboratorio; al agotarse, el laboratorio se deshabilita y los recursos pueden eliminarse. Hay 10 laboratorios disponibles con el mismo saldo, cada uno en una cuenta AWS distinta | Tope interno de USD 20 por laboratorio con medidor de sesión (Anexo C). Al cambiar de laboratorio se vuelve a ejecutar bootstrap.sh (pila persistente nueva) y se vuelven a publicar las imágenes en ECR |
 
 Las restricciones del Learner Lab cambian con el tiempo. Antes de cada hito se revisa el README del laboratorio vigente en Canvas y se registra cualquier diferencia en docs/PROGRESS.md.
 
 ## 13.3 Adaptación de IAM y Permisos (LabRole)
 
-| **Componente** | **Perfil Objetivo** | **Perfil AWS Academy** | **Implementación** |
-| --- | --- | --- | --- |
-| Rol del clúster EKS | Rol dedicado bm-eks-cluster-role | LabRole | data "aws\_iam\_role" "lab" { name = "LabRole" } → role\_arn del clúster |
-| Rol de nodos | Roles por NodePool de Karpenter | LabRole en el Managed Node Group | node\_role\_arn = data.aws\_iam\_role.lab.arn |
-| Autoescalado de nodos | Karpenter (JIT < 60 s, bin-packing, Spot) | Managed Node Group min=2, desired=3, max=4 | Ajuste manual o por script; Cluster Autoscaler opcional solo si LabRole concede permisos de Auto Scaling |
-| Permisos de pods hacia AWS | IRSA / EKS Pod Identity con un rol por servicio | **Herencia del perfil de instancia del nodo** (LabRole) mediante IMDSv2 | Launch template con http\_tokens = required y http\_put\_response\_hop\_limit = 2 para que los pods obtengan credenciales del nodo con el SDK estándar |
-| Proveedor OIDC del clúster | Creado por Terraform | **No se crea** | enable\_irsa desactivado; ningún ServiceAccount lleva anotación eks.amazonaws.com/role-arn |
-| Driver EBS CSI | Add-on con rol IRSA | Add-on sin rol de cuenta de servicio (usa el rol del nodo) | aws\_eks\_addon "aws-ebs-csi-driver" sin service\_account\_role\_arn |
-| Exposición del gateway | AWS Load Balancer Controller (IRSA) | Controlador de servicios integrado de Kubernetes, Service type: LoadBalancer con anotación NLB | Un único NLB para Kong |
-| Secretos | Secrets Manager + External Secrets Operator | **Kubernetes Secrets** generados por el script de despliegue a partir de las salidas de Terraform | Ningún secreto se versiona; .env.academy está en .gitignore |
-| Acceso administrativo | IAM Identity Center + bastion por SSM | Identidad de la sesión del laboratorio como administradora del clúster (access entry del creador) | bootstrap\_cluster\_creator\_admin\_permissions = true |
+| **Componente** | **Implementación en AWS Academy** | **Detalle** |
+| --- | --- | --- |
+| Rol del clúster EKS | LabRole | data "aws\_iam\_role" "lab" { name = "LabRole" } → role\_arn del clúster |
+| Rol de nodos | LabRole en el Managed Node Group | node\_role\_arn = data.aws\_iam\_role.lab.arn |
+| Autoescalado de nodos | Managed Node Group: 2 nodos en QA; min 2 / desired 3 / max 4 en PROD | Ajuste manual o por script; Cluster Autoscaler opcional solo si LabRole concede permisos de Auto Scaling |
+| Permisos de pods hacia AWS | **Herencia del perfil de instancia del nodo** (LabRole) mediante IMDSv2 | Launch template con http\_tokens = required y http\_put\_response\_hop\_limit = 2 para que los pods obtengan credenciales del nodo con el SDK estándar |
+| Proveedor OIDC del clúster | **No se crea** | enable\_irsa desactivado; ningún ServiceAccount lleva anotación eks.amazonaws.com/role-arn |
+| Driver EBS CSI | Add-on sin rol de cuenta de servicio (usa el rol del nodo) | aws\_eks\_addon "aws-ebs-csi-driver" sin service\_account\_role\_arn |
+| Exposición del gateway | Controlador de servicios integrado de Kubernetes, Service type: LoadBalancer con anotación NLB (solo PROD) | Un único NLB para Kong |
+| Secretos | **Kubernetes Secrets** generados por el script de despliegue a partir de las salidas de Terraform | Ningún secreto se versiona; .env.academy está en .gitignore |
+| Acceso administrativo | Identidad de la sesión del laboratorio como administradora del clúster (access entry del creador) | bootstrap\_cluster\_creator\_admin\_permissions = true |
 
-**Controles compensatorios.** Como todos los pods heredan los permisos de LabRole, se aplican tres medidas para no diluir el principio de mínimo privilegio: (1) con la aplicación de políticas de red del VPC CNI habilitada (enableNetworkPolicy), una NetworkPolicy de salida bloquea 169.254.169.254/32 para todos los pods del espacio de nombres bm-apps excepto los etiquetados aws-access: "true" (tracking-service, billing-sri-acl, ai-vision-service y el CronJob de respaldo); (2) los adaptadores AWS solo existen en esos componentes; (3) el perfil Academy no maneja datos personales reales. Esta concesión se documenta como **ADR-013** y no se traslada al perfil objetivo.
+**Controles compensatorios.** Como todos los pods heredan los permisos de LabRole, se aplican tres medidas para no diluir el principio de mínimo privilegio: (1) con la aplicación de políticas de red del VPC CNI habilitada (enableNetworkPolicy), una NetworkPolicy de salida bloquea 169.254.169.254/32 para todos los pods del espacio de nombres bm-apps excepto los etiquetados aws-access: "true" (tracking-service, billing-sri-acl, ai-vision-service y el CronJob de respaldo); (2) los adaptadores AWS solo existen en esos componentes; (3) QA y PROD no manejan datos personales reales. Esta concesión se documenta como **ADR-013**; IRSA, EKS Pod Identity y Secrets Manager son alternativas descartadas por las restricciones de IAM del laboratorio.
 
-## 13.4 Cómputo: Managed Node Group en Lugar de Karpenter
+## 13.4 Cómputo: Managed Node Group
 
-| **Parámetro** | **Valor Academy** | **Justificación** |
+| **Parámetro** | **Valor (QA / PROD)** | **Justificación** |
 | --- | --- | --- |
 | Tipo de instancia | t3.medium (2 vCPU, 4 GiB) por defecto; t4g.medium si el laboratorio lo permite | Dentro del límite de tamaño del laboratorio; t4g es ≈ 20% más barata y las imágenes ya son multi-arquitectura |
 | Capacidad | ON\_DEMAND | Spot no aporta en sesiones cortas y añade interrupciones durante la grabación |
-| Escalado | min 2 / desired 3 / max 4 | 3 nodos sostienen el perfil completo; el cuarto se usa en la demostración de elasticidad |
+| Escalado | QA: 2 nodos. PROD: min 2 / desired 3 / max 4 | 3 nodos sostienen PROD completo; el cuarto se usa en la demostración de elasticidad |
 | Disco | gp3 30 GiB por nodo | Suficiente para imágenes y PVC pequeños |
 | Densidad de pods | VPC CNI con *prefix delegation* (ENABLE\_PREFIX\_DELEGATION=true, maxPods=110) | Sin ella, una t3.medium admite solo 17 pods; el límite real pasa a ser la memoria |
-| Subred de nodos | Privada con NAT (opción A) o pública con IP pública (opción B) | Ver 13.6 |
+| Subred de nodos | PROD: privada con NAT (opción A). QA: pública con IP pública (opción B) | Ver 13.6 |
 
-**Presupuesto de memoria del clúster (3 × 4 GiB = 12 GiB; ≈ 10,5 GiB asignables):**
+**Presupuesto de memoria de PROD (3 × 4 GiB = 12 GiB; ≈ 10,5 GiB asignables):**
 
 | **Bloque** | **Componentes** | **Requests de memoria** |
 | --- | --- | --- |
@@ -1916,66 +1905,66 @@ Las restricciones del Learner Lab cambian con el tiempo. Antes de cada hito se r
 | Microservicios Go (2), Node (3), Python (3) | Límites de 64–256 MiB | ≈ 1,4 GiB |
 | **Total** |  | **≈ 9,2 GiB** (margen ≈ 12%) |
 
-Para los ciclos efímeros por hito no se despliega todo: solo el subconjunto del hito más sus dependencias (por ejemplo, para HU-01 bastan Order Command, Fleet Engine, Kafka, Redis y Mosquitto), con 2 nodos.
+En QA no se despliega todo: solo el subconjunto del hito más sus dependencias (por ejemplo, para HU-01 bastan Order Command, Fleet Engine, Kafka, Redis y Mosquitto), con 2 nodos.
 
 ## 13.5 Optimización de Costos: Servicios In-Cluster
 
-| **Servicio objetivo (gestionado)** | **Sustituto en el Perfil Academy** | **Forma de instalación** | **Configuración clave** | **Paridad funcional** |
+| **Necesidad** | **Implementación en AWS Academy** | **Forma de instalación** | **Configuración clave** | **Alternativa descartada** |
 | --- | --- | --- | --- | --- |
-| Amazon MSK (Kafka) | **Apache Kafka con Strimzi** | Chart oficial oci://quay.io/strimzi-helm/strimzi-kafka-operator + CR Kafka y KafkaNodePool | 1 nodo KRaft con rol controller+broker, replication.factor=1, PVC gp3 5 GiB | Mismos tópicos, mismas claves de partición, mismos esquemas Avro |
-| Schema Registry (Glue / Confluent) | **Apicurio Registry** en memoria | Manifiesto infra/k8s/academy/apicurio.yaml | API compatible con Confluent (/apis/ccompat/v7) | Los mismos serializadores Avro funcionan sin cambios |
-| Amazon ElastiCache (Redis) | **Redis standalone** | Chart Helm interno infra/helm/redis-standalone con imagen oficial redis:7.4-alpine | 1 réplica, maxmemory 256mb, allkeys-lru, sin persistencia | GEOSEARCH, Pub/Sub y caché idénticos |
-| Amazon MQ (RabbitMQ) | **RabbitMQ** | RabbitMQ Cluster Operator oficial + CR RabbitmqCluster | 1 réplica, 512 MiB | Mismos exchanges, colas y DLQ |
-| RDS PostgreSQL Multi-AZ (instancias dedicadas) | **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** | Terraform | 20 GiB gp3, **13 esquemas lógicos** con un rol por servicio, respaldos automáticos 1 día | Aislamiento por esquema y credencial en lugar de por instancia |
-| Amazon OpenSearch (lectura CQRS) | Esquema order\_read en la misma RDS + Redis | Adaptador PostgresOrderReadModelAdapter (perfil Spring academy) | Índices GIN para búsqueda por texto | CQRS se conserva: modelo de lectura separado y alimentado por eventos |
-| EMQX (MQTT, broker de alta capacidad) | **Eclipse Mosquitto 2** | Manifiesto infra/k8s/academy/mosquitto.yaml (≈ 10 MiB de memoria) | MQTT 5, suscripciones compartidas $share/..., autenticación por contraseña | Mismos tópicos y QoS |
-| Cloudflare WAF + Bastion EC2 | Kong (JWT + rate limiting) detrás de 1 NLB; acceso a datos por kubectl port-forward | Helm kong/kong DB-less | Plugins jwt, rate-limiting (política local) | Mismas políticas de API; WAF perimetral no se demuestra |
-| Secrets Manager | Kubernetes Secrets | Script de despliegue | Generados desde salidas de Terraform | Mismas variables de entorno en los pods |
-| AWS Backup | Respaldos automáticos de RDS (1 día) + CronJob pg\_dump a S3 | Terraform + CronJob | Diario y bajo demanda antes de cada destroy | Evidencia de REQ-24 |
-| DynamoDB (tracking\_history) | **Se mantiene** DynamoDB on-demand | Terraform (pila persistente) | Facturación por solicitud; costo despreciable al volumen de pruebas | Idéntica |
+| Eventos de dominio | **Apache Kafka con Strimzi** | Chart oficial oci://quay.io/strimzi-helm/strimzi-kafka-operator + CR Kafka y KafkaNodePool | 1 nodo KRaft con rol controller+broker, replication.factor=1, PVC gp3 5 GiB | Amazon MSK (no disponible en el laboratorio; ADR-005) |
+| Registro de esquemas | **Apicurio Registry** en memoria | Manifiesto infra/k8s/academy/apicurio.yaml | API compatible con Confluent (/apis/ccompat/v7) | AWS Glue / Confluent Schema Registry |
+| Caché, Geo y Pub/Sub | **Redis standalone** | Chart Helm interno infra/helm/redis-standalone con imagen oficial redis:7.4-alpine | 1 réplica, maxmemory 256mb, allkeys-lru, sin persistencia | Amazon ElastiCache |
+| Colas de trabajo | **RabbitMQ** | RabbitMQ Cluster Operator oficial + CR RabbitmqCluster | 1 réplica, 512 MiB | Amazon MQ (ADR-005) |
+| Bases relacionales | **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** | Terraform | 20 GiB gp3, **13 esquemas lógicos** con un rol por servicio, respaldos automáticos 1 día | Instancias dedicadas por servicio y RDS Multi-AZ |
+| Lectura CQRS | Esquema order\_read en la misma RDS + Redis | Adaptador PostgresOrderReadModelAdapter (perfil Spring academy) | Índices GIN para búsqueda por texto | Amazon OpenSearch / Elasticsearch (ADR-003) |
+| Broker MQTT | **Eclipse Mosquitto 2** | Manifiesto infra/k8s/academy/mosquitto.yaml (≈ 10 MiB de memoria) | MQTT 5, suscripciones compartidas $share/..., autenticación por contraseña | EMQX (ADR-006) |
+| Borde | Kong (JWT + rate limiting) detrás de 1 NLB en PROD; acceso a datos por kubectl port-forward | Helm kong/kong DB-less | Plugins jwt, rate-limiting (política local) | Cloudflare WAF obligatorio y bastion EC2 (Cloudflare queda opcional; ADR-010) |
+| Secretos | Kubernetes Secrets | Script de despliegue | Generados desde salidas de Terraform | AWS Secrets Manager (ADR-013) |
+| Respaldos | Respaldos automáticos de RDS (1 día) + CronJob pg\_dump a S3 | Terraform + CronJob | Diario y bajo demanda antes de cada destroy | AWS Backup |
+| Historial de tracking | DynamoDB on-demand bm-tracking-history | Terraform (pila persistente) | Facturación por solicitud; costo despreciable al volumen de pruebas | — |
 
-**Advertencia sobre Bitnami.** Desde el 28 de agosto de 2025 la mayoría de imágenes versionadas de docker.io/bitnami pasaron al repositorio docker.io/bitnamilegacy, que ya no recibe actualizaciones ni parches de seguridad. Por ello el perfil Academy **no utiliza charts de Bitnami**: emplea operadores y charts oficiales de cada proyecto (Strimzi, RabbitMQ Cluster Operator, Kong, prometheus-community) e imágenes oficiales (redis, eclipse-mosquitto, n8nio/n8n).
+**Advertencia sobre Bitnami.** Desde el 28 de agosto de 2025 la mayoría de imágenes versionadas de docker.io/bitnami pasaron al repositorio docker.io/bitnamilegacy, que ya no recibe actualizaciones ni parches de seguridad. Por ello la plataforma **no utiliza charts de Bitnami**: emplea operadores y charts oficiales de cada proyecto (Strimzi, RabbitMQ Cluster Operator, Kong, prometheus-community) e imágenes oficiales (redis, eclipse-mosquitto, n8nio/n8n).
 
 ### 13.5.1 Distribución de los 13 Esquemas Lógicos en la RDS Única
 
-| **#** | **Esquema** | **Servicio propietario** | **Rol de base de datos** | **Equivalente en el perfil objetivo** |
-| --- | --- | --- | --- | --- |
-| 1 | auth\_tenant | auth-tenant-service | svc\_auth | auth\_tenant\_db |
-| 2 | order\_write | order-command-service | svc\_order\_cmd | order\_write\_db |
-| 3 | order\_read | order-query-service | svc\_order\_qry | order\_read\_idx (OpenSearch) |
-| 4 | payment | payment-service | svc\_payment | payment\_db |
-| 5 | inventory | inventory-service | svc\_inventory | inventory\_db |
-| 6 | catalog | catalog-service (Strapi) | svc\_catalog | catalog\_db |
-| 7 | fleet | fleet-dispatch-engine (PostGIS) | svc\_fleet | fleet\_db |
-| 8 | billing | billing-sri-acl | svc\_billing | billing\_db |
-| 9 | notification | notification-service | svc\_notification | notification\_log (DynamoDB) |
-| 10 | reporting | reporting-service | svc\_reporting | reporting\_db |
-| 11 | ai\_audit | ai-vision-service | svc\_ai | ai\_inference\_audit (DynamoDB) |
-| 12 | merchant | merchant-ops-service | svc\_merchant | merchant\_db |
-| 13 | n8n | n8n-orchestrator | svc\_n8n | n8n\_db |
+| **#** | **Esquema** | **Servicio propietario** | **Rol de base de datos** |
+| --- | --- | --- | --- |
+| 1 | auth\_tenant | auth-tenant-service | svc\_auth |
+| 2 | order\_write | order-command-service | svc\_order\_cmd |
+| 3 | order\_read | order-query-service | svc\_order\_qry |
+| 4 | payment | payment-service | svc\_payment |
+| 5 | inventory | inventory-service | svc\_inventory |
+| 6 | catalog | catalog-service (Strapi) | svc\_catalog |
+| 7 | fleet | fleet-dispatch-engine (PostGIS) | svc\_fleet |
+| 8 | billing | billing-sri-acl | svc\_billing |
+| 9 | notification | notification-service | svc\_notification |
+| 10 | reporting | reporting-service | svc\_reporting |
+| 11 | ai\_audit | ai-vision-service | svc\_ai |
+| 12 | merchant | merchant-ops-service | svc\_merchant |
+| 13 | n8n | n8n-orchestrator | svc\_n8n |
 
-Cada rol recibe USAGE y CREATE únicamente sobre su esquema, su search\_path queda fijado a ese esquema y se revoca CREATE sobre public. Ningún rol puede leer el esquema de otro servicio, de modo que el principio *Database per Service* (REQ-11) se conserva como frontera lógica aunque físicamente exista una sola instancia. Con DynamoDB (tracking\_history) y Redis, el perfil mantiene 14 almacenes de datos más caché.
+Cada rol recibe USAGE y CREATE únicamente sobre su esquema, su search\_path queda fijado a ese esquema y se revoca CREATE sobre public. Ningún rol puede leer el esquema de otro servicio, de modo que el principio *Database per Service* (REQ-11) se conserva como frontera lógica aunque físicamente exista una sola instancia. Con DynamoDB (bm-tracking-history) y Redis, la plataforma mantiene 14 almacenes de datos más caché.
 
 ## 13.6 Reducción de Red: 1 VPC, Costo Fijo < USD 0,15/hora
 
-EKS exige subredes en al menos **dos zonas de disponibilidad**, por lo que el mínimo viable es una VPC con 2 AZ.
+EKS exige subredes en al menos **dos zonas de disponibilidad**, por lo que el mínimo viable es una VPC con 2 AZ (ADR-008).
 
-![Figura 14](data:image/png;base64...)
+Figura 11 — Red de QA y PROD: 1 VPC en 2 AZ con subredes públicas y privadas, NAT Gateway y NLB solo en PROD.
 
-Figura 14
+*Diagrama pendiente de regenerar.*
 
-| **Opción** | **Topología** | **Costo fijo de plataforma y red** | **Cuándo usarla** |
+| **Opción** | **Entorno** | **Topología** | **Costo fijo de plataforma y red** |
 | --- | --- | --- | --- |
-| **A — Recomendada** | Nodos en subredes privadas, **1 NAT Gateway** en una sola AZ | Plano de control EKS USD 0,10/h + NAT USD 0,045/h = **USD 0,145/h** | Presentación final y ciclos que demuestran la segmentación de red |
-| **B — Ahorro máximo** | Nodos en subredes públicas con IP pública, sin NAT; RDS sigue en subred privada | EKS USD 0,10/h + ≈ USD 0,015/h por IPv4 públicas = **≈ USD 0,115/h** | Ciclos efímeros de validación de integración |
+| **A** | PROD (--profile full) | Nodos en subredes privadas, **1 NAT Gateway** en una sola AZ, NLB público delante de Kong | Plano de control EKS USD 0,10/h + NAT USD 0,045/h = **USD 0,145/h** |
+| **B** | QA (--profile integration) | Nodos en subredes públicas con IP pública, sin NAT ni NLB; RDS sigue en subred privada | EKS USD 0,10/h + ≈ USD 0,015/h por IPv4 públicas = **≈ USD 0,115/h** |
 
-Se eliminan los VPC Interface Endpoints (USD 0,01/h cada uno por AZ) y se conservan solo los Gateway Endpoints de S3 y DynamoDB, que no tienen costo. La opción se selecciona con la variable Terraform nodes\_in\_public\_subnets.
+Se eliminan los VPC Interface Endpoints (USD 0,01/h cada uno por AZ) y se conservan solo los Gateway Endpoints de S3 y DynamoDB, que no tienen costo. La opción se selecciona con la variable Terraform nodes\_in\_public\_subnets, que up.sh fija según el entorno.
 
 ## 13.7 Modelo de Costos y Presupuesto
 
 **Tarifas de referencia on-demand en us-east-1 utilizadas para la estimación** (deben confirmarse en la calculadora de precios de AWS antes del primer despliegue):
 
-| **Recurso** | **Tarifa** | **Cantidad (perfil completo)** | **USD/h** |
+| **Recurso** | **Tarifa** | **Cantidad en PROD** | **USD/h** |
 | --- | --- | --- | --- |
 | Plano de control EKS (soporte estándar) | 0,10 /h | 1 | 0,100 |
 | NAT Gateway (opción A) | 0,045 /h + 0,045 /GB | 1 | 0,045 |
@@ -1984,8 +1973,8 @@ Se eliminan los VPC Interface Endpoints (USD 0,01/h cada uno por AZ) y se conser
 | Network Load Balancer | 0,0225 /h + LCU | 1 | 0,023 |
 | Direcciones IPv4 públicas | 0,005 /h | 3 | 0,015 |
 | Volúmenes EBS gp3 (nodos y PVC) | 0,08 /GB-mes | ≈ 105 GB | 0,012 |
-| **Total perfil completo (opción A, 3 nodos)** |  |  | **≈ 0,34** |
-| **Total ciclo de integración (opción B, 2 nodos, sin NLB)** |  |  | **≈ 0,22** |
+| **PROD (--profile full: opción A, 3 nodos, NAT, NLB)** |  |  | **≈ 0,34** |
+| **QA (--profile integration: opción B, 2 nodos, sin NAT ni NLB)** |  |  | **≈ 0,22** |
 
 **Advertencia de versión de Kubernetes:** una versión de EKS fuera del soporte estándar factura **USD 0,60/h** de plano de control (soporte extendido). La variable kubernetes\_version debe apuntar a una versión vigente en soporte estándar, verificada con aws eks describe-cluster-versions antes de cada hito.
 
@@ -1993,54 +1982,54 @@ Se eliminan los VPC Interface Endpoints (USD 0,01/h cada uno por AZ) y se conser
 
 | **Actividad** | **Sesiones** | **Horas por sesión (incluye ≈ 25 min de apply + destroy)** | **USD/h** | **Subtotal USD** |
 | --- | --- | --- | --- | --- |
-| Ciclos efímeros de integración por hito (H1–H5) | 8 | 2,5 | 0,22 | 4,40 |
-| Ensayos generales con perfil completo | 2 | 3,0 | 0,34 | 2,04 |
-| Día de presentación final | 1 | 8,0 | 0,34 | 2,72 |
+| Ciclos QA por hito (H1–H5) | 8 | 2,5 | 0,22 | 4,40 |
+| Ensayos generales en PROD | 2 | 3,0 | 0,34 | 2,04 |
+| Día de presentación final (PROD) | 1 | 8,0 | 0,34 | 2,72 |
 | Pila persistente (ECR, S3, DynamoDB, estado Terraform) durante ≈ 2 meses | — | — | — | 1,50 |
 | Transferencia de datos, NAT por GB, Lambda, Athena | — | — | — | 1,50 |
 | Reserva para imprevistos (destroy fallido, reintentos) | — | — | — | 3,00 |
 | **Total proyectado** |  |  |  | **≈ 15,16** |
 
-El total proyectado (≈ USD 15) queda por debajo del tope de USD 20 y equivale a menos del 20% del crédito de USD 100. El script scripts/academy/cost-meter.sh (Anexo C) acumula horas por sesión y detiene el flujo si el gasto estimado supera USD 18.
+El total proyectado (≈ USD 15) queda por debajo del tope de USD 20 y equivale a ≈ 30% del crédito de USD 50 de un laboratorio. El script scripts/academy/cost-meter.sh (Anexo C) acumula horas por sesión y detiene el flujo si el gasto estimado supera USD 18.
 
 ## 13.8 Estrategia de Desarrollo Incremental
 
-![Figura 15](data:image/png;base64...)
+Figura 12 — Bucles de desarrollo: Local diario, ciclos QA por hito y PROD para ensayos y presentación final.
 
-Figura 15
+*Diagrama pendiente de regenerar.*
 
-### 13.8.1 Bucle 1 — Desarrollo Local Diario con Docker Compose
+### 13.8.1 Bucle 1 — Local: Desarrollo Diario con Docker Compose
 
 * Entorno completo desacoplado de AWS en deploy/compose/docker-compose.yml (Anexo C.7), organizado por perfiles: infra (PostgreSQL+PostGIS, Redis, Kafka KRaft, Apicurio Registry, RabbitMQ, Mosquitto, DynamoDB Local, Mailpit), apps (los microservicios construidos desde el monorepo), edge (Kong, n8n), observability (Prometheus, Grafana, Kafka UI).
 * Los mismos scripts SQL de esquemas (Anexo C.4) se usan localmente y en RDS, garantizando paridad.
 * Requisito de hardware de referencia: 16 GiB de RAM para levantar todos los perfiles; con 8 GiB se levantan infra y los servicios del hito en curso.
 * Cada entregable termina con un **video demostrativo local** (ver 13.9) y la actualización de docs/PROGRESS.md.
 
-### 13.8.2 Bucle 2 — Ciclo de Vida Efímero en la Nube
+### 13.8.2 Bucle 2 — QA: Ciclo Efímero por Hito
 
-Se ejecuta **solo** cuando un hito necesita demostrar algo que no existe localmente: EKS, RDS, NLB, autoescalado de pods, DynamoDB real, ECR o Terraform.
+Se ejecuta cuando un hito necesita demostrar algo que no existe localmente: EKS, RDS, autoescalado de pods, DynamoDB real, ECR o Terraform.
 
-1. **Precondición:** imágenes del commit etiquetado en ECR (pila persistente) y sesión del Learner Lab iniciada con credenciales copiadas a ~/.aws/credentials.
-2. **up.sh:** terraform apply de academy-ephemeral (≈ 15 min), update-kubeconfig, instalación de la plataforma in-cluster, creación de esquemas, despliegue de los servicios del hito.
-3. **Validación de integración:** pruebas de humo k6, verificación de tópicos, consultas al gateway y paneles de Grafana.
-4. **Grabación de evidencia** del hito en AWS.
-5. **down.sh:** respaldo pg\_dump a S3, eliminación del servicio LoadBalancer, terraform destroy y verificación de recursos huérfanos (NLB, volúmenes EBS, NAT, ENI).
+1. **Precondición:** rama qa con el hito integrado, imágenes del commit en ECR (pila persistente) y sesión del Learner Lab iniciada con credenciales copiadas a ~/.aws/credentials.
+2. **up.sh --profile integration:** terraform apply de academy-ephemeral (≈ 15 min), update-kubeconfig, instalación de la plataforma in-cluster, creación de esquemas y despliegue de los servicios del hito.
+3. **Validación de integración:** pruebas de humo k6, verificación de tópicos, consultas al gateway por port-forward y paneles de Grafana.
+4. **Grabación de evidencia** del hito.
+5. **down.sh:** respaldo pg\_dump a S3, terraform destroy y verificación de recursos huérfanos (volúmenes EBS, ENI).
 6. Registro en docs/evidence/EVIDENCE.md del costo estimado y la duración del ciclo.
 
-### 13.8.3 Bucle 3 — Despliegue Final
+### 13.8.3 Bucle 3 — PROD: Ensayos Generales y Presentación Final
 
-El clúster completo se enciende únicamente el día de la presentación final (ver 13.10), tras dos ensayos generales previos.
+PROD se levanta desde main con up.sh --profile full únicamente para los dos ensayos generales y el día de la presentación final (ver 13.10). El ciclo es el mismo del bucle 2, con red privada, NAT, NLB, los 16 microservicios y la demostración de carga y elasticidad; down.sh elimina además el Service LoadBalancer y verifica que no queden NLB ni NAT.
 
-### 13.8.4 Matriz de Hitos por Bucle
+### 13.8.4 Matriz de Hitos por Entorno
 
-| **Hito** | **Demostración local (Compose)** | **Demostración en AWS Academy (efímera)** | **Evidencia en video** |
-| --- | --- | --- | --- |
-| H0 — Fundación | Monorepo, nx graph, nx affected, commitlint | — (no requiere nube) | EV-H0-01 Monorepo y CI |
-| H1 — Plataforma | — | terraform apply completo, EKS + nodos LabRole, RDS, VPC; terraform destroy | EV-H1-01 IaC efímera de punta a punta |
-| H2 — Núcleo transaccional | Checkout, CQRS, outbox, JWT en Kong | Servicios en EKS con esquemas en RDS, NLB | EV-H2-01 Pedido de punta a punta |
-| H3 — Logística en tiempo real | HU-01 y HU-02 con Mosquitto y Redis | HU-01 medida con métricas Prometheus en EKS; DynamoDB real | EV-H3-01 Asignación concurrente; EV-H3-02 Tracking < 300 ms |
-| H4 — Cumplimiento y automatización | ACL SRI contra ambiente de pruebas del proveedor; n8n HU-03 | n8n en EKS con WhatsApp sandbox | EV-H4-01 Factura y RIDE; EV-H4-02 Reporte diario |
-| H5 — Operación | k6 local, Grafana | HPA escalando bajo k6, kill de pods con PDB, backup a S3 | EV-H5-01 Elasticidad y resiliencia; EV-H5-02 Backup y restauración |
+| **Hito** | **Local (Compose)** | **QA (efímero)** | **PROD** | **Evidencia en video** |
+| --- | --- | --- | --- | --- |
+| H0 — Fundación | Monorepo, nx graph, nx affected, commitlint | — (no requiere nube) | — | EV-H0-01 Monorepo y CI |
+| H1 — Plataforma AWS | — | terraform apply completo, EKS + nodos LabRole, RDS, VPC; terraform destroy | — | EV-H1-01 IaC efímera de punta a punta |
+| H2 — Núcleo transaccional | Checkout, CQRS, outbox, JWT en Kong | Servicios en EKS con esquemas en RDS; Kong por port-forward | — | EV-H2-01 Pedido de punta a punta |
+| H3 — Logística en tiempo real | HU-01 y HU-02 con Mosquitto y Redis | HU-01 medida con métricas Prometheus en EKS; DynamoDB real | — | EV-H3-01 Asignación concurrente; EV-H3-02 Tracking < 300 ms |
+| H4 — Cumplimiento y automatización | ACL SRI contra ambiente de pruebas del proveedor; n8n HU-03 | n8n en EKS con WhatsApp sandbox | — | EV-H4-01 Factura y RIDE; EV-H4-02 Reporte diario |
+| H5 — Operación y pruebas | k6 completo (500 RPS, soak, dispatch), Grafana | HPA configurado, CronJob de respaldo | HPA escalando bajo k6 ≈ 50 RPS, kill de pods con PDB, backup y restauración, clientes contra el NLB | EV-H5-01 Elasticidad y resiliencia; EV-H5-02 Backup y restauración; EV-H5-03 Clientes por rol |
 
 ## 13.9 Estrategia de Evidencia por Video
 
@@ -2048,49 +2037,53 @@ El clúster completo se enciende únicamente el día de la presentación final (
 | --- | --- |
 | Nomenclatura | EV-<hito>-<nn>\_<req-principal>\_<slug>\_<AAAA-MM-DD>.mp4, por ejemplo EV-H3-01\_REQ-15\_asignacion-concurrente\_2026-12-03.mp4 |
 | Duración | 3–6 minutos por video; un objetivo por video |
-| Guion obligatorio | (1) objetivo y requerimientos [REQ-XX] cubiertos; (2) estado inicial (docker compose ps o kubectl get nodes,pods -A); (3) ejecución del flujo; (4) evidencia medible (métrica, log, tabla, respuesta HTTP); (5) cierre: en la nube, mostrar terraform destroy terminado y la verificación de cero recursos |
+| Guion obligatorio | (1) objetivo y requerimientos [REQ-XX] cubiertos; (2) estado inicial (docker compose ps o kubectl get nodes,pods -A); (3) ejecución del flujo; (4) evidencia medible (métrica, log, tabla, respuesta HTTP); (5) cierre: en QA o PROD, mostrar terraform destroy terminado y la verificación de cero recursos |
 | Herramientas | OBS Studio (1080p, 30 fps), terminal con fuente ≥ 16 pt, Grafana en modo kiosco |
 | Almacenamiento | Fuera del repositorio (YouTube no listado o Google Drive institucional); en el repositorio solo el índice |
-| Índice | docs/evidence/EVIDENCE.md: ID, fecha, hito, REQ, perfil (Local/Academy), enlace, commit SHA, costo estimado del ciclo |
+| Índice | docs/evidence/EVIDENCE.md: ID, fecha, hito, REQ, entorno (Local / QA / PROD), enlace, commit SHA, duración y costo estimado del ciclo, saldo del laboratorio |
 | Vínculo con avance | Cada entrada de PROGRESS.md que marca un [REQ-XX] como completado referencia al menos un ID de evidencia |
 
 ## 13.10 Día de la Presentación Final
 
 | **Tiempo relativo** | **Acción** | **Responsable** |
 | --- | --- | --- |
-| T − 2 días | Ensayo general completo #2 en AWS Academy; destroy al terminar | DevOps Lead |
+| T − 2 días | Ensayo general completo #2 en PROD; destroy al terminar | DevOps Lead |
 | T − 1 día | Verificar versión de EKS en soporte estándar, saldo del laboratorio y que las imágenes release-final estén en ECR | DevOps Lead |
-| T − 120 min | Iniciar sesión del Learner Lab, renovar credenciales, scripts/academy/up.sh --profile full | DevOps Lead |
+| T − 120 min | Iniciar sesión del Learner Lab, renovar credenciales, levantar PROD con scripts/academy/up.sh --profile full | DevOps Lead |
 | T − 90 min | Plataforma in-cluster lista; carga de datos semilla (tenants, catálogo, repartidores simulados) | Backend Lead |
 | T − 45 min | k6 smoke y precalentamiento (JIT de la JVM, caché de catálogo); paneles de Grafana abiertos | QA Lead |
 | T − 15 min | Activar monitor HTTP de Site24x7 contra el DNS del NLB; dejar listos los videos de respaldo | QA Lead |
 | T | Demostración en vivo: HU-01, HU-02, HU-03, factura SRI, escalado HPA bajo k6 | Equipo |
 | T + 30 min | scripts/academy/down.sh, verificación de cero recursos y registro del costo final | DevOps Lead |
 
-**Plan de contingencia:** si el laboratorio no está disponible o apply falla dos veces, la demostración continúa con el entorno Docker Compose local y los videos de evidencia en AWS ya grabados por hito. Como la sesión del laboratorio dura ≈ 4 horas, se inicia una sesión nueva justo antes de T − 120 min para que su vencimiento no coincida con la demostración.
+**Plan de contingencia:** si el laboratorio no está disponible o apply falla dos veces, la demostración continúa con el entorno Docker Compose local y los videos de evidencia de QA y PROD ya grabados por hito. Como la sesión del laboratorio dura ≈ 4 horas, se inicia una sesión nueva justo antes de T − 120 min para que su vencimiento no coincida con la demostración.
 
-## 13.11 Riesgos Específicos del Perfil AWS Academy
+## 13.11 Riesgos Específicos de AWS Academy
 
 | **Riesgo** | **Probabilidad** | **Impacto** | **Mitigación** |
 | --- | --- | --- | --- |
 | Olvidar destruir el clúster al cerrar la sesión | Media | Alto (EKS + NAT ≈ USD 3,50/día) | down.sh obligatorio, cost-meter.sh, recordatorio en el calendario al finalizar cada sesión |
 | terraform destroy bloqueado por NLB o ENI huérfanos | Media | Medio | down.sh elimina primero el Service LoadBalancer y espera su borrado; verificación posterior con AWS CLI |
 | Cambio de restricciones del laboratorio | Media | Medio | Revisión del README del laboratorio antes de cada hito; variables Terraform para tipo de instancia y región |
-| Memoria insuficiente en t3.medium | Media | Medio | Presupuesto de memoria (13.4), límites estrictos, despliegue parcial por hito |
+| Memoria insuficiente en t3.medium | Media | Medio | Presupuesto de memoria (13.4), límites estrictos, despliegue parcial por hito en QA |
 | Pérdida del estado de Terraform | Baja | Alto | Backend S3 con versionado y bloqueo nativo (use\_lockfile) en la pila persistente |
 | Expiración de credenciales a mitad de un apply | Media | Medio | Iniciar operaciones con más de 60 min de sesión restante; apply es idempotente y se puede reanudar |
-| Agotamiento del crédito de USD 100 | Baja | Crítico | Tope interno de USD 20 y medidor de sesión |
+| Agotamiento del crédito de USD 50 del laboratorio | Baja | Crítico | Tope interno de USD 20 y medidor de sesión; si ocurre, cambio a otro de los 10 laboratorios, nuevo bootstrap.sh y nueva publicación de imágenes en ECR |
 
-## 13.12 Brecha Respecto a la Arquitectura Objetivo
+## 13.12 Alternativas Descartadas y Fuera de Alcance
 
-| **Capacidad objetivo** | **¿Se demuestra en Academy?** | **Compensación** |
-| --- | --- | --- |
-| Uptime 99,99% Multi-AZ (3 AZ) | No | Se demuestra resiliencia a nivel de pod (réplicas, PDB, *readiness probes*) y se documenta el diseño Multi-AZ en Terraform del perfil objetivo, validado con terraform validate y checkov |
-| Karpenter (JIT < 60 s, bin-packing, Spot, Graviton) | No | Se demuestra elasticidad de pods (HPA) y el escalado manual del node group; los NodePools quedan versionados (Capítulo 8) |
-| Transit Gateway y VPN on-premise | No | Respaldo pg\_dump a S3 y descarga al equipo local como simulación del sitio on-premise (REQ-19) |
-| MSK, ElastiCache, Amazon MQ, OpenSearch | Sustituidos | Mismos protocolos y contratos con equivalentes in-cluster; cambiar de perfil es un cambio de configuración, no de código |
-| Cloudflare WAF | No (opcional con plan gratuito y dominio propio) | Rate limiting y JWT en Kong |
-| IRSA / mínimo privilegio por servicio | No | Controles compensatorios de 13.3 y ADR-013 |
+| **Capacidad** | **Estado** | **Motivo** | **Compensación en QA y PROD** | **ADR** |
+| --- | --- | --- | --- | --- |
+| 3 AZ, RDS Multi-AZ y uptime 99,99% | Descartada | 2 AZ es el mínimo de EKS; costo y una sola instancia RDS | Resiliencia a nivel de pod y de nodo (réplicas, PDB, readiness probes) en 2 AZ | ADR-008 |
+| Karpenter, EKS Auto Mode y capacidad Spot | Descartada | Requieren crear roles, colas SQS e IRSA; Spot no aporta en sesiones cortas | Managed Node Group 2–4 nodos con escalado por script | ADR-007 |
+| KEDA | Descartada | No cabe en el presupuesto de memoria (§13.4) | HPA por CPU con metrics-server | ADR-007 |
+| Transit Gateway, VPC Peering multi-cuenta y VPN on-premise | Descartada | Una sola cuenta; Transit Gateway no disponible; sin sitio físico | 1 VPC en 2 AZ; pg\_dump a S3 y descarga local (REQ-19) | ADR-008 |
+| Amazon MSK, ElastiCache, Amazon MQ, OpenSearch y EMQX | Descartada | No disponibles en el laboratorio o fuera del presupuesto | Strimzi, Redis, RabbitMQ Cluster Operator, esquema order\_read y Mosquitto; mismos protocolos y contratos | ADR-003, ADR-005, ADR-006 |
+| AWS Secrets Manager | Descartada | Se usan Kubernetes Secrets por decisión del proyecto | Secrets generados por up.sh desde las salidas de Terraform | ADR-013 |
+| IRSA / EKS Pod Identity (mínimo privilegio por servicio) | Descartada | No se pueden crear roles ni proveedores OIDC | Controles compensatorios de 13.3 | ADR-013 |
+| Cloudflare WAF | Opcional | Requiere dominio propio | JWT y rate limiting en Kong; Cloudflare plan gratuito solo con dominio propio | ADR-010 |
+| mTLS intra-clúster con malla de servicios (Linkerd) | Fuera de alcance | Los proxies de la malla no caben en el presupuesto de memoria | Token de servicio en metadata gRPC y NetworkPolicies | — |
+| Alertmanager con guardia 24/7, Loki y Tempo | Fuera de alcance | Entornos efímeros sin operación continua | Dashboards de Grafana, Sentry y Site24x7 durante la demostración | — |
 
 # Anexo A. Glosario
 
@@ -2102,42 +2095,25 @@ El clúster completo se enciende únicamente el día de la presentación final (
 | CQRS | Separación de responsabilidades de comando y consulta |
 | ETA | Tiempo estimado de llegada |
 | JIT | Just-in-Time: aprovisionamiento en el momento de la necesidad |
-| KEDA | Kubernetes Event-Driven Autoscaling |
+| KEDA | Kubernetes Event-Driven Autoscaling; alternativa descartada en favor de HPA (ADR-007) |
 | PITR | Point-in-Time Recovery |
 | RIDE | Representación Impresa del Documento Electrónico (SRI) |
 | RPO / RTO | Objetivo de punto de recuperación / tiempo de recuperación |
 | XAdES-BES | Estándar de firma electrónica avanzada XML exigido por el SRI |
-| IMDSv2 | Servicio de metadatos de instancia EC2 con tokens de sesión; vía por la que los pods heredan credenciales del nodo en el Perfil AWS Academy |
+| IMDSv2 | Servicio de metadatos de instancia EC2 con tokens de sesión; vía por la que los pods heredan credenciales del nodo (LabRole) en QA y PROD |
 | KRaft | Modo de Kafka sin ZooKeeper, con quórum de controladores propio |
-| LabRole | Rol IAM preexistente de AWS Academy Learner Lab, único rol utilizable por clúster, nodos y servicios en el Perfil Academy |
+| LabRole | Rol IAM preexistente de AWS Academy Learner Lab, único rol utilizable por clúster, nodos y servicios en QA y PROD |
 | Learner Lab | Entorno sandbox de AWS Academy con presupuesto y sesiones temporizadas, accesible desde Canvas |
 
-# Anexo B. Plantilla Inicial de docs/PROGRESS.md
+# Anexo B. Tablero de Avance (docs/PROGRESS.md)
 
-# PROGRESS — BarrioMarket / LocalDelivery Engine
+La plantilla inicial de este anexo quedó reemplazada por docs/PROGRESS.md, que es el tablero vigente del proyecto: metadata, entornos QA y PROD (Sección 2), matriz de requerimientos con checkpoints QA y PROD (Sección 3), registro de consumo del laboratorio (Sección 4), matriz de ADRs (Sección 5) y Definición de Hecho (Sección 6). Este documento no duplica su contenido.
 
-## Estado por requerimiento
-- [ ] [REQ-01] Monorepo Nx — branch: feat/nx-workspace
-- [ ] [REQ-13] Terraform modular — branch: infra/network-multi-az
-- [x] [REQ-10] Principios de diseño — definido en architecture-proposal.md §5.3
-- [x] [REQ-16] Arquitecturas — definido en architecture-proposal.md §5.1–5.2
-- [ ] [REQ-13] Perfil AWS Academy — bootstrap de pila persistente (scripts/academy/bootstrap.sh)
+# Anexo C. Artefactos de despliegue en AWS Academy
 
-## Microservicio en construcción
-- order-command-service (feat/order-command-service)
+Este anexo contiene los artefactos ejecutables de la plataforma descrita en el Capítulo 13. Con ellos se levantan los dos entornos en la nube: **QA**, desde la rama qa con scripts/academy/up.sh --profile integration, y **PROD**, desde la rama main con scripts/academy/up.sh --profile full. Ambos se destruyen con scripts/academy/down.sh al terminar cada ciclo. Todos los archivos se versionan en el monorepo en las rutas indicadas.
 
-## Log de arquitectura
-- 2026-11-17: Aprobada propuesta de arquitectura v1.0 (BM-ARCH-PROP-001)
-- 2026-11-17: v1.1 — Perfil AWS Academy (Capítulo 13, Anexo C, ADR-013)
-
-## Consumo AWS Academy
-- Acumulado estimado: USD 0,00 / tope interno USD 20,00
-
-# Anexo C. Anexo de Despliegue Práctico — Perfil de Ejecución y Despliegue Efímero en AWS Academy
-
-Este anexo contiene los artefactos ejecutables del Perfil AWS Academy definido en el Capítulo 13. Todos los archivos se versionan en el monorepo en las rutas indicadas.
-
-## C.1 Estructura de Directorios del Perfil
+## C.1 Estructura de Directorios
 
 barriomarket/
 ├── infra/
@@ -2157,6 +2133,8 @@ barriomarket/
 ## C.2 Pila Persistente (infra/terraform/envs/academy-persistent)
 
 Se aplica una única vez por cuenta del laboratorio con scripts/academy/bootstrap.sh. Su costo en reposo es de centavos al mes (almacenamiento de imágenes y objetos).
+
+**Restricción del laboratorio (BM-17, 2026-12-01):** la política de control de servicios (SCP) del Learner Lab deniega s3:GetBucketObjectLockConfiguration. El recurso aws\_s3\_bucket y el data source data "aws\_s3\_bucket" leen esa configuración en cada lectura y fallan con AccessDenied. Por eso el bucket de artefactos bm-academy-artifacts-<cuenta> lo crea bootstrap.sh con la AWS CLI (igual que el bucket de estado, de forma idempotente). Terraform gestiona solo su versionado, el bloqueo de acceso público y el lifecycle, y construye el nombre con el ID de cuenta (ADR-013, Consecuencias). En el repositorio la pila se divide en versions.tf, variables.tf, main.tf y outputs.tf. El listado siguiente la muestra en un solo archivo.
 
 **main.tf**
 
@@ -2227,20 +2205,21 @@ resource "aws\_ecr\_lifecycle\_policy" "svc" {
  })
 }
 
-resource "aws\_s3\_bucket" "artifacts" {
- bucket = "bm-academy-artifacts-${data.aws\_caller\_identity.current.account\_id}"
- force\_destroy = true
+# The bucket is created by bootstrap.sh with the AWS CLI: the lab SCP denies
+# s3:GetBucketObjectLockConfiguration, which aws\_s3\_bucket reads on every refresh.
+locals {
+ artifacts\_bucket = "bm-academy-artifacts-${data.aws\_caller\_identity.current.account\_id}"
 }
 
 resource "aws\_s3\_bucket\_versioning" "artifacts" {
- bucket = aws\_s3\_bucket.artifacts.id
+ bucket = local.artifacts\_bucket
  versioning\_configuration {
  status = "Enabled"
  }
 }
 
 resource "aws\_s3\_bucket\_public\_access\_block" "artifacts" {
- bucket = aws\_s3\_bucket.artifacts.id
+ bucket = local.artifacts\_bucket
  block\_public\_acls = true
  block\_public\_policy = true
  ignore\_public\_acls = true
@@ -2248,7 +2227,8 @@ resource "aws\_s3\_bucket\_public\_access\_block" "artifacts" {
 }
 
 resource "aws\_s3\_bucket\_lifecycle\_configuration" "artifacts" {
- bucket = aws\_s3\_bucket.artifacts.id
+ bucket = local.artifacts\_bucket
+ depends\_on = [aws\_s3\_bucket\_versioning.artifacts]
  rule {
  id = "expire-backups"
  status = "Enabled"
@@ -2291,6 +2271,14 @@ resource "aws\_dynamodb\_table" "tracking\_history" {
 
 output "ecr\_registry" {
  value = "${data.aws\_caller\_identity.current.account\_id}.dkr.ecr.${var.region}.amazonaws.com"
+}
+
+output "artifacts\_bucket" {
+ value = aws\_s3\_bucket\_versioning.artifacts.bucket
+}
+
+output "tracking\_table" {
+ value = aws\_dynamodb\_table.tracking\_history.name
 }
 
 output "artifacts\_bucket" {
@@ -2626,6 +2614,8 @@ output "rds\_admin\_password" {
 
 Se ejecuta con psql pasando una contraseña por servicio como variable (-v pw\_auth=...). Es idéntico para Docker Compose y para RDS.
 
+**Comportamiento de RDS (BM-18, 2026-12-01):** en RDS PostgreSQL 16.13, createrole\_self\_grant no crea la membresía del usuario creador sobre el rol nuevo, y CREATE SCHEMA ... AUTHORIZATION falla con "must be able to SET ROLE". Por eso la función concede de forma explícita GRANT <rol> TO current\_user WITH SET TRUE, INHERIT TRUE. En la nube, up.sh ejecuta el script en un Job de Kubernetes (ConfigMap con el SQL y Secret con las contraseñas) en lugar de kubectl run -i.
+
 -- PostgreSQL 16: el creador obtiene SET e INHERIT sobre los roles que crea,
 -- requisito para CREATE SCHEMA ... AUTHORIZATION <rol>.
 SET createrole\_self\_grant = 'set, inherit';
@@ -2644,6 +2634,9 @@ BEGIN
  ELSE
  EXECUTE format('ALTER ROLE %I WITH LOGIN PASSWORD %L', p\_role, p\_password);
  END IF;
+
+ -- RDS PostgreSQL 16 ignores createrole\_self\_grant: SET is granted explicitly
+ EXECUTE format('GRANT %I TO %I WITH SET TRUE, INHERIT TRUE', p\_role, current\_user);
 
  EXECUTE format('CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION %I', p\_schema, p\_role);
  EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', p\_schema);
@@ -2689,6 +2682,8 @@ WHERE r.rolname LIKE 'svc\\_%'
 ORDER BY n.nspname;
 
 ## C.5 Plataforma In-Cluster
+
+**Implementación (BM-20).** Los archivos del repositorio son la referencia vigente; respecto de los fragmentos de esta sección cambian: (1) desde Strimzi 1.0 la única API soportada es kafka.strimzi.io/v1, así que kafka.yaml usa v1 y no lleva las anotaciones strimzi.io/kraft ni strimzi.io/node-pools; (2) deploy-platform.sh fija versiones exactas (metrics-server chart 3.14.0, Strimzi 1.3.1, RabbitMQ Cluster Operator 2.23.3, Kong chart 3.4.1, kube-prometheus-stack 94.4.0) y las imágenes eclipse-mosquitto:2.1.4-alpine, apicurio/apicurio-registry:3.3.6 y amazon/aws-cli:2.43.1; (3) para que la plataforma quepa en QA con 2 microservicios, Kafka pide 768 MiB (límite 1 GiB), el operador de Strimzi 256 MiB y el de RabbitMQ 128 MiB; (4) en QA el proxy de Kong es ClusterIP (sin NLB); (5) el launch template de los nodos fija maxPods 110 con un NodeConfig de nodeadm (C.3).
 
 ### C.5.1 Kafka con Strimzi (infra/k8s/academy/kafka.yaml)
 
@@ -2906,7 +2901,7 @@ spec:
 
 apiVersion: v2
 name: redis-standalone
-description: Redis standalone con imagen oficial para el perfil AWS Academy
+description: Standalone Redis with the official image for AWS Academy
 type: application
 version: 0.1.0
 appVersion: "7.4"
@@ -3062,7 +3057,7 @@ kube-state-metrics:
 ### C.5.6 Script de Plataforma (scripts/academy/deploy-platform.sh)
 
 #!/usr/bin/env bash
-# Instala la plataforma in-cluster del perfil AWS Academy. Idempotente.
+# Installs the in-cluster platform on AWS Academy. Idempotent.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 K8S="${ROOT}/infra/k8s/academy"
@@ -3622,6 +3617,12 @@ if ! aws s3api head-bucket --bucket "$STATE\_BUCKET" 2>/dev/null; then
  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 fi
 
+# Artifacts bucket: created with the CLI (lab SCP, see C.2); Terraform manages its settings
+ARTIFACTS\_BUCKET="bm-academy-artifacts-${ACCOUNT\_ID}"
+if ! aws s3api head-bucket --bucket "$ARTIFACTS\_BUCKET" 2>/dev/null; then
+ aws s3api create-bucket --bucket "$ARTIFACTS\_BUCKET" --region "$REGION"
+fi
+
 TF\_DIR="${ROOT}/infra/terraform/envs/academy-persistent"
 terraform -chdir="$TF\_DIR" init -reconfigure \
  -backend-config="bucket=${STATE\_BUCKET}" \
@@ -3854,7 +3855,7 @@ El medidor estima el gasto a partir de las tarifas del Capítulo 13.7; la cifra 
 
 ## C.9 Publicación de Imágenes desde GitHub Actions (.github/workflows/academy-publish.yml)
 
-Las credenciales del laboratorio son temporales; al inicio de cada sesión se cargan como secretos del repositorio con gh secret set AWS\_ACCESS\_KEY\_ID, AWS\_SECRET\_ACCESS\_KEY y AWS\_SESSION\_TOKEN, y el flujo se dispara manualmente.
+Las credenciales del laboratorio son temporales; al inicio de cada sesión se cargan como secretos del repositorio con gh secret set AWS\_ACCESS\_KEY\_ID, AWS\_SECRET\_ACCESS\_KEY y AWS\_SESSION\_TOKEN, y el flujo se dispara manualmente. **Implementación (BM-21):** el workflow del repositorio agrega el input tag (por defecto el SHA corto, el mismo que despliega up.sh, en lugar de github.sha), verifica la sesión con aws sts get-caller-identity antes de publicar, prepara QEMU para las imágenes multi-arquitectura y documenta en su cabecera los comandos gh secret set de PowerShell. Al cambiar de laboratorio (otra cuenta AWS) se cargan las credenciales nuevas y se vuelve a publicar.
 
 name: academy-publish
 on:
@@ -3898,27 +3899,29 @@ jobs:
 
 ## C.10 Listas de Verificación y Plantilla de Evidencia
 
-**Antes de cada ciclo efímero**
+**Antes de cada ciclo QA o PROD**
 
+* ☐ Entorno y rama correctos: QA despliega la rama qa con scripts/academy/up.sh --profile integration; PROD despliega la rama main con scripts/academy/up.sh --profile full --tag <release>.
 * ☐ Sesión del Learner Lab iniciada con más de 90 minutos restantes y credenciales actualizadas en ~/.aws/credentials.
+* ☐ Versión de EKS (kubernetes\_version) en soporte estándar, verificada con aws eks describe-cluster-versions.
 * ☐ scripts/academy/cost-meter.sh report por debajo del tope.
-* ☐ Imágenes del commit a demostrar publicadas en ECR.
+* ☐ Imágenes del commit a demostrar publicadas en ECR (con tag de release en PROD).
 * ☐ Guion del video del hito preparado y OBS configurado.
 
-**Después de cada ciclo efímero**
+**Después de cada ciclo QA o PROD**
 
-* ☐ scripts/academy/down.sh completado sin recursos huérfanos en la verificación.
-* ☐ Saldo del Learner Lab anotado en docs/evidence/EVIDENCE.md.
+* ☐ scripts/academy/down.sh completado sin recursos huérfanos en la verificación (EKS, EBS y ENI en QA; además NLB y NAT en PROD).
+* ☐ Saldo del Learner Lab anotado en docs/evidence/EVIDENCE.md y en la Sección 4.2 de docs/PROGRESS.md.
 * ☐ Video publicado y enlazado; docs/PROGRESS.md actualizado con los [REQ-XX] evidenciados.
 
-**Plantilla docs/evidence/EVIDENCE.md**
+**Plantilla docs/evidence/EVIDENCE.md** (columna Entorno: Local, QA o PROD)
 
 # Índice de Evidencias — BarrioMarket
 
-| ID | Fecha | Hito | REQ | Perfil | Enlace | Commit | Duración ciclo | Costo estimado (USD) | Saldo Learner Lab (USD) |
+| ID | Fecha | Hito | REQ | Entorno | Enlace | Commit | Duración ciclo | Costo estimado (USD) | Saldo Learner Lab (USD) |
 |---|---|---|---|---|---|---|---|---|---|
-| EV-H0-01 | 2026-11-24 | H0 | REQ-01, REQ-07 | Local | (enlace al video) | a1b2c3d | — | 0,00 | 100,00 |
-| EV-H1-01 | 2026-11-28 | H1 | REQ-13, REQ-18, REQ-22 | Academy (integration) | (enlace al video) | d4e5f6a | 2 h 20 min | 0,51 | 99,45 |
+| EV-H0-01 | 2026-11-24 | H0 | REQ-01, REQ-07 | Local | (enlace al video) | a1b2c3d | — | 0,00 | 50,00 |
+| EV-H1-01 | 2026-11-28 | H1 | REQ-13, REQ-18, REQ-22 | QA | (enlace al video) | d4e5f6a | 2 h 20 min | 0,51 | 99,45 |
 
 # Aprobación del Acta de Constitución Técnica
 

@@ -1,0 +1,99 @@
+# Apache Kafka on Strimzi (API kafka.strimzi.io/v1, Strimzi >= 1.0): one KRaft node with
+# the controller and broker roles, replication factor 1 and a 5 GiB gp3 volume (Annex C.5.1).
+# The operator is installed in bm-messaging by scripts/academy/deploy-platform.sh.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  replicas: 1
+  roles:
+    - controller
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: 5Gi
+        class: gp3
+        deleteClaim: true
+        kraftMetadata: shared
+  # 512 Mi heap plus metaspace, direct buffers and page cache headroom. The request stays
+  # below the limit to fit the QA memory budget (§13.4).
+  resources:
+    requests:
+      cpu: 250m
+      memory: 768Mi
+    limits:
+      memory: 1Gi
+  jvmOptions:
+    "-Xms": 512m
+    "-Xmx": 512m
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: bm-kafka
+  namespace: bm-messaging
+spec:
+  kafka:
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      num.partitions: 6
+  entityOperator:
+    # Only the Topic Operator: users are not managed through KafkaUser resources.
+    topicOperator:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 192Mi
+        limits:
+          memory: 256Mi
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: order-ready-topic
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    retention.ms: 86400000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: order-events
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 6
+  replicas: 1
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: billing-events
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 3
+  replicas: 1

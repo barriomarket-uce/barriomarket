@@ -1,0 +1,12 @@
+# Checkov configuration for the Terraform stacks (CI job "terraform").
+# No global skip-check and no soft-fail: every AWS Academy exception is suppressed
+# inside its resource with "#checkov:skip=<ID>:<reason>".
+# External registry modules (terraform-aws-modules/vpc) are not downloaded, so
+# Checkov scans only the code in this repository.
+directory:
+  - infra/terraform
+framework:
+  - terraform
+download-external-modules: false
+compact: true
+quiet: true

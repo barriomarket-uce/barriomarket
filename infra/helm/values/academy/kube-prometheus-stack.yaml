@@ -1,0 +1,76 @@
+# Observability for AWS Academy (REQ-17, Annex C.5.5): Prometheus with 6 h retention and
+# no persistent volume, Grafana with dashboards as code (sidecar), no Alertmanager.
+# Chart prometheus-community/kube-prometheus-stack, version pinned in
+# scripts/academy/deploy-platform.sh. Requests sized for the QA memory budget (§13.4).
+alertmanager:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    # Discover ServiceMonitors/PodMonitors from every namespace, not only this release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 768Mi
+
+grafana:
+  # deploy-platform.sh keeps the admin password in the monitoring-grafana Secret
+  # across runs and passes it with --set grafana.adminPassword.
+  # Sized from the first QA cycle (BM-22): Grafana 13 and the k8s-sidecar 2.x watchers
+  # (all namespaces) were OOMKilled at 256Mi and 96Mi and used about 292Mi and 80Mi each.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 320Mi
+    limits:
+      memory: 512Mi
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 96Mi
+      limits:
+        memory: 256Mi
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# EKS manages the control plane: these components cannot be scraped from the nodes.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

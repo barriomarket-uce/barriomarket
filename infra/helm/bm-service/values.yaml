@@ -1,0 +1,83 @@
+# Default values for one BarrioMarket microservice (Annex C.6). Per-service overrides live
+# in infra/helm/values/academy/<service>.yaml; up.sh sets image.repository and image.tag.
+
+image:
+  # ECR repository, e.g. <account>.dkr.ecr.us-east-1.amazonaws.com/barriomarket/order-command-service
+  repository: ""
+  # Short commit SHA published by .github/workflows/academy-publish.yml (release tag in PROD).
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicas: 1
+containerPort: 8080
+
+# Only tracking-service, billing-sri-acl and ai-vision-service set it to true: the pod may
+# then reach IMDS and use the node credentials (LabRole). See netpol-imds.yaml (ADR-013).
+awsAccess: false
+
+# Plain environment variables (name: value).
+env: {}
+# Secrets loaded with envFrom (e.g. db-order-command-service, created by up.sh).
+envFromSecrets: []
+
+podAnnotations: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+# Each probe is an HTTP GET on containerPort unless type is "tcp".
+probes:
+  readiness:
+    enabled: true
+    type: http
+    path: /health/ready
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 3
+  liveness:
+    enabled: true
+    type: http
+    path: /health/live
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  # Protects slow starters (JVM) from the liveness probe while they boot.
+  startup:
+    enabled: false
+    type: http
+    path: /health/live
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 30
+
+metrics:
+  # Adds prometheus.io/* annotations to the pod.
+  enabled: true
+  path: /metrics
+
+hpa:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 4
+  cpuUtilization: 70
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]

@@ -1,0 +1,31 @@
+# Índice de Evidencias — BarrioMarket
+
+Registro de los videos que evidencian cada requerimiento `[REQ-XX]`. Un requerimiento solo se marca como completado en `docs/PROGRESS.md` si referencia al menos un ID de esta tabla.
+
+## Índice
+
+| ID | Fecha | Hito | REQ | Entorno | Enlace | Commit | Duración ciclo | Costo estimado (USD) | Saldo Learner Lab (USD) |
+|---|---|---|---|---|---|---|---|---|---|
+| EV-H1-01 | 2026-12-01 | H1 | REQ-12, REQ-13, REQ-14, REQ-15, REQ-17, REQ-18, REQ-22 | QA | [video](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing) | `c94078b` (rama `infra/BM-22-first-qa-cycle`) | 1 h 27 min (`down.sh` 9 min 16 s) | 0.32 | 50.00 (sin reflejar aún la sesión; el Learner Lab actualiza el saldo con varias horas de retraso) |
+
+- **Entorno:** `Local` (Docker Compose), `QA` (`scripts/academy/up.sh --profile integration`) o `PROD` (`scripts/academy/up.sh --profile full`).
+- **Commit:** SHA corto del commit demostrado.
+- **Duración ciclo**, **Costo estimado** y **Saldo Learner Lab:** solo en QA y PROD; en Local se registra `—`, `0,00` y el saldo vigente.
+
+## Convención de nombres de los videos
+
+```text
+EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp4
+```
+
+Ejemplo: `EV-H3-01_REQ-15_asignacion-concurrente_2026-12-03.mp4`.
+
+- Duración de 3 a 6 minutos; un objetivo por video.
+- Guion: (1) objetivo y `[REQ-XX]` cubiertos; (2) estado inicial (`docker compose ps` o `kubectl get nodes,pods -A`); (3) ejecución del flujo; (4) evidencia medible (métrica, log, tabla o respuesta HTTP); (5) cierre: en QA y PROD, `down.sh` terminado y verificación de cero recursos.
+- Almacenamiento fuera del repositorio (YouTube no listado o Google Drive institucional); en el repositorio solo se registra el enlace en esta tabla.
+
+## Checklist de cierre de cada ciclo QA o PROD
+
+- [ ] `scripts/academy/down.sh` completado sin recursos huérfanos (EKS, NLB, EBS, NAT, ENI).
+- [ ] Saldo del Learner Lab anotado en esta tabla y en la Sección 4.2 de `docs/PROGRESS.md`.
+- [ ] Video publicado y enlazado; `docs/PROGRESS.md` actualizado con los `[REQ-XX]` evidenciados.
