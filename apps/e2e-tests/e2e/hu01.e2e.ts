@@ -104,7 +104,16 @@ describe('HU-01 order to courier assignment', () => {
     for (const event of [...lifecycle, ready, assigned]) {
       expect(event.key, `${event.eventType} key`).toBe(tenantId);
       expect(event.value['tenantId']).toBe(tenantId);
+      // BM-31: orderId follows the life cycle of the order in every event of both services.
+      expect(event.headers['orderId'], `${event.eventType} orderId header`).toBe(orderId);
     }
+
+    // BM-31: CourierAssigned belongs to the request that marked the order ready and is caused by
+    // OrderReadyForPickup.
+    expect(ready.headers['correlationId'], 'OrderReadyForPickup correlationId').toBeTruthy();
+    expect(assigned.headers['correlationId']).toBe(ready.headers['correlationId']);
+    expect(assigned.headers['causationId']).toBe(ready.headers['eventId']);
+    expect(ready.headers['eventId']).toBe(ready.value['eventId']);
   });
 
   it('(b) cancels an order and rejects marking it ready with 409', async () => {
