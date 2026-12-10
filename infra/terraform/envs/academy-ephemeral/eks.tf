@@ -5,6 +5,10 @@ data "aws_iam_role" "lab" {
 }
 
 resource "aws_eks_cluster" "this" {
+  #checkov:skip=CKV_AWS_37:Control plane logs are billed in CloudWatch per GB; the lab budget is capped at USD 20 and the cluster lives a few hours per cycle.
+  #checkov:skip=CKV_AWS_38:QA has no VPN, bastion or NAT: kubectl and port-forward reach the API from the developer laptop, whose public IP changes between sessions.
+  #checkov:skip=CKV_AWS_39:Same reason as CKV_AWS_38; the private endpoint is also enabled for the nodes.
+  #checkov:skip=CKV_AWS_58:Envelope encryption needs a customer KMS key, billed monthly after every ephemeral cycle; secrets hold synthetic lab data only.
   name     = var.name
   version  = var.kubernetes_version
   role_arn = data.aws_iam_role.lab.arn
@@ -49,6 +53,7 @@ resource "aws_eks_addon" "kube_proxy" {
 }
 
 resource "aws_launch_template" "nodes" {
+  #checkov:skip=CKV_AWS_341:Hop limit 2 is required: without IRSA the pods that need AWS use the node credentials (LabRole); a NetworkPolicy limits IMDS to pods labelled aws-access (ADR-013).
   name_prefix = "${var.name}-ng-"
 
   # IMDSv2 only; hop limit 2 lets pods reach the node credentials (LabRole),

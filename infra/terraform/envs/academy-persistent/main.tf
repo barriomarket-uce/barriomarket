@@ -11,6 +11,8 @@ locals {
 # -----------------------------------------------------------------------------
 
 resource "aws_ecr_repository" "svc" {
+  #checkov:skip=CKV_AWS_51:Mutable tags let academy-publish.yml be re-run for the same commit SHA without failing; PROD deploys only release tags (REQ-09).
+  #checkov:skip=CKV_AWS_136:AES-256 encryption managed by ECR; a customer KMS key is billed monthly and the images hold no secrets.
   for_each = toset(var.services)
 
   name                 = "barriomarket/${each.value}"
@@ -89,6 +91,53 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
       noncurrent_days = 7
     }
   }
+
+  # Bucket-wide: discards parts of multipart uploads that never completed (e.g. an interrupted pg_dump upload).
+  rule {
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
+
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+
+  # Manifests expire with the backups they describe, so the catalog never lists deleted backups.
+  rule {
+    id     = "expire-backup-manifests"
+    status = "Enabled"
+
+    filter {
+      prefix = "catalog/backups/"
+    }
+
+    expiration {
+      days = var.backups_retention_days
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+  }
+
+  rule {
+    id     = "expire-athena-results"
+    status = "Enabled"
+
+    filter {
+      prefix = "athena-results/"
+    }
+
+    expiration {
+      days = var.athena_results_retention_days
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -96,6 +145,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
 # -----------------------------------------------------------------------------
 
 resource "aws_dynamodb_table" "tracking_history" {
+  #checkov:skip=CKV_AWS_119:Encrypted at rest with the AWS-owned key; a customer KMS key is billed monthly and the table holds synthetic tracking data only.
   name         = "bm-tracking-history"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "tripId"

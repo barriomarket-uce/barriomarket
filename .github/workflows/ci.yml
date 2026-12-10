@@ -63,3 +63,94 @@ jobs:
           --from ${{ github.event.pull_request.base.sha }}
           --to ${{ github.event.pull_request.head.sha }}
           --verbose
+
+  # Always runs so the "terraform" check exists on every PR; the Terraform steps only run
+  # when infra/terraform, the Lambda code or the lint configuration change.
+  terraform:
+    name: terraform
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # dorny/paths-filter lists the changed files of the pull request through the API
+      pull-requests: read
+    env:
+      TF_IN_AUTOMATION: "true"
+      TERRAFORM_VERSION: 1.14.3
+      TFLINT_VERSION: v0.66.0
+      CHECKOV_VERSION: 3.4.14
+      STACKS: infra/terraform/envs/academy-persistent infra/terraform/envs/academy-ephemeral
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            terraform:
+              - 'infra/terraform/**'
+              - 'infra/lambda/**'
+              - '.tflint.hcl'
+              - '.checkov.yaml'
+              - '.github/workflows/ci.yml'
+
+      - name: No Terraform changes
+        if: steps.filter.outputs.terraform != 'true'
+        run: echo "No changes under infra/terraform, infra/lambda or the lint configuration; Terraform checks skipped."
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: steps.filter.outputs.terraform == 'true'
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        if: steps.filter.outputs.terraform == 'true'
+        run: terraform fmt -check -recursive -diff infra/terraform
+
+      - name: terraform init and validate
+        if: steps.filter.outputs.terraform == 'true'
+        run: |
+          for stack in $STACKS; do
+            echo "::group::${stack}"
+            terraform -chdir="$stack" init -backend=false -input=false
+            terraform -chdir="$stack" validate
+            echo "::endgroup::"
+          done
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        if: steps.filter.outputs.terraform == 'true'
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+
+      - name: tflint
+        if: steps.filter.outputs.terraform == 'true'
+        env:
+          # Avoids the GitHub API rate limit when tflint downloads the AWS ruleset
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config="$GITHUB_WORKSPACE/.tflint.hcl"
+          for stack in $STACKS; do
+            echo "::group::${stack}"
+            tflint --chdir="$stack" --config="$GITHUB_WORKSPACE/.tflint.hcl" --format=compact
+            echo "::endgroup::"
+          done
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.filter.outputs.terraform == 'true'
+        with:
+          python-version-file: .python-version
+
+      - name: Lambda unit tests (backup-manifest)
+        if: steps.filter.outputs.terraform == 'true'
+        working-directory: infra/lambda/backup-manifest
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest
+
+      - name: checkov
+        if: steps.filter.outputs.terraform == 'true'
+        run: |
+          # Isolated virtualenv: checkov pins its own dependency versions
+          python -m venv "$RUNNER_TEMP/checkov"
+          "$RUNNER_TEMP/checkov/bin/pip" install --quiet "checkov==${CHECKOV_VERSION}"
+          "$RUNNER_TEMP/checkov/bin/checkov" --config-file .checkov.yaml

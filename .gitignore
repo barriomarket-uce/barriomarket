@@ -73,6 +73,8 @@ override.tf.json
 *_override.tf.json
 .terraform.tfstate.lock.info
 *.tfplan
+# Lambda packages built by data "archive_file"
+infra/terraform/**/.build/
 
 # ---------------------------------------------------------------
 # Secretos y entorno

@@ -79,10 +79,12 @@ case "$PROFILE" in
   full)
     PUBLIC_NODES=false
     NODES=3
+    ENVIRONMENT=prod
     ;;
   integration)
     PUBLIC_NODES=true
     NODES=2
+    ENVIRONMENT=qa
     ;;
   *) fail "Invalid profile '${PROFILE}' (expected integration or full)." ;;
 esac
@@ -221,7 +223,8 @@ for svc in "${!ROLE_OF[@]}"; do
         --from-literal="PGUSER=${role}" \
         --from-literal="PGPASSWORD=${pw}" \
         --from-literal="PGDATABASE=${DB_NAME}" \
-        --from-literal="BUCKET=${ARTIFACTS_BUCKET}"
+        --from-literal="BUCKET=${ARTIFACTS_BUCKET}" \
+        --from-literal="ENVIRONMENT=${ENVIRONMENT}"
       ;;
     *)
       apply_secret "db-${svc}" \

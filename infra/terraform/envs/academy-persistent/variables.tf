@@ -41,3 +41,26 @@ variable "backups_retention_days" {
   type        = number
   default     = 30
 }
+
+variable "athena_results_retention_days" {
+  description = "Days after which Athena query results under athena-results/ expire."
+  type        = number
+  default     = 7
+}
+
+variable "athena_bytes_scanned_cutoff" {
+  description = "Maximum bytes a single Athena query may scan in the bm-academy workgroup (minimum 10 MB)."
+  type        = number
+  default     = 10485760
+
+  validation {
+    condition     = var.athena_bytes_scanned_cutoff >= 10485760
+    error_message = "Athena requires a per-query cutoff of at least 10485760 bytes (10 MB)."
+  }
+}
+
+variable "lambda_log_retention_days" {
+  description = "Retention of the backup manifest Lambda log group."
+  type        = number
+  default     = 14
+}
