@@ -531,7 +531,7 @@ apps/fleet-dispatch-engine/
 - `internal/app` tiene, además de `dispatch_service.go`, `offer_response_service.go` (aceptar o rechazar una oferta), `offer_reaper.go` (vencimiento de ofertas con `SKIP LOCKED`) y `presence_service.go` (estado y posición del repartidor).
 - No hay adaptador `grpcserver`: la respuesta a la oferta llega por MQTT y el servidor gRPC pasa a H3 (§6.3).
 - Adaptadores añadidos: `httpserver` (`/health/live`, `/health/ready` y `/metrics`) y `system` (reloj y generador de UUID).
-- `kafka/` contiene también el relevo del outbox (`outbox_relay.go`) y los structs Avro generados (`kafka/events`).
+- El relevo del outbox está en `internal/app/outbox_relay.go`; `kafka/` contiene el `OutboxSink` que serializa y produce, y los structs Avro generados (`kafka/events`).
 - `cmd/courier-sim` simula repartidores por MQTT; no forma parte de la imagen.
 - `.go-arch-lint.yml` verifica las dependencias entre capas (go-arch-lint fijado en `tools.mod`).
 

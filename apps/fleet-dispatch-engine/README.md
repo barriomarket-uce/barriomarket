@@ -21,9 +21,9 @@ cmd/courier-sim       courier simulator (not part of the image)
 internal/domain       Trip state machine, Offer (20 s TTL), Courier availability, GeoPoint, Score (stdlib only)
 internal/ports        inbound use cases and outbound ports (GeoIndex, CourierStore, OfferNotifier,
                       TripRepository, EventPublisher, OutboxStore, Clock, IDGenerator, DispatchMetrics)
-internal/app          DispatchService (dispatch, offer responses, reaper), PresenceService
+internal/app          DispatchService (dispatch, offer responses, reaper), PresenceService, OutboxRelayService
 internal/adapters
-  kafka               OrderReadyConsumer, OutboxRelay, registry serde, generated Avro structs (events/)
+  kafka               OrderReadyConsumer, OutboxSink (encode + produce), registry serde, Avro structs (events/)
   redisgeo            geo index, courier hash, locks (Lua scripts)
   mqtt                client, shared subscriptions, offer notifier, JSON Schema validation (schema/)
   postgres            pgx pool, migrations, TripRepository, outbox store
@@ -38,6 +38,21 @@ internal/adapters
 - `app` depends on `domain`, `ports` and `errgroup`.
 - Each adapter depends on `domain`, `ports` and its own libraries, never on another adapter.
 - `cmd` may use everything.
+
+deepScan (go-arch-lint's dependency-injection analysis) is off for `app` only: the composition root
+injects adapter implementations into the core through the ports, which deepScan would report as
+`app` depending on the adapters. The import rule of `app` stays strict. `kafka` lists `app` in
+`mayDependOn` only so that deepScan accepts the injected use case. `scripts/check-adapter-imports.mjs`,
+also run by `lint`, fails if the kafka or mqtt adapters import `internal/app` (ADR-004).
+
+On Windows, deepScan misses implementations imported from other packages. Check the rules on Linux,
+as the CI does:
+
+```powershell
+cd apps/fleet-dispatch-engine
+docker run --rm -v "${PWD}:/src:ro" -w /src -e GOWORK=off golang:1.27-alpine `
+  go tool -modfile=tools.mod go-arch-lint check --project-path .
+```
 
 ### Trip state machine
 
@@ -74,10 +89,10 @@ index. Until `TripCompleted` exists (H3), each courier can take a single trip.
    - Expires offers after 20 s and offers the trip to the next candidate.
    - Resumes trips stuck in `SEARCHING`.
    - With no candidates left, the trip becomes `FAILED_NO_COURIER` and `DispatchFailed` is recorded.
-6. **Outbox relay** (every 500 ms; same design as order-command-service, ADR-003).
+6. **Outbox relay** (`app.OutboxRelayService`, every 500 ms; same design as order-command-service, ADR-003).
    - Advisory lock `0x424D464C454554` ("BMFLEET").
    - Ordered batch, stopping at the first failure.
-   - Publishes Avro records with `TopicRecordNameStrategy`; key `tenantId`.
+   - The kafka `OutboxSink` publishes Avro records with `TopicRecordNameStrategy`; key `tenantId`.
 
 ## Contracts
 
@@ -166,7 +181,7 @@ docker compose --profile infra --profile apps down -v
 npx nx run fleet-dispatch-engine:build             # go build ./cmd/engine
 npx nx run fleet-dispatch-engine:test              # unit tests (goleak); -c ci adds -race (needs cgo)
 npx nx run fleet-dispatch-engine:integration-test  # testcontainers: PostGIS, Redis, Kafka, Apicurio, Mosquitto
-npx nx run fleet-dispatch-engine:lint              # go vet (+ integration tag) and go-arch-lint
+npx nx run fleet-dispatch-engine:lint              # go vet (+ integration tag), go-arch-lint, adapter import check
 npx nx run fleet-dispatch-engine:docker-build      # needs ECR_REGISTRY and IMAGE_TAG
 ```
 
