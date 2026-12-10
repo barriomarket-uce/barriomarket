@@ -54,7 +54,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 
 ## Al cerrar cada paso
 
-1. Ejecutar `npx nx affected -t lint test build` y que pase.
+1. Ejecutar `npx nx affected -t lint test integration-test build` y que pase (las pruebas de integración usan Testcontainers y necesitan Docker en marcha).
 2. Actualizar `docs/PROGRESS.md` en el mismo PR: marcar `[REQ-XX]` solo si cumple la Definición de Hecho (Sección 6), registrar rama, evidencia y log de arquitectura.
 3. Commit con Conventional Commits y PR hacia `qa`.
 
