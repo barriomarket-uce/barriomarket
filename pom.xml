@@ -36,8 +36,12 @@
     <springdoc.version>2.8.17</springdoc.version>
     <archunit.version>1.5.1</archunit.version>
 
-    <!-- Unit tests (surefire) run unless -DskipUnitTests is set; integration tests use failsafe. -->
-    <skipUnitTests>false</skipUnitTests>
+    <!--
+      -DskipUnitTests skips only surefire (the integration-test target); -DskipTests still skips
+      both surefire and failsafe, because skipUnitTests defaults to the value of skipTests.
+    -->
+    <skipTests>false</skipTests>
+    <skipUnitTests>${skipTests}</skipUnitTests>
   </properties>
 
   <repositories>
