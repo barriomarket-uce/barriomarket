@@ -1,0 +1,17 @@
+{
+  "type": "record",
+  "name": "OrderReadyForPickup",
+  "namespace": "ec.barriomarket.order.events.v1",
+  "doc": "The order is ready to be picked up by a courier. Published on order-ready-topic (consumed by fleet-dispatch-engine).",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "orderVersion", "type": "long", "doc": "Aggregate version after the change (optimistic locking)"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "pickupLat", "type": "double"},
+    {"name": "pickupLon", "type": "double"},
+    {"name": "dropoffLat", "type": "double"},
+    {"name": "dropoffLon", "type": "double"}
+  ]
+}

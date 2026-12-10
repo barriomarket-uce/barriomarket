@@ -21,6 +21,11 @@
       "!{projectRoot}/.eslintrc.json",
       "!{projectRoot}/eslint.config.mjs",
       "!{projectRoot}/**/*.md"
+    ],
+    "javaShared": [
+      "{workspaceRoot}/pom.xml",
+      "{workspaceRoot}/.mvn/wrapper/maven-wrapper.properties",
+      "{workspaceRoot}/libs/contracts/avro/order/**/*"
     ]
   },
   "targetDefaults": {
@@ -52,6 +57,12 @@
     {
       "plugin": "@nx/eslint/plugin",
       "options": { "targetName": "lint" }
+    },
+    {
+      "plugin": "@jnxplus/nx-maven",
+      "options": {
+        "graphOptions": { "skipProjectWithoutProjectJson": true }
+      }
     }
   ]
 }
