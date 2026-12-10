@@ -1,4 +1,4 @@
-package ec.barriomarket.order.adapters.in.rest;
+package ec.barriomarket.shared.web;
 
 import java.util.Arrays;
 import java.util.List;

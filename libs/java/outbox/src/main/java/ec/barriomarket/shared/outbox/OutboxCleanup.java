@@ -1,4 +1,4 @@
-package ec.barriomarket.order.adapters.out.messaging;
+package ec.barriomarket.shared.outbox;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

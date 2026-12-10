@@ -15,6 +15,8 @@ import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
+import ec.barriomarket.shared.web.AllowedGroups;
+import ec.barriomarket.shared.web.Group;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -26,7 +28,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.bind.annotation.PostMapping;
 
+import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -191,6 +196,16 @@ class OrderControllerTest {
             int expected = allowed.contains(group.name()) ? (path.isEmpty() ? 201 : 204) : 403;
             mvc.perform(request).andExpect(status().is(expected));
         }
+    }
+
+    @Test
+    void everyOrderEndpointDeclaresItsGroups() {
+        Method[] endpoints = Arrays.stream(OrderController.class.getDeclaredMethods())
+                .filter(m -> m.isAnnotationPresent(PostMapping.class))
+                .toArray(Method[]::new);
+
+        assertThat(endpoints).hasSize(5)
+                .allSatisfy(m -> assertThat(m.getAnnotation(AllowedGroups.class)).as(m.getName()).isNotNull());
     }
 
     @Test

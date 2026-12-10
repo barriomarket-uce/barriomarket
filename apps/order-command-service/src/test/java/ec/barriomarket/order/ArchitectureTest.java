@@ -34,7 +34,8 @@ class ArchitectureTest {
         noClasses().that().resideInAPackage(DOMAIN)
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "jakarta..", "org.hibernate..", "org.apache.kafka..",
-                        "org.apache.avro..", "io.confluent..", PORTS, APPLICATION, ADAPTERS, AVRO_EVENTS)
+                        "org.apache.avro..", "io.confluent..", "ec.barriomarket.shared..", PORTS, APPLICATION, ADAPTERS,
+                        AVRO_EVENTS)
                 .check(classes);
     }
 

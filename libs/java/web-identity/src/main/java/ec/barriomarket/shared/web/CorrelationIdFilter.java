@@ -1,6 +1,5 @@
-package ec.barriomarket.order.adapters.in.rest;
+package ec.barriomarket.shared.web;
 
-import ec.barriomarket.order.adapters.common.Correlation;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,20 +22,24 @@ import java.util.regex.Pattern;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
+    public static final String HEADER = "X-Correlation-Id";
+    /** MDC key of the correlation id: one request and every event it causes. */
+    public static final String MDC_KEY = "correlationId";
+
     private static final Pattern VALID = Pattern.compile("[A-Za-z0-9._:-]{1,128}");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String incoming = request.getHeader(Correlation.HEADER);
+        String incoming = request.getHeader(HEADER);
         String correlationId = incoming != null && VALID.matcher(incoming).matches()
                 ? incoming : UUID.randomUUID().toString();
-        MDC.put(Correlation.MDC_KEY, correlationId);
-        response.setHeader(Correlation.HEADER, correlationId);
+        MDC.put(MDC_KEY, correlationId);
+        response.setHeader(HEADER, correlationId);
         try {
             chain.doFilter(request, response);
         } finally {
-            MDC.remove(Correlation.MDC_KEY);
+            MDC.remove(MDC_KEY);
         }
     }
 }

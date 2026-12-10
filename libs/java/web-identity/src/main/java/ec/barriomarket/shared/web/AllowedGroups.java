@@ -1,4 +1,4 @@
-package ec.barriomarket.order.adapters.in.rest;
+package ec.barriomarket.shared.web;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;

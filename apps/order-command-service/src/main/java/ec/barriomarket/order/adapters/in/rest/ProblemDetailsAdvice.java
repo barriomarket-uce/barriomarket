@@ -4,6 +4,9 @@ import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.shared.web.Group;
+import ec.barriomarket.shared.web.GroupNotAllowedException;
+import ec.barriomarket.shared.web.InvalidIdentityHeaderException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -27,8 +30,8 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "Invalid order", e.getMessage());
     }
 
-    @ExceptionHandler(MissingRequestContextException.class)
-    ProblemDetail missingContext(MissingRequestContextException e) {
+    @ExceptionHandler(InvalidIdentityHeaderException.class)
+    ProblemDetail missingContext(InvalidIdentityHeaderException e) {
         return problem(HttpStatus.BAD_REQUEST, "Missing request context", e.getMessage());
     }
 

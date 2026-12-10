@@ -1,4 +1,4 @@
-package ec.barriomarket.order.adapters.out.messaging;
+package ec.barriomarket.shared.outbox;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;

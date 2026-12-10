@@ -1,14 +1,10 @@
-package ec.barriomarket.order.adapters.out.messaging;
+package ec.barriomarket.shared.outbox;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import ec.barriomarket.order.adapters.common.Correlation;
-import ec.barriomarket.order.domain.event.OrderAccepted;
-import ec.barriomarket.order.domain.event.OrderReadyForPickup;
-import ec.barriomarket.order.domain.model.OrderFixtures;
-import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.shared.outbox.test.v1.SampleEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.producer.Callback;
 import org.apache.kafka.clients.producer.MockProducer;
@@ -50,7 +46,10 @@ class OutboxRelayTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T16:00:00Z");
 
-    private final AvroEventMapper mapper = new AvroEventMapper();
+    private static final String TENANT = "tenant-1";
+    private static final OutboxIdentity IDENTITY = new OutboxIdentity(OutboxIdentity.lockKey("BMTEST"), "orderId");
+
+    private final AvroJsonCodec codec = new AvroJsonCodec(Map.of("SampleEvent", SampleEvent.class));
     private FakeOutboxStore store;
     private ScriptedProducer producer;
     private OutboxRelay relay;
@@ -63,11 +62,11 @@ class OutboxRelayTest {
         store = new FakeOutboxStore();
         producer = new ScriptedProducer();
         transactionManager = new CountingTransactionManager();
-        relay = new OutboxRelay(store, mapper, producer, new TransactionTemplate(transactionManager),
-                new OutboxMetrics(new SimpleMeterRegistry(), store), Clock.fixed(NOW, ZoneOffset.UTC), 10,
+        relay = new OutboxRelay(store, codec, producer, new TransactionTemplate(transactionManager),
+                new OutboxMetrics(new SimpleMeterRegistry(), store), Clock.fixed(NOW, ZoneOffset.UTC), IDENTITY, 10,
                 Duration.ofSeconds(1));
         for (int i = 0; i < 4; i++) {
-            store.add(i == 3 ? readyEvent() : acceptedEvent());
+            store.add(i == 3 ? "ready-topic" : "sample-events");
         }
         relayLogger = (Logger) LoggerFactory.getLogger(OutboxRelay.class);
         logs = new ListAppender<>();
@@ -89,10 +88,10 @@ class OutboxRelayTest {
         for (int i = 0; i < 4; i++) {
             OutboxRecord row = store.row(i + 1);
             assertThat(producer.mdcAtSend.get(i))
-                    .containsEntry(Correlation.MDC_KEY, row.correlationId())
-                    .containsEntry(Correlation.MDC_ORDER_ID, row.aggregateId().toString())
-                    .containsEntry(Correlation.MDC_TENANT_ID, row.tenantId())
-                    .containsEntry(Correlation.MDC_EVENT_ID, row.eventId().toString());
+                    .containsEntry(OutboxRelay.CORRELATION_ID, row.correlationId())
+                    .containsEntry("orderId", row.aggregateId().toString())
+                    .containsEntry(OutboxRelay.TENANT_ID, row.tenantId())
+                    .containsEntry(OutboxRelay.EVENT_ID, row.eventId().toString());
         }
         assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
     }
@@ -108,20 +107,20 @@ class OutboxRelayTest {
         OutboxRecord ready = store.row(4);
         ILoggingEvent last = published.getLast();
         assertThat(last.getFormattedMessage()).isEqualTo(
-                "Outbox event published: eventType=OrderReadyForPickup eventId=" + ready.eventId()
-                        + " orderId=" + ready.aggregateId() + " topic=order-ready-topic partition=0 offset=3");
+                "Outbox event published: eventType=SampleEvent eventId=" + ready.eventId()
+                        + " orderId=" + ready.aggregateId() + " topic=ready-topic partition=0 offset=3");
         assertThat(last.getMDCPropertyMap())
-                .containsEntry(Correlation.MDC_KEY, "corr-4")
-                .containsEntry(Correlation.MDC_ORDER_ID, ready.aggregateId().toString());
+                .containsEntry(OutboxRelay.CORRELATION_ID, "corr-4")
+                .containsEntry("orderId", ready.aggregateId().toString());
     }
 
     @Test
     void keepsTheMdcOfTheCallerWhenRelayingOnItsThread() {
-        MDC.put(Correlation.MDC_KEY, "caller");
+        MDC.put(OutboxRelay.CORRELATION_ID, "caller");
 
         relay.relayOnce();
 
-        assertThat(MDC.getCopyOfContextMap()).containsExactlyEntriesOf(Map.of(Correlation.MDC_KEY, "caller"));
+        assertThat(MDC.getCopyOfContextMap()).containsExactlyEntriesOf(Map.of(OutboxRelay.CORRELATION_ID, "caller"));
     }
 
     @Test
@@ -132,12 +131,12 @@ class OutboxRelayTest {
         assertThat(store.publishedIds()).containsExactly(1L, 2L, 3L, 4L);
         assertThat(producer.flushes).isEqualTo(1);
         assertThat(producer.sent).extracting(ProducerRecord::topic)
-                .containsExactly("order-events", "order-events", "order-events", "order-ready-topic");
+                .containsExactly("sample-events", "sample-events", "sample-events", "ready-topic");
         ProducerRecord<String, Object> first = producer.sent.getFirst();
-        assertThat(first.key()).isEqualTo(OrderFixtures.TENANT);
-        assertThat(first.value()).isInstanceOf(ec.barriomarket.order.events.v1.OrderAccepted.class);
-        assertThat(headers(first)).containsEntry("eventType", "OrderAccepted")
-                .containsEntry("tenantId", OrderFixtures.TENANT)
+        assertThat(first.key()).isEqualTo(TENANT);
+        assertThat(first.value()).isInstanceOf(SampleEvent.class);
+        assertThat(headers(first)).containsEntry("eventType", "SampleEvent")
+                .containsEntry("tenantId", TENANT)
                 .containsEntry("eventId", store.row(1).eventId().toString())
                 .containsEntry("orderId", store.row(1).aggregateId().toString())
                 .containsEntry("correlationId", "corr-1");
@@ -209,6 +208,22 @@ class OutboxRelayTest {
         assertThat(store.pendingIds()).hasSize(4);
     }
 
+    @Test
+    void doesNotRepeatTheTenantHeaderWhenTheAggregateIsTheTenant() {
+        relay = new OutboxRelay(store, codec, producer, new TransactionTemplate(transactionManager),
+                new OutboxMetrics(new SimpleMeterRegistry(), store), Clock.fixed(NOW, ZoneOffset.UTC),
+                new OutboxIdentity(IDENTITY.advisoryLockKey(), "tenantId"), 10, Duration.ofSeconds(1));
+
+        relay.relayOnce();
+
+        ProducerRecord<String, Object> first = producer.sent.getFirst();
+        assertThat(first.headers().headers("tenantId")).hasSize(1);
+        assertThat(headers(first)).doesNotContainKey("orderId").containsEntry("tenantId", TENANT);
+        assertThat(producer.mdcAtSend.getFirst()).doesNotContainKey("orderId").containsEntry("tenantId", TENANT);
+        assertThat(logs.list.stream().map(ILoggingEvent::getFormattedMessage))
+                .anyMatch(m -> m.contains(" tenantId=" + store.row(1).aggregateId() + " topic=sample-events"));
+    }
+
     private static Map<String, String> headers(ProducerRecord<String, Object> record) {
         Map<String, String> headers = new HashMap<>();
         for (Header h : record.headers()) {
@@ -217,14 +232,6 @@ class OutboxRelayTest {
         return headers;
     }
 
-    private static OrderAccepted acceptedEvent() {
-        return new OrderAccepted(UUID.randomUUID(), OrderId.newId(), OrderFixtures.TENANT, 2, NOW.minusSeconds(1));
-    }
-
-    private static OrderReadyForPickup readyEvent() {
-        return new OrderReadyForPickup(UUID.randomUUID(), OrderId.newId(), OrderFixtures.TENANT, 3,
-                NOW.minusSeconds(1), OrderFixtures.PICKUP, OrderFixtures.ADDRESS.location());
-    }
 
     private enum Outcome { OK, THROW, FAILED_FUTURE, FAIL_ON_FLUSH }
 
@@ -290,11 +297,14 @@ class OutboxRelayTest {
             super(null);
         }
 
-        void add(ec.barriomarket.order.domain.event.DomainEvent event) {
+        void add(String topic) {
             long id = ++sequence;
-            rows.put(id, new OutboxRecord(id, event.eventId(), event.orderId().value(), event.tenantId(),
-                    mapper.eventType(event), OutboxTopics.topicFor(event), mapper.toJson(mapper.toAvro(event)),
-                    "corr-" + id, event.occurredAt(), 0));
+            UUID eventId = UUID.randomUUID();
+            Instant occurredAt = NOW.minusSeconds(1);
+            SampleEvent event = SampleEvent.newBuilder().setEventId(eventId.toString()).setTenantId(TENANT)
+                    .setAmount("1.50").setOccurredAt(occurredAt).build();
+            rows.put(id, new OutboxRecord(id, eventId, UUID.randomUUID(), TENANT, AvroJsonCodec.eventType(event),
+                    topic, codec.toJson(event), "corr-" + id, occurredAt, 0));
         }
 
         OutboxRecord row(long id) {
@@ -315,7 +325,7 @@ class OutboxRelayTest {
 
         @Override
         public boolean tryAdvisoryLock(long key) {
-            assertThat(key).isEqualTo(OutboxRelay.ADVISORY_LOCK_KEY);
+            assertThat(key).isEqualTo(IDENTITY.advisoryLockKey());
             return lockAvailable;
         }
 

@@ -1,6 +1,5 @@
-package ec.barriomarket.order.adapters.out.messaging;
+package ec.barriomarket.shared.outbox;
 
-import ec.barriomarket.order.adapters.common.Correlation;
 import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -35,35 +34,41 @@ import java.util.concurrent.TimeoutException;
  * already failed future (for example metadata timeouts while Kafka is down), so a cycle waits at most
  * one max.block.ms.
  *
- * <p>The relay runs outside any request, so while it sends and checks a row it puts the trace of
- * that row (correlation id, order id, tenant and event id) in the MDC, and every published event is
- * logged at INFO with its topic, partition and offset.
+ * <p>The record key is the tenant id and the headers are eventId, eventType, tenantId, the aggregate
+ * id (named by {@link OutboxIdentity#aggregateName()}) and correlationId. The relay runs outside any
+ * request, so while it sends and checks a row it puts the trace of that row in the MDC, and every
+ * published event is logged at INFO with its topic, partition and offset.
  */
 public class OutboxRelay {
 
-    /** Arbitrary constant shared by every replica: "BMORDER" in ASCII. */
-    static final long ADVISORY_LOCK_KEY = 0x424D4F52444552L;
+    /** MDC keys and Kafka header names of the trace. */
+    public static final String CORRELATION_ID = "correlationId";
+    public static final String TENANT_ID = "tenantId";
+    public static final String EVENT_ID = "eventId";
+    public static final String EVENT_TYPE = "eventType";
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
 
     private final OutboxStore store;
-    private final AvroEventMapper mapper;
+    private final OutboxPayloadCodec codec;
     private final Producer<String, Object> producer;
     private final TransactionTemplate transaction;
     private final OutboxMetrics metrics;
     private final Clock clock;
+    private final OutboxIdentity identity;
     private final int batchSize;
     private final Duration resultTimeout;
 
-    public OutboxRelay(OutboxStore store, AvroEventMapper mapper, Producer<String, Object> producer,
-                       TransactionTemplate transaction, OutboxMetrics metrics, Clock clock, int batchSize,
-                       Duration resultTimeout) {
+    public OutboxRelay(OutboxStore store, OutboxPayloadCodec codec, Producer<String, Object> producer,
+                       TransactionTemplate transaction, OutboxMetrics metrics, Clock clock, OutboxIdentity identity,
+                       int batchSize, Duration resultTimeout) {
         this.store = store;
-        this.mapper = mapper;
+        this.codec = codec;
         this.producer = producer;
         this.transaction = transaction;
         this.metrics = metrics;
         this.clock = clock;
+        this.identity = identity;
         this.batchSize = batchSize;
         this.resultTimeout = resultTimeout;
     }
@@ -91,7 +96,7 @@ public class OutboxRelay {
     }
 
     private RelayResult relayInTransaction() {
-        if (!store.tryAdvisoryLock(ADVISORY_LOCK_KEY)) {
+        if (!store.tryAdvisoryLock(identity.advisoryLockKey())) {
             return RelayResult.LOCKED_BY_OTHER_REPLICA;
         }
         List<OutboxRecord> batch = store.lockPendingBatch(batchSize);
@@ -122,6 +127,7 @@ public class OutboxRelay {
         Instant now = clock.instant();
         List<Long> published = new ArrayList<>();
         boolean failed = false;
+        String aggregate = identity.aggregateName();
         for (int i = 0; i < batch.size(); i++) {
             OutboxRecord row = batch.get(i);
             Delivery delivery;
@@ -134,16 +140,17 @@ public class OutboxRelay {
             }
             try (RowMdc ignored = new RowMdc(row)) {
                 if (delivery.error() != null) {
-                    log.warn("Outbox event not published: eventType={} eventId={} orderId={} topic={} error={}",
-                            row.eventType(), row.eventId(), row.aggregateId(), row.topic(), delivery.error().toString());
+                    log.warn("Outbox event not published: eventType={} eventId={} {}={} topic={} error={}",
+                            row.eventType(), row.eventId(), aggregate, row.aggregateId(), row.topic(),
+                            delivery.error().toString());
                     store.recordFailure(row.id(), delivery.error().toString());
                     failed = true;
                     break;
                 }
                 published.add(row.id());
                 metrics.recordPublished(row.occurredAt(), now);
-                log.info("Outbox event published: eventType={} eventId={} orderId={} topic={} partition={} offset={}",
-                        row.eventType(), row.eventId(), row.aggregateId(), row.topic(),
+                log.info("Outbox event published: eventType={} eventId={} {}={} topic={} partition={} offset={}",
+                        row.eventType(), row.eventId(), aggregate, row.aggregateId(), row.topic(),
                         delivery.metadata().partition(), delivery.metadata().offset());
             }
         }
@@ -152,14 +159,16 @@ public class OutboxRelay {
     }
 
     private ProducerRecord<String, Object> toProducerRecord(OutboxRecord row) {
-        SpecificRecord value = mapper.fromJson(row.eventType(), row.payload());
+        SpecificRecord value = codec.fromJson(row.eventType(), row.payload());
         ProducerRecord<String, Object> record = new ProducerRecord<>(row.topic(), row.tenantId(), value);
-        record.headers().add(header("eventId", row.eventId().toString()));
-        record.headers().add(header("eventType", row.eventType()));
-        record.headers().add(header("tenantId", row.tenantId()));
-        record.headers().add(header("orderId", row.aggregateId().toString()));
+        record.headers().add(header(EVENT_ID, row.eventId().toString()));
+        record.headers().add(header(EVENT_TYPE, row.eventType()));
+        record.headers().add(header(TENANT_ID, row.tenantId()));
+        if (!TENANT_ID.equals(identity.aggregateName())) {
+            record.headers().add(header(identity.aggregateName(), row.aggregateId().toString()));
+        }
         if (row.correlationId() != null) {
-            record.headers().add(header("correlationId", row.correlationId()));
+            record.headers().add(header(CORRELATION_ID, row.correlationId()));
         }
         return record;
     }
@@ -186,16 +195,18 @@ public class OutboxRelay {
     }
 
     /** Puts the trace of an outbox row in the MDC and restores the previous MDC on close. */
-    private static final class RowMdc implements AutoCloseable {
+    private final class RowMdc implements AutoCloseable {
 
         private final Map<String, String> previous;
 
         RowMdc(OutboxRecord row) {
             previous = MDC.getCopyOfContextMap();
-            put(Correlation.MDC_KEY, row.correlationId());
-            put(Correlation.MDC_ORDER_ID, row.aggregateId().toString());
-            put(Correlation.MDC_TENANT_ID, row.tenantId());
-            put(Correlation.MDC_EVENT_ID, row.eventId().toString());
+            put(CORRELATION_ID, row.correlationId());
+            put(TENANT_ID, row.tenantId());
+            put(EVENT_ID, row.eventId().toString());
+            if (!TENANT_ID.equals(identity.aggregateName())) {
+                put(identity.aggregateName(), row.aggregateId().toString());
+            }
         }
 
         private static void put(String key, String value) {

@@ -1,4 +1,4 @@
-package ec.barriomarket.order.adapters.out.messaging;
+package ec.barriomarket.shared.outbox;
 
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;

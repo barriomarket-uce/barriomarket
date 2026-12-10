@@ -1,4 +1,4 @@
-package ec.barriomarket.order.adapters.in.rest;
+package ec.barriomarket.shared.web;
 
 import java.util.Optional;
 
@@ -13,8 +13,8 @@ public enum Group {
     CUSTOMER,
     COURIER;
 
-    /** The group with that exact name; empty for names this service does not know. */
-    static Optional<Group> fromName(String name) {
+    /** The group with that exact name; empty for names this platform does not know. */
+    public static Optional<Group> fromName(String name) {
         for (Group group : values()) {
             if (group.name().equals(name)) {
                 return Optional.of(group);

@@ -1,9 +1,12 @@
-package ec.barriomarket.order.adapters.out.messaging;
+package ec.barriomarket.shared.outbox;
 
 import java.time.Instant;
 import java.util.UUID;
 
-/** One row of order_write.outbox_events. {@code id} is null until inserted. */
+/**
+ * One row of the outbox_events table of a service schema. {@code id} is null until inserted.
+ * {@code aggregateId} is the id of the aggregate that raised the event (order, tenant...).
+ */
 public record OutboxRecord(
         Long id,
         UUID eventId,

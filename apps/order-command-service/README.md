@@ -20,9 +20,9 @@ ec.barriomarket.order
 │   └── out       OrderRepository, DomainEventPublisher
 ├── application   One service per use case (no Spring annotations)
 └── adapters
-    ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context, correlation id
+    ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context (RBAC and correlation id from libs/java/web-identity)
     ├── out/persistence   JPA entities with @Version, OrderRepositoryAdapter
-    ├── out/messaging     Outbox (Avro JSON payload), OutboxRelay, OutboxCleanup, metrics
+    ├── out/messaging     Outbox writes (Avro JSON payload), topic routing; relay, cleanup and metrics from libs/java/outbox
     └── config            Bean wiring and the transactional decorators (TransactionTemplate)
 ```
 

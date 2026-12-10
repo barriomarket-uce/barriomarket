@@ -1,6 +1,7 @@
-package ec.barriomarket.order.adapters.out.messaging;
+package ec.barriomarket.shared.outbox;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -11,7 +12,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
-/** JDBC access to order_write.outbox_events. */
+/**
+ * JDBC access to the outbox_events table of the service schema (the default schema of the
+ * connection). The DDL is the same in every service; see the README of this library.
+ */
 public class OutboxStore {
 
     private static final int MAX_ERROR_LENGTH = 2000;
@@ -22,7 +26,11 @@ public class OutboxStore {
         this.jdbc = jdbc;
     }
 
+    /** Stores an event row; must run in the transaction that stores the aggregate. */
     public void insert(OutboxRecord r) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Outbox writes must run in the transaction that stores the aggregate");
+        }
         jdbc.sql("""
                         INSERT INTO outbox_events (event_id, aggregate_id, tenant_id, event_type, topic, payload,
                                                    correlation_id, occurred_at)

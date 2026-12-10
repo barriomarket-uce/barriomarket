@@ -18,6 +18,7 @@ apps/**/coverage
 apps/**/.venv
 libs/**/node_modules
 libs/**/dist
+libs/**/target
 **/*.md
 **/.git
 **/*.test.*
