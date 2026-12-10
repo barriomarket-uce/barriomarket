@@ -20,7 +20,11 @@
       "cache": true,
       "dependsOn": ["build"],
       "inputs": ["default", "javaShared"],
-      "outputs": ["{projectRoot}/target/surefire-reports"],
+      "outputs": [
+        "{projectRoot}/target/surefire-reports",
+        "{projectRoot}/target/site/jacoco",
+        "{projectRoot}/target/jacoco.exec"
+      ],
       "options": {
         "task": "test -B"
       }
