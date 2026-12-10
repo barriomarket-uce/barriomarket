@@ -1,0 +1,40 @@
+package ec.barriomarket.order.domain.model;
+
+import ec.barriomarket.order.domain.service.OrderPricingPolicy;
+
+import java.time.Instant;
+import java.util.List;
+
+/** Builders shared by the unit tests. */
+public final class OrderFixtures {
+
+    public static final Instant NOW = Instant.parse("2026-12-10T15:00:00Z");
+    public static final String TENANT = "tenant-1";
+    public static final String CUSTOMER = "customer-1";
+    public static final GeoPoint PICKUP = new GeoPoint(-0.2105, -78.4910);
+    public static final DeliveryAddress ADDRESS =
+            new DeliveryAddress("Av. Amazonas N24-03", "Blue door", new GeoPoint(-0.1807, -78.4678));
+
+    private OrderFixtures() {
+    }
+
+    public static List<OrderLine> lines() {
+        return List.of(
+                new OrderLine("SKU-1", "Empanada de viento", Money.of("1.50"), 4),
+                new OrderLine("SKU-2", "Colada morada", Money.of("2.25"), 2));
+    }
+
+    public static Order newOrder() {
+        return Order.create(OrderId.newId(), TENANT, CUSTOMER, lines(), Money.of("1.00"), Money.of("0.50"),
+                PICKUP, ADDRESS, new OrderPricingPolicy(), NOW);
+    }
+
+    /** A stored order in the given status and version, without pending events. */
+    public static Order storedOrder(OrderStatus status, long version) {
+        Order created = newOrder();
+        Order.Snapshot s = created.snapshot();
+        return Order.rehydrate(new Order.Snapshot(s.id(), s.tenantId(), s.customerId(), s.lines(), s.deliveryFee(),
+                s.discount(), s.total(), s.pickup(), s.deliveryAddress(), status, null, null, s.createdAt(),
+                s.updatedAt(), version));
+    }
+}
