@@ -8,7 +8,8 @@
 #      infra/sql/bm-schemas.sql inside the cluster (13 schemas, one role per service).
 #   6. Unless --infra-only: deploys the platform (deploy-platform.sh), the backup CronJob,
 #      the gateway identity (Kong jwt credential with the Cognito access-token key, shared
-#      KongPlugins and the bm-apps ingress NetworkPolicy, ADR-014), the microservices (Helm)
+#      KongPlugins and the bm-apps ingress NetworkPolicy, ADR-014; pool, clients and demo tenant
+#      from the outputs of the persistent stack), the microservices (Helm)
 #      and runs the k6 smoke test through Kong. Each step is skipped with a warning while its
 #      script or values do not exist yet.
 # Always finish the cycle with scripts/academy/down.sh.
@@ -22,9 +23,10 @@ TF_DIR="${ROOT}/infra/terraform/envs/academy-ephemeral"
 SQL_DIR="${ROOT}/infra/sql"
 REGION="${AWS_REGION:-us-east-1}"
 STATE_KEY="academy-ephemeral/terraform.tfstate"
+PERSISTENT_TF_DIR="${ROOT}/infra/terraform/envs/academy-persistent"
+PERSISTENT_STATE_KEY="academy-persistent/terraform.tfstate"
 DEFAULT_K8S_VERSION="1.35"
 APP_NAMESPACE="bm-apps"
-USER_POOL_NAME="bm-academy-users"
 DB_NAME="barriomarket"
 # shellcheck source=scripts/academy/lib/seed-credentials.sh
 source "${SCRIPTS}/lib/seed-credentials.sh"
@@ -35,6 +37,8 @@ INFRA_ONLY=false
 TAG=""
 ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,n8n-orchestrator"
 APPS="$ALL_APPS"
+# Set to 1 when auth-tenant-service is deployed: the smoke test then checks the tenant API
+SMOKE_TENANTS=0
 
 log() { printf '[up] %s\n' "$*"; }
 warn() { printf '[up] WARN: %s\n' "$*" >&2; }
@@ -330,18 +334,23 @@ phase_end
 
 # --- 7. Gateway identity (ADR-014) ---------------------------------------------------
 phase_start "Gateway identity"
-# The pool and its app clients live in the persistent stack (bootstrap.sh); they are found by
-# name so up.sh does not need the persistent Terraform state.
-USER_POOL_ID="$(aws cognito-idp list-user-pools --region "$REGION" --max-results 60 \
-  --query "UserPools[?Name=='${USER_POOL_NAME}'].Id | [0]" --output text | tr -d '\r')"
-[[ -n "$USER_POOL_ID" && "$USER_POOL_ID" != "None" ]] ||
-  fail "Cognito user pool ${USER_POOL_NAME} not found. Run bash scripts/academy/bootstrap.sh first."
-client_id_of() {
-  aws cognito-idp list-user-pool-clients --region "$REGION" --user-pool-id "$USER_POOL_ID" --max-results 60 \
-    --query "UserPoolClients[?ClientName=='$1'].ClientId | [0]" --output text | tr -d '\r'
-}
-BM_API_CLIENT_ID="$(client_id_of bm-api)"
-BM_ADMIN_CLIENT_ID="$(client_id_of bm-admin)"
+# The pool, its app clients and the demo tenant id are outputs of the persistent stack
+# (bootstrap.sh), read from its S3 state: one source for up.sh, Kong and auth-tenant-service.
+# Run from the stack directory so native Windows terraform.exe never receives a POSIX path.
+cd "$PERSISTENT_TF_DIR"
+terraform init -input=false -reconfigure \
+  -backend-config="bucket=${STATE_BUCKET}" \
+  -backend-config="key=${PERSISTENT_STATE_KEY}" \
+  -backend-config="region=${REGION}" \
+  -backend-config="use_lockfile=true" >/dev/null
+persistent_output() { terraform output -raw "$1" 2>/dev/null | tr -d '\r' || true; }
+USER_POOL_ID="$(persistent_output user_pool_id)"
+BM_API_CLIENT_ID="$(persistent_output bm_api_client_id)"
+BM_ADMIN_CLIENT_ID="$(persistent_output bm_admin_client_id)"
+DEMO_TENANT_ID="$(persistent_output demo_tenant_id)"
+cd "$ROOT"
+[[ -n "$USER_POOL_ID" && -n "$BM_API_CLIENT_ID" && -n "$BM_ADMIN_CLIENT_ID" && -n "$DEMO_TENANT_ID" ]] ||
+  fail "Outputs of the persistent stack not found (user_pool_id, bm_api_client_id, bm_admin_client_id, demo_tenant_id). Run bash scripts/academy/bootstrap.sh first."
 COGNITO_ISSUER="https://cognito-idp.${REGION}.amazonaws.com/${USER_POOL_ID}"
 SMOKE_CUSTOMER_PASSWORD="$(seed_store_get demo-customer)"
 SMOKE_OWNER_PASSWORD="$(seed_store_get demo-owner)"
@@ -396,10 +405,16 @@ else
       image_repo="${REGISTRY}/barriomarket/${app}"
       image_tag="$TAG"
     fi
+    extra_values=()
+    if [[ "$app" == "auth-tenant-service" ]]; then
+      # Cognito pool of the persistent stack and the demo tenant of its seed users (Flyway placeholder)
+      extra_values=(--set-string env.USER_POOL_ID="$USER_POOL_ID" --set-string env.DEMO_TENANT_ID="$DEMO_TENANT_ID")
+      SMOKE_TENANTS=1
+    fi
     (cd "$ROOT" && helm upgrade --install "$app" infra/helm/bm-service -n "$APP_NAMESPACE" \
       -f "infra/helm/values/academy/${app}.yaml" \
       --set image.repository="$image_repo" \
-      --set image.tag="$image_tag" --wait --timeout 6m)
+      --set image.tag="$image_tag" "${extra_values[@]}" --wait --timeout 6m)
   done
 fi
 phase_end
@@ -412,6 +427,7 @@ SMOKE="infra/k6/smoke.js"
 export COGNITO_REGION="$REGION" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID"
 export SMOKE_CUSTOMER_USERNAME=demo-customer SMOKE_CUSTOMER_PASSWORD
 export SMOKE_OWNER_USERNAME=demo-owner SMOKE_OWNER_PASSWORD
+export SMOKE_TENANTS
 if [[ ! -f "${ROOT}/${SMOKE}" ]] || ! command -v k6 >/dev/null 2>&1; then
   warn "k6 or ${SMOKE} not available; smoke test skipped."
 elif ! kubectl -n bm-edge get svc kong-kong-proxy >/dev/null 2>&1; then
