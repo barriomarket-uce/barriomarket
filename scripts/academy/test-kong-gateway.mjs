@@ -1,0 +1,225 @@
+// Local test of the Kong gateway configuration (ADR-014) with kong:3.9.5 in Docker, DB-less.
+// No AWS involved: a throw-away RSA key pair plays the Cognito access-token key, a second one
+// the ID-token key. The plugins come from infra/kong/gateway-plugins.mjs, so the Lua of the
+// post-function is the same file the cluster loads (infra/kong/claims-to-headers.lua).
+//
+//   node scripts/academy/test-kong-gateway.mjs
+//
+// Requires Docker. Uses host ports 18000 (Kong proxy) and an ephemeral port for the echo
+// upstream, reached from the container through host.docker.internal.
+import { execFileSync } from 'node:child_process';
+import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CONSUMER, pluginConfigs, RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
+
+const KONG_IMAGE = 'kong:3.9.5';
+const CONTAINER = `bm-kong-test-${process.pid}`;
+const PROXY_PORT = 18000;
+const PROXY = `http://localhost:${PROXY_PORT}`;
+const ISSUER = 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_LocalTest';
+const API_CLIENT = 'localapiclient0000000000001';
+const ADMIN_CLIENT = 'localadminclient000000000001';
+const TENANT = '4c89b905-7152-43d5-b67d-faed95558432';
+const CORS_ORIGIN = 'http://localhost:5173';
+const BURST = RATE_LIMIT_PER_SECOND * 3;
+
+const accessKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const idKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+function b64url(value) {
+  return Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
+}
+
+function sign(claims, key = accessKey.privateKey, kid = 'access-kid') {
+  const unsigned = `${b64url({ alg: 'RS256', kid })}.${b64url(claims)}`;
+  const signature = createSign('RSA-SHA256').update(unsigned).sign(key).toString('base64url');
+  return `${unsigned}.${signature}`;
+}
+
+function accessClaims(overrides = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    sub: randomUUID(),
+    iss: ISSUER,
+    token_use: 'access',
+    client_id: API_CLIENT,
+    scope: 'aws.cognito.signin.user.admin',
+    'cognito:groups': ['CUSTOMER'],
+    tenant_id: TENANT,
+    iat: now,
+    exp: now + 600,
+    ...overrides,
+  };
+}
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+
+async function call(token, headers = {}) {
+  const response = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}/acceptance`, {
+    method: 'POST',
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
+  });
+  const text = await response.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  return { status: response.status, body, headers: response.headers };
+}
+
+function startEcho() {
+  return new Promise((resolve) => {
+    const server = createServer((request, response) => {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ headers: request.headers }));
+    });
+    server.listen(0, '0.0.0.0', () => resolve(server));
+  });
+}
+
+function declarativeConfig(upstreamPort) {
+  const plugins = Object.values(pluginConfigs(API_CLIENT, ADMIN_CLIENT)).map(({ plugin, config }) => ({
+    name: plugin,
+    config,
+  }));
+  return {
+    _format_version: '3.0',
+    services: [
+      {
+        name: 'order-command-service',
+        url: `http://host.docker.internal:${upstreamPort}`,
+        routes: [
+          {
+            name: 'orders',
+            paths: ['/api/v1/orders'],
+            strip_path: false,
+            plugins: [
+              ...plugins,
+              { name: 'cors', config: { origins: [CORS_ORIGIN], credentials: false, max_age: 600 } },
+            ],
+          },
+        ],
+      },
+    ],
+    consumers: [
+      {
+        username: CONSUMER,
+        jwt_secrets: [
+          {
+            key: ISSUER,
+            algorithm: 'RS256',
+            rsa_public_key: accessKey.publicKey.export({ type: 'spki', format: 'pem' }),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+async function waitForKong() {
+  for (let i = 0; i < 60; i += 1) {
+    try {
+      const response = await fetch(`${PROXY}/`);
+      if (response.status === 404) return;
+    } catch {
+      // not listening yet
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`Kong did not start: ${execFileSync('docker', ['logs', CONTAINER], { encoding: 'utf8' })}`);
+}
+
+async function run() {
+  const echo = await startEcho();
+  const dir = mkdtempSync(join(tmpdir(), 'bm-kong-'));
+  writeFileSync(join(dir, 'kong.json'), JSON.stringify(declarativeConfig(echo.address().port), null, 2));
+  try {
+    execFileSync('docker', [
+      'run', '-d', '--name', CONTAINER, '-p', `${PROXY_PORT}:8000`,
+      '--add-host', 'host.docker.internal:host-gateway',
+      '-v', `${dir}:/kong:ro`,
+      '-e', 'KONG_DATABASE=off',
+      '-e', 'KONG_DECLARATIVE_CONFIG=/kong/kong.json',
+      '-e', 'KONG_UNTRUSTED_LUA_SANDBOX_REQUIRES=cjson.safe',
+      '-e', 'KONG_PROXY_ERROR_LOG=/dev/stderr',
+      KONG_IMAGE,
+    ], { stdio: 'ignore' });
+    await waitForKong();
+
+    const sub = randomUUID();
+    const valid = await call(sign(accessClaims({ sub })), {
+      'X-Tenant-Id': 'spoofed-tenant',
+      'X-User-Id': 'spoofed-user',
+      'X-User-Groups': 'GLOBAL_ADMIN',
+      'X-User-Scope': 'spoofed',
+    });
+    const seen = valid.body?.headers ?? {};
+    check('valid access token -> 200', valid.status === 200, `status ${valid.status}`);
+    check('X-Tenant-Id comes from the claim', seen['x-tenant-id'] === TENANT, seen['x-tenant-id']);
+    check('X-User-Id comes from sub', seen['x-user-id'] === sub, seen['x-user-id']);
+    check('X-User-Groups comes from cognito:groups', seen['x-user-groups'] === 'CUSTOMER', seen['x-user-groups']);
+    check('X-User-Scope comes from scope', seen['x-user-scope'] === 'aws.cognito.signin.user.admin');
+
+    const multi = await call(sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER', 'TENANT_STAFF'] })));
+    check('several groups are comma separated', multi.body?.headers?.['x-user-groups'] === 'TENANT_OWNER,TENANT_STAFF');
+
+    const admin = await call(sign(accessClaims({ client_id: ADMIN_CLIENT, tenant_id: undefined, 'cognito:groups': ['GLOBAL_ADMIN'] })), {
+      'X-Tenant-Id': 'spoofed-tenant',
+    });
+    check('bm-admin token -> 200', admin.status === 200, `status ${admin.status}`);
+    check('no tenant claim -> spoofed X-Tenant-Id removed', admin.body?.headers?.['x-tenant-id'] === undefined);
+
+    check('no token -> 401', (await call(undefined)).status === 401);
+    const idToken = sign({ ...accessClaims(), token_use: 'id', aud: API_CLIENT, client_id: undefined }, idKey.privateKey, 'id-kid');
+    check('ID token (ID-token key) -> 401', (await call(idToken)).status === 401);
+    const idUse = await call(sign(accessClaims({ token_use: 'id' })));
+    check('token_use id with the access key -> 401', idUse.status === 401, JSON.stringify(idUse.body));
+    const foreign = await call(sign(accessClaims({ client_id: 'someotherclient' })));
+    check('unknown client_id -> 401', foreign.status === 401, JSON.stringify(foreign.body));
+    const expired = await call(sign(accessClaims({ exp: Math.floor(Date.now() / 1000) - 60 })));
+    check('expired token -> 401', expired.status === 401);
+    const otherIssuer = await call(sign(accessClaims({ iss: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Other' })));
+    check('unknown issuer -> 401', otherIssuer.status === 401);
+    const query = await fetch(`${PROXY}/api/v1/orders/x/acceptance?jwt=${sign(accessClaims())}`, { method: 'POST' });
+    check('token in the query string is ignored -> 401', query.status === 401);
+
+    const preflight = await fetch(`${PROXY}/api/v1/orders`, {
+      method: 'OPTIONS',
+      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' },
+    });
+    check('CORS preflight from the dev origin', preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+
+    await new Promise((r) => setTimeout(r, 1100));
+    const token = sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER'] }));
+    const burst = await Promise.all(Array.from({ length: BURST }, () => call(token)));
+    const limited = burst.filter((r) => r.status === 429).length;
+    check(`burst of ${BURST} requests -> 429 above ${RATE_LIMIT_PER_SECOND}/s`, limited > 0, `${limited} x 429`);
+  } finally {
+    try {
+      const logs = execFileSync('docker', ['logs', CONTAINER], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      if (results.some((r) => !r.ok)) console.log(logs.split('\n').filter((l) => /error|lua/i.test(l)).slice(-20).join('\n'));
+    } catch {
+      // container may not exist
+    }
+    execFileSync('docker', ['rm', '-f', CONTAINER], { stdio: 'ignore' });
+    echo.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(`\n${results.length - failed}/${results.length} checks passed`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

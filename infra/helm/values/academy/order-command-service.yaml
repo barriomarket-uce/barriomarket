@@ -61,3 +61,16 @@ hpa:
 # With a single replica, minAvailable 1 would block node drains. PROD replicas and PDB: BM-25.
 pdb:
   enabled: false
+
+# Public route through Kong (ADR-010, ADR-014): only the order commands; actuator and metrics
+# have no route. The shared plugins are applied by up.sh (infra/kong/gateway-plugins.mjs):
+# jwt (Cognito access tokens), claims -> identity headers, rate limit 100 req/s per IP.
+ingress:
+  enabled: true
+  paths:
+    - path: /api/v1/orders
+      pathType: Prefix
+  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  cors:
+    # Development front ends (Vite and Next.js dev servers).
+    origins: ["http://localhost:5173", "http://localhost:3000"]

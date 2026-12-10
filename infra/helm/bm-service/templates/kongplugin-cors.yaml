@@ -1,0 +1,21 @@
+{{- if and .Values.ingress.enabled .Values.ingress.cors.origins }}
+# CORS for the browser origins allowed to call this service through Kong.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: {{ .Release.Name }}-cors
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "bm-service.labels" . | nindent 4 }}
+  annotations:
+    kubernetes.io/ingress.class: {{ .Values.ingress.className }}
+plugin: cors
+config:
+  origins:
+    {{- toYaml .Values.ingress.cors.origins | nindent 4 }}
+  methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+  headers: [Authorization, Content-Type, X-Correlation-Id]
+  exposed_headers: [Location, X-Correlation-Id]
+  credentials: false
+  max_age: {{ .Values.ingress.cors.maxAge }}
+{{- end }}

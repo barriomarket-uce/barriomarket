@@ -1,0 +1,25 @@
+# Ingress isolation of the microservices (ADR-010, ADR-014). Identity headers (X-Tenant-Id,
+# X-User-Id, X-User-Groups) are trusted only because Kong sets them, so pods in bm-apps accept
+# traffic only from:
+#   - bm-edge: Kong, after the jwt and claims plugins;
+#   - bm-apps: service-to-service calls (gRPC) and Jobs of the namespace;
+#   - bm-observability: Prometheus of kube-prometheus-stack (deploy-platform.sh) scraping metrics.
+# kubectl port-forward and kubelet probes do not go through the pod network policy, so demos
+# and health checks keep working. Enforced by the VPC CNI network policy agent
+# (enableNetworkPolicy). Applied by scripts/academy/up.sh.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-edge-apps-and-monitoring
+  namespace: bm-apps
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [bm-edge, bm-apps, bm-observability]

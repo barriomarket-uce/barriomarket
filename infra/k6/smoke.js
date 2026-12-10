@@ -1,0 +1,181 @@
+// Smoke test of an AWS Academy environment through Kong (ADR-014), run by scripts/academy/up.sh
+// after the microservices are deployed. In QA a failure is a warning; in PROD it fails up.sh.
+//
+// Signs in two seed users of the demo tenant with Cognito InitiateAuth (bm-api client) and checks:
+//   - HU-01 commands through Kong: create (CUSTOMER) -> 201, then payment-confirmation,
+//     acceptance and ready (TENANT_OWNER) -> 204;
+//   - no token -> 401; an ID token -> 401 (Kong only holds the access-token key);
+//   - CUSTOMER on acceptance -> 403 (RBAC of order-command-service);
+//   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
+//
+// Environment (credentials are read from the environment, never from -e, and never printed):
+//   BASE_URL (Kong proxy, e.g. http://localhost:18080), COGNITO_REGION (us-east-1),
+//   COGNITO_CLIENT_ID (bm-api), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
+//   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3).
+import http from 'k6/http';
+import { check, fail } from 'k6';
+import encoding from 'k6/encoding';
+import { Counter, Gauge } from 'k6/metrics';
+
+const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
+const REGION = __ENV.COGNITO_REGION || 'us-east-1';
+const RATE_LIMIT_PER_SECOND = 100; // infra/kong/gateway-plugins.mjs
+const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
+const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
+
+export const options = {
+  vus: 1,
+  iterations: 1,
+  batch: BURST_SIZE,
+  batchPerHost: BURST_SIZE,
+  thresholds: { checks: ['rate==1'] },
+};
+
+function env(name) {
+  const value = __ENV[name];
+  if (!value) fail(`${name} is not set`);
+  return value;
+}
+
+function signIn(usernameVar, passwordVar) {
+  const response = http.post(
+    `https://cognito-idp.${REGION}.amazonaws.com/`,
+    JSON.stringify({
+      AuthFlow: 'USER_PASSWORD_AUTH',
+      ClientId: env('COGNITO_CLIENT_ID'),
+      AuthParameters: { USERNAME: env(usernameVar), PASSWORD: env(passwordVar) },
+    }),
+    {
+      headers: {
+        'Content-Type': 'application/x-amz-json-1.1',
+        'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
+      },
+      tags: { name: 'cognito-initiate-auth' },
+    },
+  );
+  if (response.status !== 200) fail(`InitiateAuth for ${__ENV[usernameVar]} returned ${response.status}`);
+  const result = response.json('AuthenticationResult');
+  if (!result) fail(`InitiateAuth for ${__ENV[usernameVar]} returned a challenge`);
+  return { access: result.AccessToken, id: result.IdToken };
+}
+
+function claims(token) {
+  return JSON.parse(encoding.b64decode(token.split('.')[1], 'rawurl', 's'));
+}
+
+export function setup() {
+  const customer = signIn('SMOKE_CUSTOMER_USERNAME', 'SMOKE_CUSTOMER_PASSWORD');
+  const owner = signIn('SMOKE_OWNER_USERNAME', 'SMOKE_OWNER_PASSWORD');
+  const customerClaims = claims(customer.access);
+  const ownerClaims = claims(owner.access);
+  check(customerClaims, {
+    'customer token: token_use=access': (c) => c.token_use === 'access',
+    'customer token: group CUSTOMER': (c) => (c['cognito:groups'] || []).includes('CUSTOMER'),
+    'customer token: tenant_id claim': (c) => typeof c.tenant_id === 'string' && c.tenant_id.length > 0,
+  });
+  check(ownerClaims, {
+    'owner token: group TENANT_OWNER': (c) => (c['cognito:groups'] || []).includes('TENANT_OWNER'),
+    'owner token: same tenant as the customer': (c) => c.tenant_id === customerClaims.tenant_id,
+  });
+  return { customer, owner };
+}
+
+function post(path, token, body, name) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return http.post(`${BASE_URL}${path}`, body === undefined ? null : JSON.stringify(body), {
+    headers,
+    tags: { name },
+    responseCallback: http.expectedStatuses({ min: 200, max: 499 }),
+  });
+}
+
+const ORDER = {
+  lines: [{ productId: 'SKU-SMOKE-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
+  deliveryFee: 1.5,
+  discount: 0,
+  pickup: { lat: -0.1807, lon: -78.4678 },
+  deliveryAddress: { street: 'Av. Amazonas N24-03', reference: 'k6 smoke', lat: -0.1865, lon: -78.4805 },
+};
+
+// One gauge per step with the last HTTP status, so handleSummary can print what was observed.
+const STEPS = {
+  create: 'create (CUSTOMER)',
+  'payment-confirmation': 'payment-confirmation (TENANT_OWNER)',
+  acceptance: 'acceptance (TENANT_OWNER)',
+  ready: 'ready (TENANT_OWNER)',
+  no_token: 'create without token',
+  id_token: 'create with an ID token',
+  forbidden: 'acceptance by CUSTOMER',
+};
+const statusGauges = Object.fromEntries(
+  Object.keys(STEPS).map((key) => [key, new Gauge(`smoke_status_${key.replace(/-/g, '_')}`)]),
+);
+const burstSent = new Counter('smoke_burst_requests');
+const burst429 = new Counter('smoke_burst_429');
+
+function record(key, response) {
+  statusGauges[key].add(response.status);
+}
+
+export default function smoke({ customer, owner }) {
+  const created = post('/api/v1/orders', customer.access, ORDER, 'create');
+  record('create', created);
+  if (!check(created, { 'create -> 201': (r) => r.status === 201 })) return;
+  const orderId = created.json('orderId');
+
+  for (const step of ['payment-confirmation', 'acceptance', 'ready']) {
+    const response = post(`/api/v1/orders/${orderId}/${step}`, owner.access, undefined, step);
+    record(step, response);
+    check(response, { [`${step} -> 204`]: (r) => r.status === 204 });
+  }
+
+  const anonymous = post('/api/v1/orders', null, ORDER, 'no-token');
+  record('no_token', anonymous);
+  check(anonymous, { 'no token -> 401': (r) => r.status === 401 });
+
+  const withIdToken = post('/api/v1/orders', customer.id, ORDER, 'id-token');
+  record('id_token', withIdToken);
+  check(withIdToken, { 'ID token -> 401': (r) => r.status === 401 });
+
+  const forbidden = post(`/api/v1/orders/${orderId}/acceptance`, customer.access, undefined, 'forbidden');
+  record('forbidden', forbidden);
+  check(forbidden, { 'CUSTOMER on acceptance -> 403': (r) => r.status === 403 });
+
+  // Burst: acceptance of random ids as the owner (404 from the service until Kong answers 429).
+  let limited = 0;
+  let sent = 0;
+  for (let round = 0; round < BURST_ROUNDS && limited === 0; round += 1) {
+    const requests = Array.from({ length: BURST_SIZE }, () => [
+      'POST',
+      `${BASE_URL}/api/v1/orders/${crypto.randomUUID()}/acceptance`,
+      null,
+      {
+        headers: { Authorization: `Bearer ${owner.access}` },
+        tags: { name: 'burst' },
+        responseCallback: http.expectedStatuses(404, 429),
+      },
+    ]);
+    const responses = http.batch(requests);
+    sent += responses.length;
+    limited += responses.filter((r) => r.status === 429).length;
+  }
+  burstSent.add(sent);
+  burst429.add(limited);
+  check(limited, { 'burst -> 429': (n) => n > 0 });
+}
+
+export function handleSummary(data) {
+  const checks = data.root_group.checks.concat(...data.root_group.groups.map((g) => g.checks));
+  const metric = (name, stat) => (data.metrics[name] ? data.metrics[name].values[stat] : undefined);
+  const lines = [`smoke against ${BASE_URL}`];
+  for (const [key, label] of Object.entries(STEPS)) {
+    lines.push(`  ${label}: ${metric(`smoke_status_${key.replace(/-/g, '_')}`, 'value') ?? 'not run'}`);
+  }
+  lines.push(
+    `  burst (limit ${RATE_LIMIT_PER_SECOND}/s): ${metric('smoke_burst_requests', 'count') ?? 0} requests, ${metric('smoke_burst_429', 'count') ?? 0} x 429`,
+  );
+  for (const c of checks) lines.push(`  [${c.fails === 0 ? 'ok' : 'FAIL'}] ${c.name}`);
+  lines.push('');
+  return { stdout: lines.join('\n') };
+}
