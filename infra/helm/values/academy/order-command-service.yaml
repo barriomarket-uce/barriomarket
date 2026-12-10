@@ -1,0 +1,63 @@
+# order-command-service on AWS Academy (chart infra/helm/bm-service).
+# up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml).
+containerPort: 8080
+
+env:
+  SPRING_PROFILES_ACTIVE: academy
+  KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
+  SCHEMA_REGISTRY_URL: http://apicurio-registry.bm-messaging.svc:8080/apis/ccompat/v7
+  # Same flags as the Dockerfile: 60% heap of the 512 MiB limit
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m"
+
+# DB_HOST, DB_NAME, DB_USER and DB_PASSWORD, created by up.sh (DB_PORT defaults to 5432)
+envFromSecrets:
+  - db-order-command-service
+
+resources:
+  requests:
+    cpu: 150m
+    memory: 384Mi
+  limits:
+    memory: 512Mi
+
+probes:
+  # Readiness includes the database, not Kafka: the outbox absorbs a broker outage
+  readiness:
+    enabled: true
+    type: http
+    path: /actuator/health/readiness
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 3
+  liveness:
+    enabled: true
+    type: http
+    path: /actuator/health/liveness
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  # Up to 5 + 36 x 5 s (about 3 min) for the JVM to start on a busy t3.medium
+  startup:
+    enabled: true
+    type: http
+    path: /actuator/health/liveness
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 36
+
+metrics:
+  enabled: true
+  path: /actuator/prometheus
+
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  cpuUtilization: 60
+
+# With a single replica, minAvailable 1 would block node drains. PROD replicas and PDB: BM-25.
+pdb:
+  enabled: false
