@@ -1,4 +1,5 @@
 data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:The stack always takes the first 2 zones (slice below); pinning zone names could select a zone that a given Learner Lab account cannot use.
   state = "available"
 }
 
@@ -10,6 +11,7 @@ locals {
 }
 
 module "vpc" {
+  #checkov:skip=CKV_TF_1:Terraform Registry source pinned by version; commit hashes apply to git sources only.
   source  = "terraform-aws-modules/vpc/aws"
   version = "~> 6.0"
 

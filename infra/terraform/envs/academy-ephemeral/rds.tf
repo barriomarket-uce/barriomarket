@@ -11,6 +11,7 @@ resource "aws_db_subnet_group" "this" {
 }
 
 resource "aws_security_group" "rds" {
+  #checkov:skip=CKV_AWS_382:RDS never initiates connections; the default all-egress rule is kept so Terraform does not fight AWS defaults, and ingress is limited to the EKS security group.
   name        = "${var.name}-rds"
   description = "PostgreSQL only from the EKS nodes"
   vpc_id      = module.vpc.vpc_id
@@ -37,6 +38,13 @@ resource "aws_security_group" "rds" {
 }
 
 resource "aws_db_instance" "this" {
+  #checkov:skip=CKV_AWS_157:Single-AZ by design (ADR-013): Multi-AZ doubles the hourly cost and the lab budget is capped at USD 20.
+  #checkov:skip=CKV_AWS_118:Enhanced monitoring needs a dedicated IAM role, which the Learner Lab does not allow creating.
+  #checkov:skip=CKV_AWS_129:CloudWatch log exports are billed per GB; the database lives only during an ephemeral cycle.
+  #checkov:skip=CKV2_AWS_30:Query logging needs a custom parameter group and CloudWatch exports; not worth the cost for a few-hour synthetic-data cycle.
+  #checkov:skip=CKV_AWS_161:Services authenticate with per-schema roles stored as Kubernetes Secrets; IAM auth would need IRSA, which the lab does not allow.
+  #checkov:skip=CKV_AWS_293:The instance is destroyed by down.sh at the end of every cycle; deletion protection would block it (a pg_dump backup runs first).
+  #checkov:skip=CKV_AWS_353:Performance Insights is disabled to keep the cycle within the lab budget.
   identifier                   = "${var.name}-pg"
   engine                       = "postgres"
   engine_version               = var.postgres_version
@@ -53,6 +61,7 @@ resource "aws_db_instance" "this" {
   vpc_security_group_ids       = [aws_security_group.rds.id]
   backup_retention_period      = 1
   skip_final_snapshot          = true
+  copy_tags_to_snapshot        = true
   deletion_protection          = false
   apply_immediately            = true
   auto_minor_version_upgrade   = true
