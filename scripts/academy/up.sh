@@ -419,12 +419,13 @@ elif ! kubectl -n bm-edge get svc kong-kong-proxy >/dev/null 2>&1; then
 elif [[ "$PROFILE" == "full" ]]; then
   lb="$(kubectl -n bm-edge get svc kong-kong-proxy -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
   log "Public gateway: http://${lb}"
-  (cd "$ROOT" && k6 run -e BASE_URL="http://${lb}" "$SMOKE")
+  (cd "$ROOT" && k6 run -e BASE_URL="http://${lb}" -e BURST_SIZE=300 "$SMOKE")
 else
   kubectl -n bm-edge port-forward svc/kong-kong-proxy 18080:80 >/dev/null 2>&1 &
   pf_pid=$!
   sleep 5
-  (cd "$ROOT" && k6 run -e BASE_URL="http://localhost:18080" "$SMOKE") || warn "Smoke test failed."
+  # A smaller burst in QA: kubectl port-forward refuses part of 300 parallel connections.
+  (cd "$ROOT" && k6 run -e BASE_URL="http://localhost:18080" -e BURST_SIZE=150 "$SMOKE") || warn "Smoke test failed."
   kill "$pf_pid" 2>/dev/null || true
 fi
 phase_end
