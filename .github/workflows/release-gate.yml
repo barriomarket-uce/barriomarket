@@ -11,7 +11,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [qa]
+    branches: [qa, test/BM-26-release-gate]
   workflow_dispatch:
 
 permissions:
