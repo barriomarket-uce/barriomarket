@@ -213,3 +213,22 @@ func TestRelayRunRefreshesBacklogAndStops(t *testing.T) {
 		t.Fatalf("published %v backlog refreshes %d", published, backlogs)
 	}
 }
+
+func TestRelayHandsTheOrderAndTraceOfEachRowToTheSink(t *testing.T) {
+	rows := outboxRows(2)
+	rows[0].OrderID, rows[0].CorrelationID, rows[0].CausationID = "o1", "corr-o1", "evt-o1"
+	store := &fakeOutboxStore{rows: rows}
+	sink := &fakeSink{failAt: -1}
+	if _, err := newRelayService(store, sink, &fakeOutboxMetrics{}).RelayOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.received) != 2 {
+		t.Fatalf("sink received %d rows", len(sink.received))
+	}
+	if got := sink.received[0]; got.OrderID != "o1" || got.CorrelationID != "corr-o1" || got.CausationID != "evt-o1" {
+		t.Fatalf("trace lost on the way to the sink: %+v", got)
+	}
+	if got := sink.received[1]; got.OrderID != "" || got.CorrelationID != "" || got.CausationID != "" {
+		t.Fatalf("row without trace changed: %+v", got)
+	}
+}
