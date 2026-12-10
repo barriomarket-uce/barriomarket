@@ -36,7 +36,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 
 ## Arquitectura obligatoria
 
-- **Lenguajes:** Java 21 + Spring Boot 3.x (Order, Payment, Inventory, Auth, Merchant), Go 1.23 (Fleet Dispatch, Tracking), Node 22 + TypeScript (Billing SRI ACL, Catalog, BFF), Python 3.12 (Notification, Reporting, AI Vision), n8n.
+- **Lenguajes:** Java 21 + Spring Boot 3.x (Order, Payment, Inventory, Auth, Merchant), Go 1.27 (Fleet Dispatch, Tracking), Node 22 + TypeScript (Billing SRI ACL, Catalog, BFF), Python 3.12 (Notification, Reporting, AI Vision), n8n.
 - **Comunicación:** gRPC entre servicios (`libs/contracts/proto`), Kafka para eventos de dominio (`order-ready-topic`, `order-events`, `billing-events`), RabbitMQ para colas de trabajo con DLQ, MQTT para repartidores, WebSockets para clientes, REST/GraphQL a través de Kong.
 - **Estilos:** Microservicios, Hexagonal, Event-Driven, CQRS con Transactional Outbox en Core Order.
 - **Hexagonal en todos los servicios:** `domain` (sin dependencias externas) / `ports` (in y out) / `adapters` (Kafka, JPA, Redis, gRPC, REST). El dominio nunca importa frameworks ni adaptadores.
