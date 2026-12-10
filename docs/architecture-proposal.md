@@ -159,7 +159,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | **ID** | **Requerimiento** | **Componente técnico** | **Patrón / Tecnología aplicada** | **Justificación de ingeniería** | **Verificación QA (AWS Academy)** | **Verificación PROD (AWS Academy)** |
 | --- | --- | --- | --- | --- | --- | --- |
 | **REQ-01** | Mono Repo | Workspace Nx raíz (nx.json, apps/, libs/) | Monorepo con grafo de dependencias, caché remoto, @nx-go/nx-go, @nx/node, @nxlv/python, @jnxplus/nx-maven | Refactorizaciones atómicas entre dominios, versiones únicas de contratos y builds incrementales | nx graph sin ciclos; nx affected solo construye lo impactado | main compila hermético; caché remoto ≥ 70% |
-| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.3), Fleet/Tracking (Go 1.23), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
+| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.5), Fleet/Tracking (Go 1.23), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
 | **REQ-03** | Multiplataforma | apps/web-customer (Next.js), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD |
 | **REQ-04** | Microservicios (≥ 10) | 16 microservicios independientes (§3.3), cada uno con su Helm release (infra/helm/bm-service) | Microservicios por Bounded Context, despliegue independiente | Aislamiento de fallos: la caída de Reporting no afecta Order ni Fleet | Servicios del hito desplegados por separado | 16 Helm releases independientes |
 | **REQ-05** | Seguridad | Auth Service (JWT RS256 con JWKS), Kong (JWT, rate limiting, CORS), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
@@ -712,7 +712,7 @@ Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strim
 | **Aspecto** | **Decisión** |
 | --- | --- |
 | Modelo de escritura | PostgreSQL 16 con aislamiento READ COMMITTED y bloqueo optimista (@Version) |
-| Publicación de eventos | Transactional Outbox con un relevo hacia Kafka (Strimzi); semántica *at-least-once*. El mecanismo del relevo es una **decisión abierta (ADR-003)** que se fija al implementar order-command-service; un clúster de Kafka Connect con Debezium no está reservado en el presupuesto de memoria del §13.4 |
+| Publicación de eventos | Transactional Outbox (order\_write.outbox\_events, payload Avro JSON) con un relevo *poller* dentro de order-command-service (ADR-003, BM-23): cada 500 ms una transacción toma pg\_try\_advisory\_xact\_lock, así que publica una sola réplica aunque el HPA escale a 3, y envía en orden de id con producer idempotente y acks=all; se detiene en el primer fallo. Semántica *at-least-once*. Se descartaron Debezium/Kafka Connect (no cabe en el presupuesto del §13.4) y SKIP LOCKED con varias réplicas (rompe el orden por pedido) |
 | Idempotencia de consumidores | Tabla processed\_events(event\_id PK) o clave Redis SETNX con TTL 7 días |
 | Esquemas de eventos | Avro en Apicurio Registry (API compatible con Confluent, /apis/ccompat/v7), compatibilidad BACKWARD |
 | Lectura caliente | Redis in-cluster para el estado actual del pedido (TTL 24 h) |
@@ -3128,6 +3128,13 @@ echo "[OK] Plataforma in-cluster lista."
 
 ## C.6 Chart Genérico de Microservicio (infra/helm/bm-service)
 
+**Implementación (BM-21, BM-23).** Los archivos del repositorio son la referencia vigente (`infra/helm/bm-service` con su `values.schema.json` e `infra/helm/values/academy/order-command-service.yaml`). Respecto de los fragmentos de esta sección cambian:
+1. **Probes:** se configuran como `probes.readiness`, `probes.liveness` y `probes.startup`, cada una con `enabled`, `type` (http/tcp), `path` y tiempos. Ya no se usan `readinessPath` ni `livenessPath`. order-command-service usa una probe de startup sobre `/actuator/health/liveness` de ≈ 3 min (5 + 36 × 5 s).
+2. **Métricas:** las anotaciones de Prometheus salen de `metrics.enabled` y `metrics.path` (`/actuator/prometheus`).
+3. **Variables:** no se define `REDIS_HOST` (order-command-service no usa Redis) ni `DB_SCHEMA` (Flyway e Hibernate fijan `order_write`). `SCHEMA_REGISTRY_URL` apunta a `/apis/ccompat/v7`. El Secret `db-order-command-service` no trae `DB_PORT`, que vale 5432 por defecto.
+4. **JVM:** `JAVA_TOOL_OPTIONS` usa `-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m`, porque con el 75 % queda muy poco margen fuera del heap con el límite de 512 MiB.
+5. **PDB:** `pdb.enabled=false`, porque con 1 réplica `minAvailable: 1` bloquea el drenado de nodos. Las réplicas y el PDB de PROD se definen en BM-25.
+
 **Chart.yaml**
 
 apiVersion: v2
@@ -3272,6 +3279,16 @@ pdb:
  minAvailable: 1
 
 ## C.7 Entorno Local con Docker Compose (deploy/compose/)
+
+**Implementación (BM-23).** Los archivos del repositorio (`deploy/compose/docker-compose.yml` e `init/01-schemas.sh`) son la referencia vigente. El Compose es mínimo y crece con cada servicio:
+- **Perfil `infra`:**
+  - `postgis/postgis:16-3.5-alpine`: `bm-schemas.sql` crea la extensión `postgis`, que la imagen `postgres:16-alpine` no trae. Su healthcheck espera a que exista el rol `svc_order_cmd`.
+  - `apache/kafka:4.3.2` en KRaft con `auto.create.topics.enable=false`, más el servicio de un solo uso `kafka-init`, que crea `order-ready-topic` (6 particiones, retención de 1 día), `order-events` (6) y `billing-events` (3), igual que `infra/k8s/academy/kafka.yaml`.
+  - `apicurio/apicurio-registry:3.3.6`, con salud en el puerto de administración 9000.
+  - `redis:7.4-alpine`.
+  - Healthchecks en todos los servicios.
+- **Perfil `apps`:** solo `order-command-service` (`SPRING_PROFILES_ACTIVE=local`, `mem_limit` 512m, puerto de host 8081).
+- **Pendiente:** RabbitMQ, Mosquitto, DynamoDB Local y Mailpit, y los perfiles `edge` y `observability`, se agregan cuando llegue su primer consumidor.
 
 **docker-compose.yml**
 

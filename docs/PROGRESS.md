@@ -9,31 +9,33 @@
 ## 1. Metadata del Proyecto
 
 - **Documento Fuente:** Propuesta de Arquitectura v1.2 (`BM-ARCH-PROP-001`) — 30/11/2026
-- **Estado Global:** Hito 1 — Plataforma AWS (0/25 Requerimientos Completados). H0 cerrado sin video propio.
+- **Estado Global:** Hito 2 — Núcleo Transaccional (0/25 Requerimientos Completados). H0 cerrado sin video propio; H1 cerrado en infraestructura (checkpoints de PROD en BM-25).
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
-- **Hito en curso:** H1 — Plataforma AWS
-- **Rama activa:** `infra/BM-27-BM-28-terraform-ci-lambda-athena` (PR hacia `qa`)
-- **Requerimiento en curso:** H1 — BM-27 (CI de Terraform: `fmt`, `validate`, `tflint` y `checkov`; REQ-13) y BM-28 (Lambda `bm-backup-manifest` y consulta Athena sobre `catalog/backups/`; REQ-12), las últimas tareas de infraestructura de H1. REQ-09, REQ-12, REQ-13, REQ-18 y REQ-22 siguen en curso: ningún `[REQ-XX]` se marca porque quedan los checkpoints de PROD, que se validan con los servicios de H2 en el ciclo de PROD (BM-25). REQ-10 y REQ-21 esperan `EV-H2-01`.
-- **Microservicio en construcción:** ninguno todavía; `order-command-service` llega en H2 (BM-23, rama `feat/BM-23-order-command-service`).
+- **Hito en curso:** H2 — Núcleo Transaccional
+- **Rama activa:** `feat/BM-23-order-command-service` (PR hacia `qa`)
+- **Requerimiento en curso:** H2 — BM-23 (`order-command-service`: dominio del pedido, Transactional Outbox con relevo a Kafka, Avro con Apicurio, REST con OpenAPI 3.1, Compose local, Dockerfile y values de Helm; REQ-02, REQ-04, REQ-10, REQ-11, REQ-16 y REQ-21). Ningún `[REQ-XX]` se marca: faltan el despliegue en QA y la evidencia `EV-H2-01`.
+- **Microservicio en construcción:** `order-command-service` (Java 21 + Spring Boot 3.5.16, BM-23, rama `feat/BM-23-order-command-service`).
 - **Consumo AWS Academy acumulado:** USD 0.45 (2 ciclos QA, 2.04 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-09
+- **Última Actualización:** 2026-12-10
 
 ### Gestión del trabajo (Jira)
 
 - **Tablero:** proyecto **BM** en https://carloz88813.atlassian.net
 - **Sprint 0 (H0 — Fundación):** cerrado.
-- **Sprint 1 (H1 — Plataforma AWS):** activo, solo con tareas de H1. BM-25 y BM-26 pasan al Sprint 2.
+- **Sprint 1 (H1 — Plataforma AWS):** cerrado.
+- **Sprint 2 (H2 — Núcleo transaccional):** activo del 10 al 23 de diciembre de 2026 con BM-23 (`order-command-service`), BM-24, BM-25 (ciclo de PROD con los servicios de H2) y BM-26.
 - **Convención:** cada rama, PR y commit lleva la clave del issue (rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)`, clave al final del asunto del commit).
-- **PR de entrega `qa → main` (BM-16):** el PR #8 se cerró sin mergear. Al cerrar H1 se abrirá un solo PR de release `qa → main` con H0 + H1; los checkpoints de PROD de REQ-18 y REQ-22 se validan con los servicios de H2 (BM-25).
+- **Automatización de Jira:** las reglas "PR to qa → In Review" y "PR merged to qa → Done" identifican el issue por la clave del **título** del PR, así que el título debe llevarla (por ejemplo `feat(order): add order command service (BM-23)`).
+- **PR de entrega `qa → main` (BM-16):** el PR #8 se cerró sin mergear. El release de H0 + H1 se mergeó en `main` con el PR #14 (2026-12-09, *Create a merge commit*, aprobado por el profesor). Los checkpoints de PROD de REQ-18 y REQ-22 se validan con los servicios de H2 en el ciclo de PROD (BM-25).
 
 ### Resumen por hito
 
 | Hito | Nombre | Requerimientos | Completados | Estado |
 |---|---|---|---|---|
-| H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado sin video propio (evidencia en `EV-H1-01` y `EV-H2-01`) |
-| H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | En curso |
-| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | Pendiente |
+| H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado (sin video propio; evidencia en `EV-H1-01` y `EV-H2-01`) |
+| H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | Cerrado en infraestructura; checkpoints de PROD en BM-25 |
+| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | En curso (BM-23) |
 | H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | Pendiente |
 | H4 | SRI / n8n / IA | REQ-06, REQ-20, REQ-25 | 0/3 | Pendiente |
 | H5 | Operación / Pruebas | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 | 0/5 | Pendiente |
@@ -73,6 +75,60 @@
   - El entorno del manifiesto sale del metadato `environment` del objeto. El CronJob `pg-backup` ahora lo envía (`--metadata environment=${ENVIRONMENT}`) y `up.sh` agrega `ENVIRONMENT` (`qa` o `prod` según el perfil) al Secret `db-backup`. **Pendiente de validar en el próximo ciclo QA.**
   - **Evidencia:** salida de terminal de la prueba en vivo del 2026-12-09 (BM-28), resumida y sin el ID de cuenta: `aws s3 cp test.txt s3://<bucket>/backups/bm27-28-smoke/test.txt --metadata environment=qa` → `catalog/backups/bm27-28-smoke__test.txt.json` (116 B) con `{"key":"backups/bm27-28-smoke/test.txt","size_bytes":40,"created_at":"2026-12-10T00:22:48.704Z","environment":"qa"}`; `aws athena start-query-execution --work-group bm-academy` con `SELECT key, size_bytes, created_at, environment FROM bm_backups.backup_manifests WHERE key LIKE 'backups/bm27-28-smoke/%'` → `SUCCEEDED`, 116 bytes escaneados, 506 ms, 1 fila `backups/bm27-28-smoke/test.txt | 40 | 2026-12-10T00:22:48.704Z | qa`, resultado en `athena-results/<query-id>.csv`. No hay video de esta prueba: la demostración en video de Lambda y Athena se hará en el ciclo de PROD (BM-25).
   - Registrado en ADR-013 (tabla de datos, ciclo de vida y Consecuencias).
+- 2026-12-09: **Release H0 + H1 mergeado en `main`** (PR #14, *Create a merge commit*, aprobado por el profesor). Épicas BM-4 y BM-5 cerradas en Jira. Ningún `[REQ-XX]` se marca: los checkpoints de PROD se validan con los servicios de H2 en el ciclo de PROD (BM-25). `main` tiene protección de rama: 1 aprobación y los checks `affected`, `commitlint` y `terraform`.
+- 2026-12-10: **Inicio del Sprint 2 (H2 — Núcleo transaccional)**, del 10 al 23 de diciembre de 2026, con BM-23 (`order-command-service`), BM-24, BM-25 (ciclo de PROD con los servicios de H2) y BM-26. Las reglas de Jira "PR to qa → In Review" y "PR merged to qa → Done" identifican el issue por la clave del título del PR. **Pendientes del sprint:**
+  - Validar en el próximo ciclo QA el metadato `environment` del CronJob de respaldo y de `up.sh` (BM-28).
+  - Medir `up.sh --profile integration` de corrido en menos de 45 min (REQ-13).
+  - En QA solo quedan ≈ 1,4 GiB para microservicios: caben 2 servicios Java de 384 MiB.
+- 2026-12-10: REQ-02, REQ-04, REQ-10, REQ-11, REQ-16 y REQ-21 (en curso, `feat/BM-23-order-command-service`) — **BM-23, `order-command-service`**, primer microservicio del monorepo.
+  - **Nx + Maven:**
+    - `pom.xml` raíz `ec.barriomarket:barriomarket-parent` (parent `spring-boot-starter-parent` 3.5.16, la última OSS de 3.x), con un solo módulo.
+    - Maven Wrapper 3.3.4 (*only-script*) con Maven 3.9.16; `mvnw` con bit ejecutable y LF, `mvnw.cmd` con CRLF.
+    - `@jnxplus/nx-maven` 2.3.0 registrado en `nx.json` y compatible con Nx 24.0.6: `nx show project order-command-service` lista el proyecto con sus targets.
+  - **Hallazgos del plugin:**
+    1. Con `project.json` no infiere targets, así que `project.json` define `build`, `test`, `integration-test`, `docker-build` y `docker-push`. Los de Maven van encadenados (`test` depende de `build` e `integration-test` de `test`) y cada uno tiene sus outputs: el jar, `surefire-reports` y `failsafe-reports`.
+    2. Sin `graphOptions.skipProjectWithoutProjectJson`, el pom raíz sería un proyecto Nx en `.` afectado por cualquier cambio del repo. La opción lo deja fuera.
+    3. Para calcular el grafo ejecuta `mvnw help:evaluate`, así que necesita Java. Por eso `academy-publish.yml` también instala Java con `actions/setup-java`.
+    4. En una consola con `NoDefaultCurrentDirectoryInExePath=1`, cmd no encuentra `mvnw.cmd` en el directorio actual y el plugin falla: hay que quitar esa variable.
+  - **Decisión (YAGNI):** no se crean `libs/java/shared-kernel` ni un `outbox-starter`, porque tendrían un único consumidor; se extraerán cuando llegue el segundo servicio Java.
+  - **Arquitectura hexagonal** (`ec.barriomarket.order`):
+    - `domain`: agregado `Order` con la máquina de estados completa del ADR-003 y versión para el bloqueo optimista; `Money` en USD con escala 2 y redondeo HALF_EVEN; `OrderPricingPolicy` (total = Σ líneas + envío − descuento, nunca negativo); eventos como *records*.
+    - `ports` (5 casos de uso de entrada, `OrderRepository` y `DomainEventPublisher`).
+    - `application`: un servicio por caso de uso, sin Spring.
+    - Adaptadores REST, JPA y de mensajería, y en `adapters/config` decoradores transaccionales con `TransactionTemplate` (READ COMMITTED).
+  - **Transactional Outbox:** cierra la decisión abierta de ADR-003; detalle en el ADR y en el §5.2.
+    - El evento se guarda en `order_write.outbox_events` como JSON de Avro. Se agrega la columna `correlation_id`, que el relevo envía como cabecera.
+    - El relevo es un *poller* que toma `pg_try_advisory_xact_lock`, envía el lote sin bloquear, hace `flush()` y marca hasta el primer fallo.
+    - Deja de enviar si un `send()` falla de inmediato, para que el peor caso sea un solo `max.block.ms`.
+    - `delivery.timeout.ms` 15 s + `max.block.ms` 5 s < 30 s de transacción, validado al arrancar.
+    - Limpieza a 7 días; métricas `outbox_backlog_events` y `outbox_publish_latency_seconds`. La readiness no incluye Kafka.
+  - **Avro:**
+    - 5 esquemas en `libs/contracts/avro/order` (namespace `ec.barriomarket.order.events.v1`): los campos del §6.4 más `orderVersion`, y montos como texto decimal.
+    - Generación con `avro-maven-plugin` 1.11.5, la versión de Avro de Confluent 7.9.
+    - Serializer `io.confluent:kafka-avro-serializer` 7.9.9 contra `/apis/ccompat/v7` de Apicurio, con `TopicRecordNameStrategy`, `auto.register.schemas=true` y `avro.use.logical.type.converters=true`.
+    - Se excluyen dos dependencias del serializer: `kafka-clients` (manda la versión de Boot, 3.9.2) y `swagger-annotations` 2.1.10, que duplicaba las clases de `swagger-annotations-jakarta` de springdoc y hacía fallar `/v3/api-docs` con `NoSuchMethodError`.
+  - **REST:**
+    - Endpoints `POST /api/v1/orders` (201 + `Location`), `/{id}/payment-confirmation` (interino hasta `PaymentCaptured`), `/{id}/acceptance`, `/{id}/ready` y `/{id}/cancellation`, sin endpoints GET.
+    - El tenant y el cliente llegan por `X-Tenant-Id` y `X-Customer-Id`, resueltos en `RequestContextResolver`, que REQ-05 cambiará a claims JWT.
+    - `X-Correlation-Id` se propaga al MDC y a las cabeceras Kafka. Los errores siguen RFC 9457: 400, 404 y 409.
+    - `openapi.yaml` (OpenAPI 3.1, springdoc 2.8.17) va versionado en `apps/order-command-service/` según el §6.4, no en `libs/contracts/`.
+  - **Configuración:** perfiles `local` (`sslmode=disable`, logs de texto) y `academy` (`sslmode=require`, logs JSON ECS); Hikari con 5 conexiones; Flyway con `create-schemas=false` y `ddl-auto=validate`.
+  - **Versiones fijadas:** Spring Boot 3.5.16 (Hibernate 6.6.53, Flyway 11.7.2, kafka-clients 3.9.2, Testcontainers 1.21.4), ArchUnit 1.5.1, `actions/setup-java` v6.3.0 por SHA, e imágenes `eclipse-temurin:21.0.13.1_2-jdk-alpine` y `-jre-alpine`, `postgis/postgis:16-3.5-alpine`, `apache/kafka:4.3.2`, `apicurio/apicurio-registry:3.3.6` y `redis:7.4-alpine`.
+    - Testcontainers 1.21.4 funcionó con Docker Desktop (Engine 28.5.2, API 1.51), así que no hubo que subirlo.
+  - **Validación local:**
+    - `./mvnw verify`: 201 pruebas unitarias (máquina de estados parametrizada con 120 casos, invariantes, `OrderPricingPolicy`, servicios con *fakes*, ida y vuelta Avro ↔ JSON, relevo con producer simulado, `@WebMvcTest` del controlador y 8 reglas de ArchUnit) y 10 pruebas de integración con Testcontainers (migraciones, repositorio y conflicto de versión, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, flujo REST hasta Kafka y drift de OpenAPI).
+    - `npx nx affected -t lint test integration-test build --base=origin/qa`: OK en 1 min 8 s.
+    - `docker compose --profile infra --profile apps up`: los 13 esquemas creados, la app `healthy` y arranque en 5,4 s.
+    - 200 flujos REST completos dejaron 800 eventos publicados: 200 en `order-ready-topic` y 600 en `order-events`, backlog 0, latencia del outbox media 0,27 s y máxima 1,03 s, y 4 *subjects* en Apicurio.
+    - **RSS medido** con límite de 512 MiB: en reposo 302 MiB (`docker stats` 278 MiB); después del flujo y en estado estable 343 MiB (`docker stats` 318 MiB). Queda por debajo del umbral de ≈ 430 MiB, así que no hubo que ajustar flags.
+    - Imagen: ≈ 150 MB comprimida (gzip) por debajo del límite de 220 MB de REQ-09, con 90 MB de capa de dependencias y usuario 10001.
+    - Validación estática: `helm lint` y `helm template` de `bm-service` con `infra/helm/values/academy/order-command-service.yaml`; kubeconform 0.8.0 en modo estricto con Kubernetes 1.37.0 (3 recursos válidos); actionlint 1.7.12 sin hallazgos.
+  - **Corrección durante la validación:** la configuración de surefire `<skipTests>${skipUnitTests}</skipTests>` anulaba `-DskipTests`, así que `build` y el Dockerfile ejecutaban las pruebas. Ahora `skipUnitTests` toma por defecto el valor de `skipTests`.
+  - **Diferencias con la propuesta:**
+    1. Compose mínimo con PostGIS en lugar de `postgres:16-alpine`, porque `bm-schemas.sql` crea la extensión `postgis`. RabbitMQ, Mosquitto, DynamoDB Local y Mailpit se agregan con su primer consumidor (nota en C.7).
+    2. Values de Helm con las claves reales del chart, sin `REDIS_HOST` ni `DB_SCHEMA`, con `MaxRAMPercentage=60` y `pdb.enabled=false`; las réplicas y el PDB de PROD son de BM-25 (nota en C.6).
+    3. La ruta de Kong del C.7 (`/v1/orders`) se ajusta a `/api/v1/orders` cuando se configure el gateway (REQ-14).
+  - **Pendiente:** despliegue en QA con publicación en ECR, dashboard de Grafana, Spectral, Trivy y la evidencia `EV-H2-01`.
 
 ---
 
@@ -113,10 +169,10 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 - [ ] **[REQ-07] DevOps & CI/CD:** GitHub Actions + Nx Cloud con `nx affected -t lint test build`, flujo `feat/* → qa → main` y publicación a ECR (`.github/workflows/ci.yml`, `academy-publish.yml`). | Branch: `ci/github-actions-nx-affected` | Evidencia: `EV-H1-01` | **Estado: en curso** — workflow de CI creado (`.github/workflows/ci.yml`, checks `affected` y `commitlint`) y `academy-publish.yml` (`workflow_dispatch`, credenciales temporales del laboratorio como secretos, `nx affected` o lista de proyectos con `docker-push`, tag = SHA corto; BM-21, validado con actionlint). Faltan la primera publicación con proyectos reales, la protección de ramas y la evidencia `EV-H1-01`.
   - [ ] QA: PR hacia `qa` bloqueado si fallan lint, test o build afectados; las imágenes del commit de `qa` se publican en ECR con `workflow_dispatch` y credenciales temporales del laboratorio.
   - [ ] PROD: PR `qa → main` requiere 1 aprobación del profesor (protección de rama); despliegue manual con `up.sh --profile full`; imágenes con tag de release en ECR; pipeline < 12 min.
-- [ ] **[REQ-10] Principios de Diseño:** SOLID, DRY, KISS, YAGNI, Encapsulación y GRASP según §5.3, verificados con reglas de arquitectura automatizadas (diseño definido; falta la verificación en CI). | Branch: `ci/architecture-rules` | Evidencia: `EV-H2-01`
+- [ ] **[REQ-10] Principios de Diseño:** SOLID, DRY, KISS, YAGNI, Encapsulación y GRASP según §5.3, verificados con reglas de arquitectura automatizadas (diseño definido; falta la verificación en CI). | Branch: `ci/architecture-rules` · `feat/BM-23-order-command-service` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): `ArchitectureTest` (ArchUnit 1.5.1) en `order-command-service`. Verifica que `domain` no depende de Spring, Jakarta, Hibernate, Kafka, Avro ni Confluent, que `ports` solo depende de `domain` y que `application` solo de `domain` y `ports`, sin Spring. Además, nada fuera de `adapters` usa adaptadores ni clases Avro, y no hay ciclos entre capas ni entre adaptadores. Corre como prueba unitaria en `nx affected` de cada PR. Faltan go-arch-lint, import-linter, la verificación en QA y `EV-H2-01`.
   - [ ] QA: ArchUnit (Java), go-arch-lint (Go), import-linter (Python) y `@nx/enforce-module-boundaries` (TS) corren en cada PR hacia `qa`.
   - [ ] PROD: `main` sin violaciones de reglas de arquitectura; ADRs revisados por sprint.
-- [ ] **[REQ-21] Documentación:** OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en `docs/adr/`, Conventional Commits, PRs descritos y `docs/evidence/EVIDENCE.md`. | Branch: `docs/adr-and-conventions` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho: ADR-001 a ADR-013 en `docs/adr/` (índice y plantilla), índice de evidencias `docs/evidence/EVIDENCE.md`, plantilla de PR y convenciones de idioma y de claves Jira en CLAUDE.md; faltan OpenAPI 3.1 y Spectral (llegan con el primer servicio) y la evidencia `EV-H2-01`.
+- [ ] **[REQ-21] Documentación:** OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en `docs/adr/`, Conventional Commits, PRs descritos y `docs/evidence/EVIDENCE.md`. | Branch: `docs/adr-and-conventions` · `feat/BM-23-order-command-service` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho: ADR-001 a ADR-013 en `docs/adr/` (índice y plantilla), índice de evidencias `docs/evidence/EVIDENCE.md`, plantilla de PR y convenciones de idioma y de claves Jira en CLAUDE.md; BM-23: `apps/order-command-service/openapi.yaml` (OpenAPI 3.1 generado por springdoc 2.8.17, con un IT que falla si difiere de la spec generada) y README del servicio. Faltan Spectral y la evidencia `EV-H2-01`.
   - [ ] QA: commitlint + Husky en CI; Spectral lint de OpenAPI sin errores.
   - [ ] PROD: Swagger UI de los servicios publicado por Kong en PROD; `EVIDENCE.md` al día por release.
 
@@ -144,16 +200,16 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: Auth/Tenant, Catalog, Order Command/Query, Payment y API Gateway. Pedido de punta a punta en local y en AWS Academy.
 
-- [ ] **[REQ-02] Lenguajes & Frameworks:** Java 21 + Spring Boot 3.3 (Order, Payment, Inventory, Auth, Merchant), Go 1.23 (Fleet, Tracking), Node 22 + TS (Billing ACL, Catalog, BFF), Python 3.12 (Notification, Reporting, IA); interoperabilidad por contratos `.proto`/Avro. | Branch: `feat/order-command-service` | Evidencia: `EV-H2-01`
+- [ ] **[REQ-02] Lenguajes & Frameworks:** Java 21 + Spring Boot 3.5 (Order, Payment, Inventory, Auth, Merchant), Go 1.23 (Fleet, Tracking), Node 22 + TS (Billing ACL, Catalog, BFF), Python 3.12 (Notification, Reporting, IA); interoperabilidad por contratos `.proto`/Avro. | Branch: `feat/BM-23-order-command-service` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): primer runtime en CI. `order-command-service` usa Java 21 + Spring Boot 3.5.16 (3.3 perdió el soporte OSS en junio de 2025) con Maven Wrapper 3.9.16; los contratos Avro van en `libs/contracts/avro/order`. CI con `actions/setup-java` (temurin, `.java-version`) y `nx affected -t lint test integration-test build`. Faltan Go, Node y Python, las imágenes multi-arquitectura en EKS y `EV-H2-01`.
   - [ ] QA: compilación y tests de los cuatro runtimes en CI.
   - [ ] PROD: imágenes multi-arquitectura con SBOM de los cuatro runtimes ejecutándose en EKS.
-- [ ] **[REQ-04] Microservicios (≥ 10):** 16 microservicios independientes por Bounded Context, cada uno con pipeline, imagen y Helm release propios (`infra/helm/bm-service`). | Branch: `feat/<nombre-microservicio>` (una rama por servicio) | Evidencia: `EV-H2-01`
+- [ ] **[REQ-04] Microservicios (≥ 10):** 16 microservicios independientes por Bounded Context, cada uno con pipeline, imagen y Helm release propios (`infra/helm/bm-service`). | Branch: `feat/<nombre-microservicio>` (una rama por servicio) | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): `order-command-service` con su proyecto Nx, Dockerfile, target `docker-push` y values de Helm propios (`infra/helm/values/academy/order-command-service.yaml`). Faltan los demás servicios, el despliegue por separado en QA y `EV-H2-01`.
   - [ ] QA: los servicios del hito se despliegan por separado; apagar un servicio no crítico (p. ej. Reporting) no afecta Order ni Fleet.
   - [ ] PROD: 16 Helm releases independientes en `bm-apps`, cada uno con su versión.
   - Inventario de microservicios:
     - [ ] 1. `api-gateway` (Kong, config. declarativa) — `infra/kong-gateway`
     - [ ] 2. `auth-tenant-service` (Java 21) — `feat/auth-tenant-service`
-    - [ ] 3. `order-command-service` (Java 21) — `feat/order-command-service`
+    - [ ] 3. `order-command-service` (Java 21) — `feat/BM-23-order-command-service` (en curso)
     - [ ] 4. `order-query-service` (Java 21) — `feat/order-query-service`
     - [ ] 5. `payment-service` (Java 21) — `feat/payment-service`
     - [ ] 6. `inventory-service` (Java 21) — `feat/inventory-service`
@@ -170,13 +226,18 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 - [ ] **[REQ-05] Seguridad:** Auth Service con JWT RS256 (JWKS), RBAC por claims (`role`, `tenant_id`, `scope`), JWT y rate limiting en Kong, CORS, NetworkPolicy que bloquea IMDS salvo pods `aws-access: "true"` (ADR-013), acceso a datos solo por `kubectl port-forward`. | Branch: `feat/auth-tenant-service` | Evidencia: `EV-H2-01`
   - [ ] QA: OWASP ZAP baseline sin hallazgos High; respuesta 429 al exceder el límite.
   - [ ] PROD: el NLB público solo expone Kong; RDS, Redis y brokers sin acceso externo; Cloudflare WAF solo si se usa un dominio propio (plan gratuito, opcional).
-- [ ] **[REQ-11] Bases de Datos:** Database per Service: 1 RDS PostgreSQL 16 con 13 esquemas aislados, un rol por servicio (`infra/sql/bm-schemas.sql`), + DynamoDB `bm-tracking-history` + Redis. | Branch: `infra/rds-service-schemas` | Evidencia: `EV-H2-01`
+- [ ] **[REQ-11] Bases de Datos:** Database per Service: 1 RDS PostgreSQL 16 con 13 esquemas aislados, un rol por servicio (`infra/sql/bm-schemas.sql`), + DynamoDB `bm-tracking-history` + Redis. | Branch: `infra/rds-service-schemas` · `feat/BM-23-order-command-service` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): primer servicio con su propia credencial. `order-command-service` se conecta como `svc_order_cmd` y Flyway crea sus tablas en `order_write` sin crear el esquema (`create-schemas=false`). Los IT ejecutan el `bm-schemas.sql` real y comprueban que las tablas pertenecen a `svc_order_cmd`. Faltan la prueba de aislamiento en QA y `EV-H2-01`.
   - [ ] QA: la consulta de verificación devuelve 13 filas; un rol de servicio no puede leer el esquema de otro.
   - [ ] PROD: los 16 servicios conectados cada uno con su propia credencial; respaldos automáticos de RDS activos.
 - [ ] **[REQ-14] API Gateway:** Kong DB-less como Ingress en EKS, con plugins JWT, rate limiting, CORS y correlation-id, enrutando REST, GraphQL y WebSockets. | Branch: `infra/BM-20-BM-21-platform-and-chart` · `infra/BM-22-first-qa-cycle` · `infra/kong-gateway` | Evidencia: `EV-H1-01` (plataforma), `EV-H2-01` | **Estado: en curso** — hecho: Kong DB-less con Kong Ingress Controller (chart 3.4.1) instalado por `deploy-platform.sh`, `ClusterIP` en QA y NLB público en PROD (BM-20). Validado en vivo en QA (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): Kong 3.9.5 responde por `port-forward` con `404 no Route matched with those values`. Faltan los plugins JWT, rate limiting, CORS y correlation-id, las rutas (401/403), el NLB de PROD y la evidencia `EV-H2-01`.
   - [ ] QA: vía port-forward, rutas sin token responden 401 y token con rol incorrecto responde 403.
   - [ ] PROD: las mismas pruebas contra el NLB público; latencia añadida del gateway p95 < 10 ms.
-- [ ] **[REQ-16] Arquitecturas:** Microservicios + Hexagonal (`domain`/`ports`/`adapters` en todos los servicios) + Event-Driven + CQRS con Transactional Outbox en Core Order; modelo de lectura en esquema `order_read`. | Branch: `feat/order-query-service` | Evidencia: `EV-H2-01`, `EV-H3-01`
+- [ ] **[REQ-16] Arquitecturas:** Microservicios + Hexagonal (`domain`/`ports`/`adapters` en todos los servicios) + Event-Driven + CQRS con Transactional Outbox en Core Order; modelo de lectura en esquema `order_read`. | Branch: `feat/BM-23-order-command-service` · `feat/order-query-service` | Evidencia: `EV-H2-01`, `EV-H3-01` | **Estado: en curso** — hecho (BM-23):
+  - `order-command-service` hexagonal (ArchUnit) con la máquina de estados del ADR-003.
+  - Transactional Outbox en `order_write.outbox_events` con relevo *poller* (advisory lock, una réplica, orden por id, *at-least-once*).
+  - Eventos Avro en `order-events` y `order-ready-topic`, registrados en Apicurio.
+  - El IT con Testcontainers lee `OrderReadyForPickup` desde Kafka a través del registry.
+  - Faltan `order-query-service` (`order_read`), la verificación en QA y `EV-H2-01`.
   - [ ] QA: ArchUnit verifica que `domain` no importa adapters ni Spring; outbox publica `OrderCreated` en Kafka.
   - [ ] PROD: proyección de lectura con retraso p95 < 500 ms.
 - [ ] **[REQ-23] Directorio Activo:** Amazon Cognito User Pool con grupos emitidos como claims y MFA para `GLOBAL_ADMIN`; la federación SAML/OIDC con Active Directory queda documentada. | Branch: `feat/cognito-ad-federation` | Evidencia: `EV-H2-01`
