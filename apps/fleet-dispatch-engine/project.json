@@ -21,14 +21,23 @@
       "cache": true,
       "dependsOn": ["build"],
       "inputs": ["default", "goShared"],
-      "outputs": ["{projectRoot}/coverage.unit.out"],
+      "outputs": ["{projectRoot}/coverage.domain.out"],
       "options": {
         "cwd": "{projectRoot}",
-        "command": "go test -count=1 -coverprofile=coverage.unit.out ./..."
+        "parallel": false,
+        "commands": [
+          "go test -count=1 -coverpkg=./internal/domain/... -coverprofile=coverage.domain.out ./...",
+          "node scripts/check-coverage.mjs coverage.domain.out 80",
+          "node --test scripts/check-coverage.test.mjs"
+        ]
       },
       "configurations": {
         "ci": {
-          "command": "go test -count=1 -race -coverprofile=coverage.unit.out ./...",
+          "commands": [
+            "go test -count=1 -race -coverpkg=./internal/domain/... -coverprofile=coverage.domain.out ./...",
+            "node scripts/check-coverage.mjs coverage.domain.out 80",
+            "node --test scripts/check-coverage.test.mjs"
+          ],
           "env": { "CGO_ENABLED": "1" }
         }
       }

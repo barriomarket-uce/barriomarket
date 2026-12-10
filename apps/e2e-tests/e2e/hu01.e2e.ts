@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { DISPATCH_AREA, loadConfig } from '../src/lib/config.js';
+import { EventCollector, type CollectedEvent } from '../src/lib/event-collector.js';
+import { randomPoint } from '../src/lib/geo.js';
+import { newOrderRequest, OrderClient, type OrderStep } from '../src/lib/order-client.js';
+
+// HU-01 end to end across order-command-service, Kafka + Apicurio and fleet-dispatch-engine, with
+// courier-sim answering the offers. Preconditions in README.md.
+
+const ORDER_EVENTS = 'order-events';
+const ORDER_READY = 'order-ready-topic';
+const FLEET_EVENTS = 'fleet-events';
+const ASSIGNMENT_BUDGET_MS = 5_000;
+const EVENT_TIMEOUT_MS = 10_000;
+/** Six cycles of the 500 ms outbox relay: long enough for an event that should not exist. */
+const QUIET_WINDOW_MS = 3_000;
+
+const config = loadConfig();
+const center = { lat: DISPATCH_AREA.centerLat, lon: DISPATCH_AREA.centerLon };
+
+let collector: EventCollector;
+let tenantId: string;
+let orders: OrderClient;
+
+function ofType(events: CollectedEvent[], type: string): CollectedEvent[] {
+  return events.filter((event) => event.eventType === type);
+}
+
+async function createOrder(): Promise<string> {
+  const created = await orders.create(newOrderRequest(center, randomPoint(DISPATCH_AREA)));
+  expect(created.status, 'POST /api/v1/orders').toBe(201);
+  const orderId = created.body?.orderId;
+  if (!orderId) throw new Error('POST /api/v1/orders returned no orderId');
+  return orderId;
+}
+
+async function advance(orderId: string, ...steps: OrderStep[]): Promise<void> {
+  for (const step of steps) {
+    const response = await orders.step(orderId, step);
+    expect(response.status, `POST ${step}`).toBe(204);
+  }
+}
+
+async function waitForOrderEvent(orderId: string, topic: string, type: string): Promise<CollectedEvent> {
+  return collector.waitFor(
+    (event) => event.topic === topic && event.eventType === type && event.value['orderId'] === orderId,
+    EVENT_TIMEOUT_MS,
+    `${type} of order ${orderId} on ${topic}`,
+  );
+}
+
+beforeAll(async () => {
+  const health = await fetch(`${config.orderBaseUrl}/actuator/health/readiness`).catch(() => undefined);
+  if (!health?.ok) {
+    throw new Error(`order-command-service is not ready at ${config.orderBaseUrl}; start the Compose stack first (README.md)`);
+  }
+});
+
+beforeEach(async () => {
+  // A new tenant per case: no case depends on data written by another one.
+  tenantId = randomUUID();
+  orders = new OrderClient(config.orderBaseUrl, tenantId);
+  collector = await EventCollector.start({
+    brokers: config.kafkaBrokers,
+    schemaRegistryUrl: config.schemaRegistryUrl,
+    topics: [ORDER_EVENTS, ORDER_READY, FLEET_EVENTS],
+    from: 'end',
+  });
+});
+
+afterEach(async () => {
+  await collector?.stop();
+});
+
+describe('HU-01 order to courier assignment', () => {
+  it('(a) assigns a courier in under 5 s and publishes the order events in order', async () => {
+    const orderId = await createOrder();
+    await advance(orderId, 'payment-confirmation', 'acceptance', 'ready');
+    const readyAt = Date.now();
+
+    const assigned = await collector.waitFor(
+      (event) => event.topic === FLEET_EVENTS && event.eventType === 'CourierAssigned' && event.value['orderId'] === orderId,
+      ASSIGNMENT_BUDGET_MS,
+      `CourierAssigned of order ${orderId}`,
+    );
+    expect(assigned.receivedAt - readyAt).toBeLessThan(ASSIGNMENT_BUDGET_MS);
+    expect(assigned.value['courierId']).toEqual(expect.stringMatching(/^sim-courier-\d{3}$/));
+
+    const ready = await waitForOrderEvent(orderId, ORDER_READY, 'OrderReadyForPickup');
+    await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderAccepted');
+    const lifecycle = collector
+      .eventsForOrder(orderId)
+      .filter((event) => event.topic === ORDER_EVENTS)
+      .sort((a, b) => a.offset - b.offset);
+
+    // order-events is keyed by tenantId, so the three events share a partition and keep their order.
+    expect(lifecycle.map((event) => event.eventType)).toEqual(['OrderCreated', 'OrderPaid', 'OrderAccepted']);
+    expect(new Set(lifecycle.map((event) => event.partition)).size).toBe(1);
+    const versions = [...lifecycle, ready].map((event) => Number(event.value['orderVersion']));
+    expect(versions).toEqual([...versions].sort((a, b) => a - b));
+    expect(new Set(versions).size).toBe(versions.length);
+
+    for (const event of [...lifecycle, ready, assigned]) {
+      expect(event.key, `${event.eventType} key`).toBe(tenantId);
+      expect(event.value['tenantId']).toBe(tenantId);
+    }
+  });
+
+  it('(b) cancels an order and rejects marking it ready with 409', async () => {
+    const orderId = await createOrder();
+    const cancellation = await orders.cancel(orderId, 'E2E: customer changed their mind');
+    expect(cancellation.status, 'POST cancellation').toBe(204);
+
+    const cancelled = await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderCancelled');
+    expect(cancelled.key).toBe(tenantId);
+
+    const ready = await orders.step(orderId, 'ready');
+    expect(ready.status).toBe(409);
+    expect(ready.contentType).toContain('application/problem+json');
+    expect(ready.body?.status).toBe(409);
+  });
+
+  it('(c) rejects ready without acceptance with 409 and publishes no event', async () => {
+    const orderId = await createOrder();
+    await advance(orderId, 'payment-confirmation');
+    // The events of the valid steps are already out before the invalid request.
+    await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderPaid');
+
+    const ready = await orders.step(orderId, 'ready');
+    expect(ready.status).toBe(409);
+    expect(ready.contentType).toContain('application/problem+json');
+    expect(ready.body?.status).toBe(409);
+
+    await new Promise((resolve) => setTimeout(resolve, QUIET_WINDOW_MS));
+    const events = collector.eventsForOrder(orderId);
+    expect(events.map((event) => event.eventType).sort()).toEqual(['OrderCreated', 'OrderPaid']);
+    expect(ofType(events, 'OrderReadyForPickup')).toHaveLength(0);
+  });
+});

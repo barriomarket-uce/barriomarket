@@ -35,6 +35,7 @@
     <confluent.version>7.9.9</confluent.version>
     <springdoc.version>2.8.17</springdoc.version>
     <archunit.version>1.5.1</archunit.version>
+    <jacoco.version>0.8.16</jacoco.version>
 
     <!--
       -DskipUnitTests skips only surefire (the integration-test target); -DskipTests still skips
@@ -89,6 +90,16 @@
           <groupId>org.apache.avro</groupId>
           <artifactId>avro-maven-plugin</artifactId>
           <version>${avro.version}</version>
+        </plugin>
+        <!--
+          Unit test coverage (REQ-08). prepare-agent sets the argLine property that surefire uses;
+          report and check run in the test phase and skip themselves when no unit tests ran
+          (-DskipTests in build, -DskipUnitTests in integration-test), because jacoco.exec is missing.
+        -->
+        <plugin>
+          <groupId>org.jacoco</groupId>
+          <artifactId>jacoco-maven-plugin</artifactId>
+          <version>${jacoco.version}</version>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
