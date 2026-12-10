@@ -11,8 +11,21 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 ## Decisión
 
 - **Kong Gateway DB-less** instalado con el chart oficial `kong/kong` y los valores `infra/helm/values/academy/kong.yaml`, con el Ingress Controller habilitado.
-- Plugins: `jwt` (validación con JWKS del `auth-tenant-service`), `rate-limiting` con política local, CORS y correlation-id. Enruta REST, GraphQL (`bff-graphql`) y WebSockets.
+- Plugins: `jwt`, `rate-limiting` con política local, CORS y correlation-id (este último pendiente; hoy cada servicio genera o propaga `X-Correlation-Id`, BM-31). Enruta REST, GraphQL (`bff-graphql`) y WebSockets.
   > Emisor de los tokens y validación con clave pública fija en Kong OSS: ver [ADR-014](ADR-014-identidad-amazon-cognito.md) (Propuesta).
+- **Implementación (BM-32):** primera ruta `/api/v1/orders` (Ingress del chart `bm-service` en `order-command-service`, `strip-path: false`). Cada ruta protegida usa cuatro plugins, definidos en un solo lugar (`infra/kong/gateway-plugins.mjs`, que `up.sh` aplica en la fase 7 y que reutiliza la prueba local `scripts/academy/test-kong-gateway.mjs` con `kong:3.9.5`):
+
+  | Plugin | Configuración |
+  |---|---|
+  | `bm-jwt` (`jwt`) | RS256 con la clave pública fija del access token de Cognito; `key_claim_name: iss`, verifica `exp`; el token solo se acepta en `Authorization` (nunca en query ni cookie) |
+  | `bm-claims` (`post-function`) | Lua de `infra/kong/claims-to-headers.lua`: 401 si `token_use` no es `access` o el `client_id` no es `bm-api` ni `bm-admin`; borra las cabeceras de identidad que envía el cliente y fija `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope` desde las claims |
+  | `bm-rate-limit` (`rate-limiting`) | `second: 100`, `policy: local`, `limit_by: ip` |
+  | `<release>-cors` (`cors`) | Orígenes desde los values del servicio (`ingress.cors.origins`) |
+
+  El sandbox de Lua de Kong necesita `untrusted_lua_sandbox_requires: cjson.safe` (en `kong.yaml`) para decodificar el payload del JWT. El plugin `jwt` (prioridad 1450) corre antes que `rate-limiting` (910): una petición sin token recibe 401 y no consume cupo.
+- **Límite de 100 solicitudes por segundo por IP:** la prueba de carga de REQ-08 genera ≈ 50 RPS desde una sola máquina, así que el límite la deja pasar con un margen del doble, y una ráfaga de 300 solicitudes en paralelo (`infra/k6/smoke.js`) lo supera con claridad. Con política `local`, cada réplica de Kong cuenta por separado.
+- **IP real del cliente:** con `externalTrafficPolicy: Cluster` (valor por defecto), el NLB en modo instancia entrega el tráfico a cualquier nodo y kube-proxy aplica SNAT, así que Kong vería la IP de un nodo y el límite por IP sería, en la práctica, global. En PROD `kong.yaml` fija `proxy.externalTrafficPolicy: Local`: el NLB solo envía a los nodos con un pod de Kong (health check del NodePort) y se conserva la IP de origen. En QA el Service es `ClusterIP` y `deploy-platform.sh` vacía ese valor (`--set proxy.externalTrafficPolicy=`), porque un Service `ClusterIP` no lo admite; con `port-forward` todo el tráfico llega desde `127.0.0.1`.
+- **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.
@@ -38,4 +51,6 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
 - No se demuestra un WAF perimetral gestionado.
 - El rate limiting con política local cuenta por réplica de Kong, no de forma global.
+- Con `externalTrafficPolicy: Local` el NLB solo envía a los nodos que tienen un pod de Kong; si Kong tiene una sola réplica, ese nodo concentra todo el tráfico de entrada.
+- La clave pública de Cognito se copia a Kong en cada `up.sh`; si Cognito rota la clave, hay que volver a ejecutar la fase 7 (ADR-014).
 - Kong añade un salto de red; su latencia p95 debe mantenerse < 10 ms (REQ-14).

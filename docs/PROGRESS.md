@@ -13,10 +13,10 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H2 — Núcleo Transaccional
-- **Rama activa:** `fix/BM-31-tracing-logs` (PR hacia `qa`)
-- **Requerimiento en curso:** H2 — BM-31 (trazabilidad: `correlationId`, `causationId` y `orderId` en eventos y logs INFO de `order-command-service` y `fleet-dispatch-engine`; cierra los defectos 1–3 del ciclo QA de BM-30). Ningún `[REQ-XX]` se marca.
-- **Microservicio en construcción:** ninguno; BM-31 corrige la trazabilidad de `order-command-service` (BM-23) y `fleet-dispatch-engine` (BM-24), ya mergeados en `qa`.
-- **Consumo AWS Academy acumulado:** USD 0.83 (3 ciclos QA, 3.77 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
+- **Rama activa:** `infra/BM-32-identity-cognito-kong` (PR hacia `qa`)
+- **Requerimiento en curso:** H2 — BM-32 (identidad: Cognito, JWT en Kong y RBAC en `order-command-service`; implementa ADR-014 y cierra los defectos 4 y 5 del ciclo QA de BM-30). REQ-05, REQ-14 y REQ-23 en curso; ningún `[REQ-XX]` se marca.
+- **Microservicio en construcción:** ninguno; BM-32 agrega RBAC a `order-command-service` (BM-23).
+- **Consumo AWS Academy acumulado:** USD 1.07 (4 ciclos QA, 4.84 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-10
 
 ### Gestión del trabajo (Jira)
@@ -35,7 +35,7 @@
 |---|---|---|---|---|
 | H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado (sin video propio; evidencia en `EV-H1-01` y `EV-H2-01`) |
 | H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | Cerrado en infraestructura; checkpoints de PROD en BM-25 |
-| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | En curso (BM-30: primer ciclo QA con `order-command-service` y `fleet-dispatch-engine`) |
+| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | En curso (BM-32: identidad con Cognito y Kong, ciclo QA con `EV-H2-03`) |
 | H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | Pendiente |
 | H4 | SRI / n8n / IA | REQ-06, REQ-20, REQ-25 | 0/3 | Pendiente |
 | H5 | Operación / Pruebas | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 | 0/5 | Pendiente |
@@ -270,8 +270,8 @@
     1. ~~`fleet-dispatch-engine` no propaga `correlationId`: el header no llega a `fleet-events` y no aparece en sus logs.~~ Cerrado en BM-31.
     2. ~~Ni `order-command-service` ni `fleet-dispatch-engine` registran a nivel INFO las transiciones de pedido o trip. "offer published" es DEBUG y el relevo del outbox de order también. Por eso un pedido no se puede seguir por logs.~~ Cerrado en BM-31.
     3. ~~Cuando el cliente no envía `X-Correlation-Id`, `order-command-service` genera uno por request, así que los eventos de un mismo pedido llevan `correlationId` distintos. k6 y la E2E no lo envían. Hay que decidir si se correlaciona por pedido (lo envía el cliente o el plugin `correlation-id` de Kong, REQ-14) o si fleet usa el del `OrderReadyForPickup`.~~ Cerrado en BM-31: se correlaciona por petición y el pedido se sigue por `orderId`; fleet hereda el `correlationId` del `OrderReadyForPickup`.
-    4. `order-dispatch-load.js` no admite tasas menores a 1 flujo/s (`timeUnit` fijo); conviene una variable `TIME_UNIT`.
-    5. `up.sh` no tiene `infra/k6/smoke.js` (ya pendiente en REQ-08). Los defectos 4 y 5 siguen pendientes y pasan al issue de identidad.
+    4. ~~`order-dispatch-load.js` no admite tasas menores a 1 flujo/s (`timeUnit` fijo); conviene una variable `TIME_UNIT`.~~ Cerrado en BM-32.
+    5. ~~`up.sh` no tiene `infra/k6/smoke.js` (ya pendiente en REQ-08).~~ Cerrado en BM-32.
   - **Matriz:** solo se marca el checkpoint QA de REQ-22 (HPA con métricas, visible en `EV-H2-02`). El de REQ-13 (`up.sh` < 45 min y `down.sh` sin huérfanos) se cumplió, pero el video no muestra `up.sh` ni `down.sh`. El de REQ-19 (CronJob y dump en S3) se cumplió sin video. A REQ-11 le falta la prueba de aislamiento entre roles. Ningún `[REQ-XX]` principal se marca: faltan los checkpoints de PROD.
 - 2026-12-10: REQ-14 y REQ-16 (en curso, `fix/BM-31-tracing-logs`) — **BM-31, trazabilidad en `order-command-service` y `fleet-dispatch-engine`.** Cierra los defectos 1–3 del ciclo QA de BM-30; los defectos 4 (tasa < 1 en `order-dispatch-load.js`) y 5 (`smoke.js`) quedan para el issue de identidad. Sin video: la evidencia es local (pruebas, E2E y logs de Compose).
   - **Criterio** (documentado en inglés en la sección *Tracing* del README de cada servicio):
@@ -310,6 +310,28 @@
     fleet  {"level":"INFO","msg":"trip assigned", … ,"correlationId":"bm31-ready-demo"}
     ```
 
+- 2026-12-10: REQ-05, REQ-14 y REQ-23 (en curso, `infra/BM-32-identity-cognito-kong`) — **BM-32, implementación de [ADR-014](adr/ADR-014-identidad-amazon-cognito.md)** (sigue en Propuesta hasta la confirmación del profesor): Cognito en la pila persistente, validación JWT en Kong y RBAC en `order-command-service`. Cierra los defectos 4 y 5 del ciclo QA de BM-30. Evidencia de video: [`EV-H2-03`](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing).
+  - **Pila persistente** (`cognito.tf`, aplicada con `bootstrap.sh` en la cuenta del laboratorio activo, verificada con `sts get-caller-identity`): pool `bm-academy-users` (Essentials, MFA `OPTIONAL` solo TOTP), 5 grupos, clients `bm-api` y `bm-admin` (managed login v2 con PKCE) y Lambda `bm-pre-token-generation` (Python 3.12, `LabRole`, V2_0). 13 recursos nuevos; tflint sin hallazgos y checkov 58/0. El proveedor AWS 6.74.0 ya soporta todo, sin subir versión.
+  - **Usuarios semilla:** `demo-owner`, `demo-staff`, `demo-customer`, `demo-courier` (tenant demo `4c89b905-7152-43d5-b67d-faed95558432`) y `bm-global-admin`. Contraseñas aleatorias en **SSM Parameter Store** `SecureString` (`LabRole` lo permite); el respaldo en archivo local no se usó. `bootstrap.sh` es idempotente (segunda corrida: `No changes`, sin contraseñas nuevas). El TOTP del admin se registra con `scripts/academy/Register-AdminTotp.ps1` antes de entrar a `GLOBAL_ADMIN`.
+  - **Defecto encontrado y corregido en vivo:** la primera versión de la Lambda fallaba con un usuario sin tenant ni grupos (`'NoneType' object has no attribute 'get'`): Cognito envía `claimsAndScopeOverrideDetails: null`. Ahora todos los campos anidados del evento son opcionales; 33 pruebas (16 antes), incluido el evento real. Apply solo de la Lambda (`0 added, 1 changed`).
+  - **Validación escrita (no aparece en el video):**
+    - Un `GLOBAL_ADMIN` sin MFA por `bm-api` (usuario temporal, borrado después) recibe `UserLambdaValidationException: … must sign in through the bm-admin client`.
+    - `bm-global-admin` con TOTP por `bm-api`: reto `SOFTWARE_TOKEN_MFA` y ningún token.
+    - `bm-global-admin` por `bm-admin` (managed login, PKCE y TOTP en el navegador): access token con `cognito:groups=[GLOBAL_ADMIN]`, `client_id` de `bm-admin` y `scope` = `openid profile email`, sin `aws.cognito.signin.user.admin`. Con ese token, `SetUserMFAPreference` para desactivar el TOTP responde `NotAuthorizedException`.
+    - Un usuario de `bm-api` no puede cambiar su `custom:tenant_id` (`NotAuthorizedException`).
+    - ID token: `token_use=id`, sin `tenant_id`, firmado con otro `kid`.
+  - **Kong:** plugins `bm-jwt`, `bm-claims` (`post-function` con `infra/kong/claims-to-headers.lua`, un solo archivo para el clúster y la prueba local), `bm-rate-limit` (100/s por IP) y `cors` por servicio, definidos en `infra/kong/gateway-plugins.mjs`. `up.sh` (fase 7) carga la clave pública del access token con `cognito-access-key.mjs`, crea el consumer y la credencial y aplica la NetworkPolicy. Prueba local con `kong:3.9.5` (`scripts/academy/test-kong-gateway.mjs`): 17/17. PROD usa `externalTrafficPolicy: Local` para que Kong vea la IP real del cliente (ADR-010). Chart `bm-service` con Ingress y KongPlugin `cors` opcionales; kubeconform estricto con los CRDs de Kong: 54 recursos válidos.
+  - **`order-command-service`:** lee `X-Tenant-Id`, `X-User-Id` y `X-User-Groups` (se elimina `X-Customer-Id`; el cliente de la orden es el que llama). RBAC con `@AllowedGroups` antes de leer el cuerpo: create `CUSTOMER`; acceptance y ready `TENANT_OWNER` o `TENANT_STAFF`; cancellation `CUSTOMER` o `TENANT_OWNER`; payment-confirmation solo `TENANT_OWNER`. Un grupo no permitido recibe 403 ProblemDetail. 251 pruebas unitarias, ITs y ArchUnit en verde; `openapi.yaml` regenerado.
+  - **Operaciones de `GLOBAL_ADMIN` entre tenants:** fuera de BM-32. Se diseñarán aparte, con auditoría, cuando exista un caso de uso real. Kong siempre sobrescribe `X-Tenant-Id` con la claim.
+  - **Local (Compose):** E2E 4/4 con el caso nuevo (d) (403 por grupo y 404 de otro tenant). k6 con las cabeceras nuevas: `RATE=1 TIME_UNIT=4s` 6/6 flujos y tasa por defecto 91/91 `CourierAssigned`, p99 de asignación 25,5 ms. `nx affected -t lint test integration-test build --base=origin/qa` en verde.
+  - **Ciclo QA** (imágenes `c5b4893` publicadas con `academy-publish.yml`): `up.sh --profile integration` en **28 min 55 s** (`terraform apply` 20 min 37 s, esquemas 1 min 22 s, plataforma 5 min 29 s, identidad de Kong 20 s, microservicios 43 s, smoke 12 s). Smoke por Kong con 13 checks en verde: create 201; payment-confirmation, acceptance y ready 204; sin token 401; ID token 401; `CUSTOMER` en acceptance 403; ráfaga 144 × 429 de 300.
+    - **Ráfaga del smoke:** con 300 conexiones paralelas, el `port-forward` de Windows rechazó 46. Con 150 (1,5 veces el límite): 46 × 429 y ninguna rechazada, en dos corridas. `up.sh` usa 150 en QA (`port-forward`) y 300 en PROD (NLB).
+    - **NetworkPolicy:** `port-forward` a `order-command-service` responde 200 en readiness y las probes del kubelet siguen funcionando; un pod en `default` recibe timeout (`curl` exit 28).
+    - **Memoria (requests):** plataforma 5.120 MiB de 6.588 MiB asignables; con los microservicios, nodos al **91 %** y **77 %**.
+    - **Pendiente antes de BM-25:** el HPA de `order-command-service` escala a 3 réplicas por la CPU del arranque de Java y una queda `Pending` por memoria (nodo al 91 % de requests). Resolverlo con el perfil de PROD: réplicas, comportamiento del HPA (`behavior.scaleUp` y ventana de estabilización) o requests.
+    - **`down.sh`: 10 min 0 s, exit 0, sin recursos huérfanos** (limpieza de Kubernetes 1 min 6 s, `terraform destroy` 8 min 21 s, verificación 19 s). Comprobado aparte con la AWS CLI: clústeres EKS, balanceadores (`elbv2` y `elb`), volúmenes EBS `available`, NAT Gateways, ENI `available`, VPC `bm-academy-vpc`, RDS e instancias EC2, todos en 0.
+    - **Costo:** sesión de 1,07 h, USD 0,24 (`cost-meter.sh`); acumulado USD 1,07. Saldo del Learner Lab: **USD 49,70** ("Used $0.3 of $50") al cerrar, todavía sin reflejar las sesiones 3 y 4; la cifra de referencia es la de `cost-meter.sh` (USD 1,07 acumulado).
+  - **Matriz:** con `EV-H2-03` se marcan los checkpoints QA de REQ-14 (401 sin token y con ID token, 403 con grupo incorrecto, por `port-forward`) y REQ-23 (tokens con grupos y `tenant_id` como claims). El de REQ-05 queda parcial: el 429 y la NetworkPolicy se ven en el video, pero falta OWASP ZAP. Ningún `[REQ-XX]` principal se marca: faltan los checkpoints de PROD.
 
 ---
 
@@ -404,14 +426,14 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
     - [ ] 14. `merchant-ops-service` (Java 21) — `feat/merchant-ops-service`
     - [ ] 15. `bff-graphql` (Node 22 / TS) — `feat/bff-graphql`
     - [ ] 16. `n8n-orchestrator` (n8n) — `feat/n8n-orchestrator`
-- [ ] **[REQ-05] Seguridad:** JWT RS256 emitidos por Amazon Cognito (`tenant_id` agregado por una Lambda Pre Token Generation) y validados en Kong OSS con la clave pública fija del pool (ADR-014), RBAC por claims (`cognito:groups`, `tenant_id`), rate limiting en Kong, CORS, NetworkPolicy que bloquea IMDS salvo pods `aws-access: "true"` (ADR-013), acceso a datos solo por `kubectl port-forward`. | Branch: `docs/BM-29-adr-014-identity` · `feat/auth-tenant-service` | Evidencia: `EV-H2-01` | **Estado: en curso (decisión registrada; falta implementación y EV-H2-01)** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Propuesta): emisor Amazon Cognito, `tenant_id` por Lambda Pre Token Generation v2 y validación en Kong OSS con la clave pública fija del pool.
-  - [ ] QA: OWASP ZAP baseline sin hallazgos High; respuesta 429 al exceder el límite.
+- [ ] **[REQ-05] Seguridad:** JWT RS256 emitidos por Amazon Cognito (`tenant_id` agregado por una Lambda Pre Token Generation) y validados en Kong OSS con la clave pública fija del pool (ADR-014), RBAC por claims (`cognito:groups`, `tenant_id`), rate limiting en Kong, CORS, NetworkPolicy que bloquea IMDS salvo pods `aws-access: "true"` (ADR-013), acceso a datos solo por `kubectl port-forward`. | Branch: `docs/BM-29-adr-014-identity` · `infra/BM-32-identity-cognito-kong` · `feat/auth-tenant-service` | Evidencia: `EV-H2-01`, `EV-H2-03` | **Estado: en curso** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Propuesta). Hecho en BM-32: pool de Cognito con la Lambda `bm-pre-token-generation` (claims verificadas en vivo), Kong valida el access token y fija las cabeceras de identidad, RBAC por grupo en `order-command-service` (403), rate limiting de 100 solicitudes/s por IP con la IP real del cliente en PROD (`externalTrafficPolicy: Local`), CORS por servicio y NetworkPolicy de entrada a `bm-apps`. Faltan OWASP ZAP, el resto de servicios detrás de Kong y `EV-H2-01`.
+  - [ ] QA: OWASP ZAP baseline sin hallazgos High; respuesta 429 al exceder el límite. — Parcial: 429 por Kong y NetworkPolicy de `bm-apps` en [`EV-H2-03`](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing) (BM-32); falta OWASP ZAP.
   - [ ] PROD: el NLB público solo expone Kong; RDS, Redis y brokers sin acceso externo; Cloudflare WAF solo si se usa un dominio propio (plan gratuito, opcional).
 - [ ] **[REQ-11] Bases de Datos:** Database per Service: 1 RDS PostgreSQL 16 con 13 esquemas aislados, un rol por servicio (`infra/sql/bm-schemas.sql`), + DynamoDB `bm-tracking-history` + Redis. | Branch: `infra/rds-service-schemas` · `feat/BM-23-order-command-service` · `feat/BM-24-fleet-dispatch-engine` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): primer servicio con su propia credencial. `order-command-service` se conecta como `svc_order_cmd` y Flyway crea sus tablas en `order_write` sin crear el esquema (`create-schemas=false`). Los IT ejecutan el `bm-schemas.sql` real y comprueban que las tablas pertenecen a `svc_order_cmd`. BM-24: `fleet-dispatch-engine` se conecta como `svc_fleet` y golang-migrate crea sus tablas en `fleet` (IT verifica el dueño), más Redis con claves `fleet:`. BM-30 (QA, 2026-12-10): la consulta de verificación devolvió 13 esquemas; Flyway y golang-migrate migraron con `svc_order_cmd` y `svc_fleet` (validación documentada; no aparece en el video). Faltan la prueba de aislamiento en QA y `EV-H2-01`.
   - [ ] QA: la consulta de verificación devuelve 13 filas; un rol de servicio no puede leer el esquema de otro.
   - [ ] PROD: los 16 servicios conectados cada uno con su propia credencial; respaldos automáticos de RDS activos.
-- [ ] **[REQ-14] API Gateway:** Kong DB-less como Ingress en EKS, con plugins JWT, rate limiting, CORS y correlation-id, enrutando REST, GraphQL y WebSockets. | Branch: `infra/BM-20-BM-21-platform-and-chart` · `infra/BM-22-first-qa-cycle` · `infra/kong-gateway` | Evidencia: `EV-H1-01` (plataforma), `EV-H2-01` | **Estado: en curso** — hecho: Kong DB-less con Kong Ingress Controller (chart 3.4.1) instalado por `deploy-platform.sh`, `ClusterIP` en QA y NLB público en PROD (BM-20). Validado en vivo en QA (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): Kong 3.9.5 responde por `port-forward` con `404 no Route matched with those values`. Faltan los plugins JWT, rate limiting, CORS y correlation-id, las rutas (401/403), el NLB de PROD y la evidencia `EV-H2-01`.
-  - [ ] QA: vía port-forward, rutas sin token responden 401 y token con rol incorrecto responde 403.
+- [ ] **[REQ-14] API Gateway:** Kong DB-less como Ingress en EKS, con plugins JWT, rate limiting, CORS y correlation-id, enrutando REST, GraphQL y WebSockets. | Branch: `infra/BM-20-BM-21-platform-and-chart` · `infra/BM-22-first-qa-cycle` · `infra/BM-32-identity-cognito-kong` | Evidencia: `EV-H1-01` (plataforma), `EV-H2-01`, `EV-H2-03` | **Estado: en curso** — hecho: Kong DB-less con Kong Ingress Controller (chart 3.4.1) instalado por `deploy-platform.sh`, `ClusterIP` en QA y NLB público en PROD (BM-20). Validado en vivo en QA (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): Kong 3.9.5 responde por `port-forward` con `404 no Route matched with those values`. BM-32: primera ruta `/api/v1/orders` con los plugins `jwt`, `post-function` (claims → cabeceras), `rate-limiting` y `cors`, definidos en `infra/kong/gateway-plugins.mjs` y probados en local con `kong:3.9.5` (17/17). Faltan el plugin correlation-id, las rutas GraphQL y WebSockets, el NLB de PROD y la evidencia `EV-H2-01`.
+  - [x] QA: vía port-forward, rutas sin token responden 401 y token con rol incorrecto responde 403. — [`EV-H2-03`](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing) (BM-32): sin token 401, ID token 401, `CUSTOMER` en acceptance 403.
   - [ ] PROD: las mismas pruebas contra el NLB público; latencia añadida del gateway p95 < 10 ms.
 - [ ] **[REQ-16] Arquitecturas:** Microservicios + Hexagonal (`domain`/`ports`/`adapters` en todos los servicios) + Event-Driven + CQRS con Transactional Outbox en Core Order; modelo de lectura en esquema `order_read`. | Branch: `feat/BM-23-order-command-service` · `feat/BM-24-fleet-dispatch-engine` · `feat/order-query-service` | Evidencia: `EV-H2-01`, `EV-H3-01` | **Estado: en curso** — hecho (BM-23):
   - `order-command-service` hexagonal (ArchUnit) con la máquina de estados del ADR-003.
@@ -423,8 +445,8 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
   - Faltan `order-query-service` (`order_read`), la verificación del checkpoint QA (ArchUnit + `OrderCreated` en el video) y `EV-H2-01`.
   - [ ] QA: ArchUnit verifica que `domain` no importa adapters ni Spring; outbox publica `OrderCreated` en Kafka.
   - [ ] PROD: proyección de lectura con retraso p95 < 500 ms.
-- [ ] **[REQ-23] Directorio Activo:** Amazon Cognito User Pool con grupos emitidos como claims y MFA para `GLOBAL_ADMIN`; la federación SAML/OIDC con Active Directory queda documentada. | Branch: `docs/BM-29-adr-014-identity` | Evidencia: `EV-H2-01` | **Estado: en curso (decisión registrada; falta implementación y EV-H2-01)** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Propuesta): disponibilidad de Cognito verificada a mano en el laboratorio (2026-12-10); grupos como `cognito:groups`, MFA TOTP para `GLOBAL_ADMIN` y federación con AD documentada con diagrama.
-  - [ ] QA: Cognito emite tokens con grupos como claims.
+- [ ] **[REQ-23] Directorio Activo:** Amazon Cognito User Pool con grupos emitidos como claims y MFA para `GLOBAL_ADMIN`; la federación SAML/OIDC con Active Directory queda documentada. | Branch: `docs/BM-29-adr-014-identity` · `infra/BM-32-identity-cognito-kong` | Evidencia: `EV-H2-01`, `EV-H2-03` | **Estado: en curso** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Propuesta): disponibilidad de Cognito verificada a mano en el laboratorio (2026-12-10); grupos como `cognito:groups`, MFA TOTP para `GLOBAL_ADMIN` y federación con AD documentada con diagrama. BM-32: pool con 5 grupos y usuarios semilla creado por `bootstrap.sh`; verificado en vivo que los access tokens traen `cognito:groups` y `tenant_id`, y que `GLOBAL_ADMIN` solo entra por `bm-admin` con TOTP y no puede desactivarlo. Falta `EV-H2-01`.
+  - [x] QA: Cognito emite tokens con grupos como claims. — [`EV-H2-03`](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing) (BM-32): access token de `demo-customer` con `cognito:groups`, `tenant_id` y `client_id`. MFA de `GLOBAL_ADMIN` validado por escrito (log de BM-32), no en video.
   - [ ] PROD: login de administrador con grupos y MFA en el web-admin.
 
 ### H3 — Logística Go
@@ -476,6 +498,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 | EV-H1-01 | H1 | IaC efímera de punta a punta con la plataforma in-cluster ([video](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing), grabado en BM-22); CI y publicación a ECR con proyectos reales (pendiente) | QA | REQ-01, REQ-07, REQ-09, REQ-12, REQ-13, REQ-14, REQ-15, REQ-17, REQ-18, REQ-22 |
 | EV-H2-01 | H2 | Pedido de punta a punta; ArchUnit/go-arch-lint y OpenAPI con los primeros servicios | Local + QA | REQ-02, REQ-04, REQ-05, REQ-10, REQ-11, REQ-14, REQ-16, REQ-21, REQ-23 |
 | EV-H2-02 | H2 | Flujo HU-01 order → Kafka → fleet → MQTT en QA con los servicios desde ECR ([video](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing), grabado en BM-30) | QA | REQ-02, REQ-04, REQ-15, REQ-16, REQ-22 |
+| EV-H2-03 | H2 | Identidad en QA: NetworkPolicy, Ingress y plugins de Kong; smoke por Kong con 201, 401, 403 y 429; claims del access token ([video](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing), grabado en BM-32) | QA | REQ-05, REQ-14, REQ-23 |
 | EV-H3-01 | H3 | Asignación concurrente (HU-01) | Local + QA | REQ-15, REQ-16 |
 | EV-H3-02 | H3 | Tracking < 300 ms (HU-02) | Local + QA | REQ-15 |
 | EV-H4-01 | H4 | Factura SRI y RIDE | Local + QA | REQ-06 |
@@ -520,14 +543,14 @@ Nomenclatura de archivos: `EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp
 | 1 | 2026-12-01 | QA (H1) — `up.sh --profile integration --infra-only` + `down.sh` (BM-18/BM-19) | 0.59 | 0.13 | 0.13 | 19.87 | Completada — sin recursos huérfanos |
 | 2 | 2026-12-01 | QA (H1) — `up.sh --profile integration` con plataforma in-cluster + validación + grabación de `EV-H1-01` + `down.sh` (BM-22) | 1.45 | 0.32 | 0.45 | 19.55 | Completada — sin recursos huérfanos |
 | 3 | 2026-12-10 | QA (H2) — `up.sh --profile integration` con `order-command-service` y `fleet-dispatch-engine` (32 min 56 s) + validación + grabación de `EV-H2-02` + `down.sh` (9 min 25 s) (BM-30) | 1.73 | 0.38 | 0.83 | 19.17 | Completada — sin recursos huérfanos |
-| 4 | — | QA (H2) | 2.5 (est.) | 0.55 (est.) | 1.38 | 18.62 | Planificado |
-| 5 | — | QA (H3) | 2.5 (est.) | 0.55 (est.) | 1.93 | 18.07 | Planificado |
-| 6 | — | QA (H4) | 2.5 (est.) | 0.55 (est.) | 2.48 | 17.52 | Planificado |
-| 7 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 3.03 | 16.97 | Planificado |
-| 8 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 3.58 | 16.42 | Planificado |
-| 9 | — | PROD (ensayo general #1) | 3.0 (est.) | 1.02 (est.) | 4.60 | 15.40 | Planificado |
-| 10 | — | PROD (ensayo general #2, T − 2 días) | 3.0 (est.) | 1.02 (est.) | 5.62 | 14.38 | Planificado |
-| 11 | — | PROD (presentación final) | 8.0 (est.) | 2.72 (est.) | 8.34 | 11.66 | Planificado |
+| 4 | 2026-12-10 | QA (H2) — `up.sh --profile integration` con identidad en Kong (28 min 55 s) + validación + grabación de `EV-H2-03` + `down.sh` (10 min 0 s) (BM-32) | 1.07 | 0.24 | 1.07 | 18.93 | Completada — sin recursos huérfanos |
+| 5 | — | QA (H3) | 2.5 (est.) | 0.55 (est.) | 1.62 | 18.38 | Planificado |
+| 6 | — | QA (H4) | 2.5 (est.) | 0.55 (est.) | 2.17 | 17.83 | Planificado |
+| 7 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 2.72 | 17.28 | Planificado |
+| 8 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 3.27 | 16.73 | Planificado |
+| 9 | — | PROD (ensayo general #1) | 3.0 (est.) | 1.02 (est.) | 4.29 | 15.71 | Planificado |
+| 10 | — | PROD (ensayo general #2, T − 2 días) | 3.0 (est.) | 1.02 (est.) | 5.31 | 14.69 | Planificado |
+| 11 | — | PROD (presentación final) | 8.0 (est.) | 2.72 (est.) | 8.03 | 11.97 | Planificado |
 
 Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
@@ -535,16 +558,16 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
 | Concepto | Costo proyectado (USD) | Acumulado total (USD) | Saldo Restante vs. tope (USD) |
 |---|---|---|---|
-| Sesiones (subtotal 4.2, sesiones 1–3 reales) | 8.34 | 8.34 | 11.66 |
-| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 9.84 | 10.16 |
-| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 11.34 | 8.66 |
-| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 14.34 | 5.66 |
-| **Total proyectado** | **14.34** | **14.34** | **5.66** |
+| Sesiones (subtotal 4.2, sesiones 1–4 reales) | 8.03 | 8.03 | 11.97 |
+| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 9.53 | 10.47 |
+| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 11.03 | 8.97 |
+| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 14.03 | 5.97 |
+| **Total proyectado** | **14.03** | **14.03** | **5.97** |
 
 ### 4.4 Consumo real
 
-- Acumulado estimado (`cost-meter.sh report`): **USD 0.83** (3 sesiones, 3.77 h) / tope interno USD 20.00
-- Saldo del Learner Lab: **USD 49.70** disponibles al 2026-12-09 ("Used $0.3 of $50"), después de la sesión 2 y del `bootstrap.sh` de BM-28. Al cerrar la sesión 3 (2026-12-10, BM-30) seguía en **USD 49.70** ("Used $0.3 of $50"), todavía sin reflejar esa sesión (USD 0.38 estimados). El Learner Lab actualiza el saldo con varias horas de retraso.
+- Acumulado estimado (`cost-meter.sh report`): **USD 1.07** (4 sesiones, 4.84 h) / tope interno USD 20.00
+- Saldo del Learner Lab: **USD 49.70** disponibles al 2026-12-09 ("Used $0.3 of $50"), después de la sesión 2 y del `bootstrap.sh` de BM-28. Al cerrar la sesión 3 (2026-12-10, BM-30) seguía en **USD 49.70** ("Used $0.3 of $50"), todavía sin reflejar esa sesión (USD 0.38 estimados). Al cerrar la sesión 4 (2026-12-10, BM-32) seguía en **USD 49.70** ("Used $0.3 of $50"), sin reflejar las sesiones 3 y 4 (USD 0.62 estimados entre ambas). El Learner Lab actualiza el saldo con varias horas de retraso; la cifra de referencia es la de `cost-meter.sh` (USD 1.07 acumulado).
 - Lambda, Glue y Athena (BM-28) no tienen costo en reposo; la prueba en vivo del 2026-12-09 escaneó 116 bytes en Athena.
 
 ---
