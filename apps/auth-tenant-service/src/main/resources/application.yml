@@ -1,0 +1,109 @@
+# auth-tenant-service. Environment variables: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
+# (Secret db-auth-tenant-service in EKS), KAFKA_BOOTSTRAP_SERVERS, SCHEMA_REGISTRY_URL, USER_POOL_ID
+# and DEMO_TENANT_ID (both from the persistent Terraform stack, passed by scripts/academy/up.sh).
+# Profiles: local (Docker Compose, in-memory identity directory) and academy (EKS + RDS + Cognito).
+# DB_USER and DB_PASSWORD have defaults only in the local profile; DEMO_TENANT_ID has none, so the
+# service fails to start when it is missing.
+
+spring:
+  application:
+    name: auth-tenant-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=auth-tenant-service&currentSchema=auth_tenant
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      # 13 services share one db.t4g.micro (about 80 connections in total)
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 5000
+  flyway:
+    schemas: auth_tenant
+    default-schema: auth_tenant
+    # The schema and its owner role are created by infra/sql/bm-schemas.sql
+    create-schemas: false
+    placeholders:
+      # Id of the demonstration tenant seeded by V2 (the custom:tenant_id of the Cognito seed users)
+      demo_tenant_id: ${DEMO_TENANT_ID}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        linger.ms: 0
+        request.timeout.ms: 5000
+        # A relay cycle waits at most max.block.ms + delivery.timeout.ms (< outbox.relay.transaction-timeout)
+        delivery.timeout.ms: 15000
+        max.block.ms: 5000
+        schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
+        # tenant-events carries several record types
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+        # Apicurio runs in memory and is empty after every cycle
+        auto.register.schemas: true
+        avro.use.logical.type.converters: true
+  task:
+    scheduling:
+      pool:
+        size: 2
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        # Kafka and Cognito are not part of readiness: the outbox absorbs a broker outage and a
+        # Cognito failure only affects the user assignment (503)
+        readiness:
+          include: readinessState, db
+  metrics:
+    tags:
+      application: auth-tenant-service
+
+bm:
+  cognito:
+    user-pool-id: ${USER_POOL_ID:}
+    # AWS Academy only allows us-east-1
+    region: ${AWS_REGION:us-east-1}
+    call-timeout: 5s
+
+outbox:
+  relay:
+    enabled: true
+    fixed-delay-ms: 500
+    batch-size: 100
+    transaction-timeout: 30s
+  cleanup:
+    retention: 7d
+    batch-size: 1000
+    fixed-delay-ms: 3600000
+
+# Trace of every line in the plain-text logs (the ECS logs of the academy profile carry the whole MDC)
+logging:
+  pattern:
+    correlation: "[corr=%X{correlationId:-} tenant=%X{tenantId:-}] "
+
+springdoc:
+  api-docs:
+    version: openapi_3_1
+  writer-with-order-by-keys: true
+  # Responses are declared on each operation; do not add the generic advice responses
+  override-with-generic-response: false
+  swagger-ui:
+    path: /swagger-ui.html

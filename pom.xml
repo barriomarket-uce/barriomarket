@@ -25,6 +25,7 @@
     <module>libs/java/outbox</module>
     <module>libs/java/web-identity</module>
     <module>apps/order-command-service</module>
+    <module>apps/auth-tenant-service</module>
   </modules>
 
   <properties>
@@ -38,6 +39,8 @@
     <springdoc.version>2.8.17</springdoc.version>
     <archunit.version>1.5.1</archunit.version>
     <jacoco.version>0.8.16</jacoco.version>
+    <aws-sdk.version>2.60.3</aws-sdk.version>
+    <wiremock.version>3.13.2</wiremock.version>
 
     <!--
       -DskipUnitTests skips only surefire (the integration-test target); -DskipTests still skips
@@ -62,6 +65,18 @@
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${aws-sdk.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.wiremock</groupId>
+        <artifactId>wiremock-standalone</artifactId>
+        <version>${wiremock.version}</version>
+      </dependency>
       <!-- Shared libraries (libs/java); build installs them in the local repository -->
       <dependency>
         <groupId>ec.barriomarket</groupId>

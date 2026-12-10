@@ -1,0 +1,9 @@
+# AWS Academy (EKS + RDS PostgreSQL 16, which enforces TLS; Cognito through LabRole). JSON logs.
+bm:
+  db:
+    sslmode: require
+
+logging:
+  structured:
+    format:
+      console: ecs
