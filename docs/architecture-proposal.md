@@ -159,7 +159,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | **ID** | **Requerimiento** | **Componente técnico** | **Patrón / Tecnología aplicada** | **Justificación de ingeniería** | **Verificación QA (AWS Academy)** | **Verificación PROD (AWS Academy)** |
 | --- | --- | --- | --- | --- | --- | --- |
 | **REQ-01** | Mono Repo | Workspace Nx raíz (nx.json, apps/, libs/) | Monorepo con grafo de dependencias, caché remoto, @nx-go/nx-go, @nx/node, @nxlv/python, @jnxplus/nx-maven | Refactorizaciones atómicas entre dominios, versiones únicas de contratos y builds incrementales | nx graph sin ciclos; nx affected solo construye lo impactado | main compila hermético; caché remoto ≥ 70% |
-| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.5), Fleet/Tracking (Go 1.23), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
+| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.5), Fleet/Tracking (Go 1.27), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
 | **REQ-03** | Multiplataforma | apps/web-customer (Next.js), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD |
 | **REQ-04** | Microservicios (≥ 10) | 16 microservicios independientes (§3.3), cada uno con su Helm release (infra/helm/bm-service) | Microservicios por Bounded Context, despliegue independiente | Aislamiento de fallos: la caída de Reporting no afecta Order ni Fleet | Servicios del hito desplegados por separado | 16 Helm releases independientes |
 | **REQ-05** | Seguridad | Amazon Cognito User Pool (emite JWT RS256 con JWKS; tenant\_id por Lambda Pre Token Generation), Kong OSS (plugin jwt con la clave pública fija del pool, rate limiting, CORS; ADR-014), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
@@ -269,8 +269,8 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | 5 | payment-service | Payment | Java 21 | Esquema payment | REST, Kafka |
 | 6 | inventory-service | Catalog & Inventory | Java 21 | Esquema inventory | gRPC, Kafka |
 | 7 | catalog-service | Catalog & Inventory | Node 22 / TS | Esquema catalog (Strapi) + Redis | REST, Webhooks |
-| 8 | fleet-dispatch-engine | Fleet & Routing | Go 1.23 | Redis Geo + esquema fleet (PostGIS) | gRPC, MQTT, Kafka consumer |
-| 9 | tracking-service | Fleet & Routing | Go 1.23 | DynamoDB bm-tracking-history + Redis | WebSockets, MQTT subscriber |
+| 8 | fleet-dispatch-engine | Fleet & Routing | Go 1.27 | Redis Geo + esquema fleet (PostGIS) | gRPC, MQTT, Kafka consumer |
+| 9 | tracking-service | Fleet & Routing | Go 1.27 | DynamoDB bm-tracking-history + Redis | WebSockets, MQTT subscriber |
 | 10 | billing-sri-acl | Billing & SRI | Node 22 / TS | Esquema billing | REST (webhooks), Kafka |
 | 11 | notification-service | Notification | Python 3.12 | Esquema notification | Kafka consumer, RabbitMQ |
 | 12 | reporting-service | Reporting | Python 3.12 | Esquema reporting + Athena | GraphQL |
@@ -526,6 +526,17 @@ apps/fleet-dispatch-engine/
 │ └── postgres/ trip\_repository.go
 └── internal/app/dispatch\_service\_test.go
 
+**Implementación (BM-24).** El árbol real de `apps/fleet-dispatch-engine` es la referencia vigente. Difiere del anterior en esto:
+
+- `internal/app` tiene, además de `dispatch_service.go`, `offer_response_service.go` (aceptar o rechazar una oferta), `offer_reaper.go` (vencimiento de ofertas con `SKIP LOCKED`) y `presence_service.go` (estado y posición del repartidor).
+- No hay adaptador `grpcserver`: la respuesta a la oferta llega por MQTT y el servidor gRPC pasa a H3 (§6.3).
+- Adaptadores añadidos: `httpserver` (`/health/live`, `/health/ready` y `/metrics`) y `system` (reloj y generador de UUID).
+- El relevo del outbox está en `internal/app/outbox_relay.go`; `kafka/` contiene el `OutboxSink` que serializa y produce, y los structs Avro generados (`kafka/events`).
+- `cmd/courier-sim` simula repartidores por MQTT; no forma parte de la imagen.
+- `.go-arch-lint.yml` verifica las dependencias entre capas (go-arch-lint fijado en `tools.mod`).
+
+La función `Score` es la de abajo, inyectable con `WithScoreFunc`. El dispatch tiene un presupuesto de 400 ms y la oferta vence a los 20 s. Las decisiones de implementación están en el ADR-004 («Implementación (BM-24)»).
+
 **Dominio y puertos (Go):**
 
 // internal/domain/scoring.go
@@ -746,7 +757,7 @@ Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strim
 | **Lenguaje** | **Estilo y lint** | **Tests** | **Reglas de arquitectura** |
 | --- | --- | --- | --- |
 | Java 21 | Spotless (Google Java Format), Checkstyle, Error Prone | JUnit 5, AssertJ, Testcontainers, Mockito | ArchUnit: domain sin org.springframework.., jakarta.persistence.. |
-| Go 1.23 | gofumpt, golangci-lint (errcheck, govet, staticcheck, revive) | go test -race -cover | go-arch-lint; dominio en internal/domain sin imports de adaptadores |
+| Go 1.27 | gofumpt, golangci-lint (errcheck, govet, staticcheck, revive) | go test -race -cover | go-arch-lint; dominio en internal/domain sin imports de adaptadores |
 | TypeScript | ESLint (typescript-eslint strict), Prettier, strict: true | Jest / Vitest, Supertest | @nx/enforce-module-boundaries por tags scope:\*, type:\* |
 | Python 3.12 | Ruff, Black, mypy --strict | Pytest, pytest-asyncio | import-linter con contratos de capas |
 | Commits | Conventional Commits (feat(order): add kafka producer adapter) | — | commitlint + Husky en pre-commit |
@@ -773,6 +784,8 @@ Figura 7 — Topología de comunicación: gRPC, Kafka (Strimzi), RabbitMQ, MQTT 
 *Diagrama pendiente de regenerar.*
 
 ## 6.3 Contrato gRPC: Order Context ↔ Fleet Engine
+
+**Implementación (BM-24).** El servidor gRPC `DispatchService` se implementa en H3. En H2 la asignación se dispara solo por `order-ready-topic` y el repartidor responde a la oferta por MQTT (`couriers/{courierId}/offer-responses`, §6.4), sin gRPC-Web. El contrato de abajo sigue siendo el diseño de referencia para H3.
 
 Ubicación: libs/contracts/proto/barriomarket/fleet/v1/dispatch.proto. Se versiona con buf y se valida con buf lint y buf breaking --against '.git#branch=main'.
 
@@ -972,6 +985,12 @@ message RespondToOfferResponse {
 | couriers/{courierId}/offers | Engine → App | 1 | {tripId, orderId, pickup, dropoff, fee, expiresAt} |
 | couriers/{courierId}/status | App → Broker | 1 | {availability: ONLINE / OFFLINE / BUSY} (Last Will = OFFLINE) |
 
+**Implementación (BM-24).**
+
+- **Tópico MQTT nuevo:** `couriers/{courierId}/offer-responses` (App → Engine, QoS 1, `{tripId, accepted}`). Los contratos vigentes son `libs/contracts/mqtt/topics.md` y un JSON Schema por payload. El motor se suscribe con suscripciones compartidas (`$share/fleet-dispatch-engine/couriers/+/...`).
+- **Tópico Kafka nuevo:** `fleet-events` (6 particiones, clave `tenantId`), definido en `infra/k8s/academy/kafka.yaml` y en el `kafka-init` de Compose.
+- **Eventos Avro:** `libs/contracts/avro/fleet/CourierAssigned.avsc` y `DispatchFailed.avsc` (namespace `ec.barriomarket.fleet.events.v1`), registrados en Apicurio con `TopicRecordNameStrategy`.
+
 # 7. Arquitectura de Datos, Persistencia y Estrategia de Backups
 
 ## 7.1 Database per Service (REQ-11)
@@ -1166,8 +1185,8 @@ barriomarket/
 │ ├── payment-service/ # Java 21 [scope:payment, lang:java]
 │ ├── inventory-service/ # Java 21 [scope:catalog, lang:java]
 │ ├── merchant-ops-service/ # Java 21 [scope:merchant, lang:java]
-│ ├── fleet-dispatch-engine/ # Go 1.23 [scope:fleet, lang:go]
-│ ├── tracking-service/ # Go 1.23 [scope:fleet, lang:go]
+│ ├── fleet-dispatch-engine/ # Go 1.27 [scope:fleet, lang:go]
+│ ├── tracking-service/ # Go 1.27 [scope:fleet, lang:go]
 │ ├── catalog-service/ # Node/TS + Strapi [scope:catalog, lang:ts]
 │ ├── billing-sri-acl/ # Node/TS [scope:billing, lang:ts]
 │ ├── bff-graphql/ # Node/TS (Apollo Server) [scope:edge, lang:ts]

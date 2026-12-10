@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "DispatchFailed",
+  "namespace": "ec.barriomarket.fleet.events.v1",
+  "doc": "No courier accepted the trip (no candidates left within the search radius). Published on fleet-events by fleet-dispatch-engine.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "tripId", "type": "string", "doc": "Trip id (UUID)"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID) from OrderReadyForPickup"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "reason", "type": "string", "doc": "Failure reason, e.g. NO_COURIER_AVAILABLE"},
+    {"name": "offersMade", "type": "int", "doc": "Number of couriers that received an offer before the failure"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "version", "type": "long", "doc": "Trip version after the change (optimistic locking)"}
+  ]
+}

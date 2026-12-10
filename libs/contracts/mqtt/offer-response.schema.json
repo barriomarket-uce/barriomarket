@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://barriomarket.ec/contracts/mqtt/offer-response.schema.json",
+  "title": "TripOfferResponse",
+  "description": "Courier answer to a trip offer, published on couriers/{courierId}/offer-responses (QoS 1). The courier id is taken from the topic.",
+  "type": "object",
+  "required": ["tripId", "accepted"],
+  "additionalProperties": false,
+  "properties": {
+    "tripId": {"type": "string", "format": "uuid"},
+    "accepted": {"type": "boolean"}
+  }
+}

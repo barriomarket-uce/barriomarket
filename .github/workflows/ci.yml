@@ -41,14 +41,23 @@ jobs:
           java-version-file: .java-version
           cache: maven
 
+      # Go for fleet-dispatch-engine (the nx-go plugin runs go list while computing the project graph)
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: apps/*/go.sum
+
       - run: npm ci
 
       - uses: nrwl/nx-set-shas@v4
         with:
           main-branch-name: ${{ github.base_ref || github.ref_name }}
 
-      # integration-test uses Testcontainers with the Docker engine of the runner
-      - run: npx nx affected -t lint test integration-test build --parallel=3
+      # integration-test uses Testcontainers with the Docker engine of the runner.
+      # The ci configuration adds the Go race detector (-race, CGO_ENABLED=1); targets without that
+      # configuration (Maven projects) run their default one.
+      - run: npx nx affected -t lint test integration-test build --parallel=3 --configuration=ci
 
   commitlint:
     name: commitlint
