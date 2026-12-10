@@ -18,7 +18,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import java.util.List;
 import java.util.Map;
 
-/** Maps errors to RFC 9457 problem details: 400 validation, 404 not found, 409 conflicts. */
+/** Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts. */
 @RestControllerAdvice
 public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
 
@@ -30,6 +30,13 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(MissingRequestContextException.class)
     ProblemDetail missingContext(MissingRequestContextException e) {
         return problem(HttpStatus.BAD_REQUEST, "Missing request context", e.getMessage());
+    }
+
+    @ExceptionHandler(GroupNotAllowedException.class)
+    ProblemDetail groupNotAllowed(GroupNotAllowedException e) {
+        ProblemDetail problem = problem(HttpStatus.FORBIDDEN, "Forbidden", e.getMessage());
+        problem.setProperty("allowedGroups", e.allowed().stream().map(Group::name).toList());
+        return problem;
     }
 
     @ExceptionHandler(OrderNotFoundException.class)

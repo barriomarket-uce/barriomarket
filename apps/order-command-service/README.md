@@ -75,13 +75,38 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 
 - **Interim endpoint:** `payment-confirmation` stands in for the `PaymentCaptured` event until
   `payment-service` publishes it. A Kafka listener will then call the same use case.
-- **Identity headers:** `X-Tenant-Id` (every request) and `X-Customer-Id` (create). Only
-  `RequestContextResolver` reads them; with REQ-05 they will come from the JWT claims validated by
-  Kong.
+- **Identity headers** (ADR-014): Kong validates the Cognito access token and sets them from its
+  claims, replacing any value sent by the client. Only `RequestContextResolver` reads them.
+
+  | Header | Claim | Use |
+  |---|---|---|
+  | `X-Tenant-Id` | `tenant_id` | Tenant of every command (required) |
+  | `X-User-Id` | `sub` | Caller (required); the customer of a new order |
+  | `X-User-Groups` | `cognito:groups` | Comma separated groups, checked by the RBAC below |
+
+  `X-Customer-Id` is no longer read: the customer of an order is always the caller. In Docker
+  Compose there is no Kong, so local clients (E2E tests, k6 load test, the PowerShell example
+  below) send the three headers themselves; JWT validation is tested in QA with
+  `infra/k6/smoke.js` (see `docs/identidad-tokens-desarrollo.md`).
+- **RBAC** (`@AllowedGroups` on each endpoint, checked by `GroupAuthorizationInterceptor` before
+  the body is read; an endpoint without the annotation is denied):
+
+  | Endpoint | Allowed groups |
+  |---|---|
+  | `POST /api/v1/orders` | `CUSTOMER` |
+  | `POST /{id}/payment-confirmation` (interim) | `TENANT_OWNER` |
+  | `POST /{id}/acceptance`, `POST /{id}/ready` | `TENANT_OWNER`, `TENANT_STAFF` |
+  | `POST /{id}/cancellation` | `CUSTOMER`, `TENANT_OWNER` |
+
+  A caller in none of them gets `403` (problem detail with `allowedGroups`). Operations of
+  `GLOBAL_ADMIN` across tenants are out of scope until there is a use case (with auditing).
+- **Tenant isolation:** every command loads the order by id **and** tenant, so the order of another
+  tenant answers `404`, never `403`.
 - **Correlation:** `X-Correlation-Id` is optional and generated when absent. It goes to the logs (MDC)
   and to the Kafka headers of the events the request causes (see [Tracing](#tracing)).
-- **Errors:** RFC 9457 problem details. `400` for validation or missing headers, `404` when the order
-  does not exist for the tenant, `409` for an invalid transition or a concurrent update.
+- **Errors:** RFC 9457 problem details. `400` for validation or missing identity headers, `403` when
+  the caller's groups are not allowed, `404` when the order does not exist for the tenant, `409` for
+  an invalid transition or a concurrent update.
 
 ## Events
 
@@ -157,11 +182,13 @@ docker compose -f deploy/compose/docker-compose.yml --profile infra --profile ap
 .\mvnw.cmd -pl :order-command-service spring-boot:run "-Dspring-boot.run.profiles=local"
 
 # Place an order and move it to READY_FOR_PICKUP
-$h = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-Customer-Id' = 'customer-1' }
+# Without Kong the identity headers go directly: the customer creates, the owner moves the order
+$customer = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
+$owner = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
 $body = '{"lines":[{"productId":"SKU-1","name":"Seco de pollo","unitPrice":4.50,"quantity":2}],"deliveryFee":1.50,"discount":0.00,"pickup":{"lat":-0.2105,"lon":-78.4910},"deliveryAddress":{"street":"Av. Amazonas N24-03","reference":"Lobby","lat":-0.1807,"lon":-78.4678}}'
-$order = Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/orders -Headers $h -ContentType 'application/json' -Body $body
+$order = Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/orders -Headers $customer -ContentType 'application/json' -Body $body
 foreach ($step in 'payment-confirmation', 'acceptance', 'ready') {
-  Invoke-RestMethod -Method Post -Uri "http://localhost:8081/api/v1/orders/$($order.orderId)/$step" -Headers $h
+  Invoke-RestMethod -Method Post -Uri "http://localhost:8081/api/v1/orders/$($order.orderId)/$step" -Headers $owner
 }
 
 # Stop everything and delete the volumes
