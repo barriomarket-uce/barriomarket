@@ -1,14 +1,15 @@
 # order-command-service. Environment variables: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
 # (Secret db-order-command-service in EKS), KAFKA_BOOTSTRAP_SERVERS, SCHEMA_REGISTRY_URL.
-# Profiles: local (Docker Compose) and academy (EKS + RDS).
+# Profiles: local (Docker Compose) and academy (EKS + RDS). DB_USER and DB_PASSWORD have
+# defaults only in the local profile, so the service fails to start in EKS without its Secret.
 
 spring:
   application:
     name: order-command-service
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-command-service
-    username: ${DB_USER:svc_order_cmd}
-    password: ${DB_PASSWORD:dev_order_cmd}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
     hikari:
       # 13 services share one db.t4g.micro (about 80 connections in total)
       maximum-pool-size: 5
