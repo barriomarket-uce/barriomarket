@@ -3,6 +3,7 @@ import dispatchArea from '../../dispatch-area.json' with { type: 'json' };
 /** Endpoints of the local Compose stack (deploy/compose/docker-compose.yml). */
 export interface E2eConfig {
   orderBaseUrl: string;
+  tenantsBaseUrl: string;
   kafkaBrokers: string[];
   schemaRegistryUrl: string;
   fleetMetricsUrl: string;
@@ -17,6 +18,7 @@ export interface DispatchArea {
 
 export const DEFAULTS = {
   ORDER_BASE_URL: 'http://localhost:8081',
+  TENANTS_BASE_URL: 'http://localhost:8083',
   KAFKA_BROKERS: 'localhost:29092',
   SCHEMA_REGISTRY_URL: 'http://localhost:8085/apis/ccompat/v7',
   FLEET_METRICS_URL: 'http://localhost:8082/metrics',
@@ -30,6 +32,7 @@ function read(env: NodeJS.ProcessEnv, key: keyof typeof DEFAULTS): string {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2eConfig {
   return {
     orderBaseUrl: read(env, 'ORDER_BASE_URL').replace(/\/+$/, ''),
+    tenantsBaseUrl: read(env, 'TENANTS_BASE_URL').replace(/\/+$/, ''),
     kafkaBrokers: read(env, 'KAFKA_BROKERS')
       .split(',')
       .map((broker) => broker.trim())

@@ -6,12 +6,14 @@
 //     acceptance and ready (TENANT_OWNER) -> 204;
 //   - no token -> 401; an ID token -> 401 (Kong only holds the access-token key);
 //   - CUSTOMER on acceptance -> 403 (RBAC of order-command-service);
+//   - with SMOKE_TENANTS=1 (auth-tenant-service deployed): GET /api/v1/tenants/{tenant_id} with the
+//     owner token -> 200 and with the customer token -> 403;
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
 //   BASE_URL (Kong proxy, e.g. http://localhost:18080), COGNITO_REGION (us-east-1),
 //   COGNITO_CLIENT_ID (bm-api), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
-//   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3).
+//   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0).
 //   up.sh passes BURST_SIZE=150 in QA: kubectl port-forward on Windows refuses part of 300
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
@@ -24,6 +26,7 @@ const REGION = __ENV.COGNITO_REGION || 'us-east-1';
 const RATE_LIMIT_PER_SECOND = 100; // infra/kong/gateway-plugins.mjs
 const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
 const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
+const SMOKE_TENANTS = __ENV.SMOKE_TENANTS === '1';
 
 export const options = {
   vus: 1,
@@ -79,7 +82,7 @@ export function setup() {
     'owner token: group TENANT_OWNER': (c) => (c['cognito:groups'] || []).includes('TENANT_OWNER'),
     'owner token: same tenant as the customer': (c) => c.tenant_id === customerClaims.tenant_id,
   });
-  return { customer, owner };
+  return { customer, owner, tenantId: ownerClaims.tenant_id };
 }
 
 function post(path, token, body, name) {
@@ -87,6 +90,14 @@ function post(path, token, body, name) {
   if (token) headers.Authorization = `Bearer ${token}`;
   return http.post(`${BASE_URL}${path}`, body === undefined ? null : JSON.stringify(body), {
     headers,
+    tags: { name },
+    responseCallback: http.expectedStatuses({ min: 200, max: 499 }),
+  });
+}
+
+function get(path, token, name) {
+  return http.get(`${BASE_URL}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
     tags: { name },
     responseCallback: http.expectedStatuses({ min: 200, max: 499 }),
   });
@@ -109,6 +120,8 @@ const STEPS = {
   no_token: 'create without token',
   id_token: 'create with an ID token',
   forbidden: 'acceptance by CUSTOMER',
+  tenant_owner: 'GET tenant (TENANT_OWNER)',
+  tenant_customer: 'GET tenant (CUSTOMER)',
 };
 const statusGauges = Object.fromEntries(
   Object.keys(STEPS).map((key) => [key, new Gauge(`smoke_status_${key.replace(/-/g, '_')}`)]),
@@ -120,7 +133,7 @@ function record(key, response) {
   statusGauges[key].add(response.status);
 }
 
-export default function smoke({ customer, owner }) {
+export default function smoke({ customer, owner, tenantId }) {
   const created = post('/api/v1/orders', customer.access, ORDER, 'create');
   record('create', created);
   if (!check(created, { 'create -> 201': (r) => r.status === 201 })) return;
@@ -143,6 +156,18 @@ export default function smoke({ customer, owner }) {
   const forbidden = post(`/api/v1/orders/${orderId}/acceptance`, customer.access, undefined, 'forbidden');
   record('forbidden', forbidden);
   check(forbidden, { 'CUSTOMER on acceptance -> 403': (r) => r.status === 403 });
+
+  if (SMOKE_TENANTS) {
+    const ownTenant = get(`/api/v1/tenants/${tenantId}`, owner.access, 'tenant-owner');
+    record('tenant_owner', ownTenant);
+    check(ownTenant, {
+      'owner GET own tenant -> 200': (r) => r.status === 200,
+      'owner GET own tenant: ACTIVE': (r) => r.status === 200 && r.json('status') === 'ACTIVE',
+    });
+    const asCustomer = get(`/api/v1/tenants/${tenantId}`, customer.access, 'tenant-customer');
+    record('tenant_customer', asCustomer);
+    check(asCustomer, { 'CUSTOMER GET tenant -> 403': (r) => r.status === 403 });
+  }
 
   // Burst: acceptance of random ids as the owner (404 from the service until Kong answers 429).
   let limited = 0;

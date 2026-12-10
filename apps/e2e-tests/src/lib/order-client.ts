@@ -1,23 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import type { GeoPoint } from './geo.js';
+import { sendJson, type ApiResponse, type ProblemDetail } from './http.js';
+
+export type { ApiResponse, ProblemDetail } from './http.js';
 
 /** Order transitions without a body (POST /api/v1/orders/{id}/<step>); cancellation has its own method. */
 export type OrderStep = 'payment-confirmation' | 'acceptance' | 'ready';
-
-export interface ApiResponse<T = unknown> {
-  status: number;
-  contentType: string;
-  body: T | undefined;
-}
-
-/** RFC 9457 problem details returned by order-command-service. */
-export interface ProblemDetail {
-  type?: string;
-  title?: string;
-  status?: number;
-  detail?: string;
-  instance?: string;
-}
 
 export interface CreatedOrder {
   orderId: string;
@@ -78,17 +65,7 @@ export class OrderClient {
       'X-Tenant-Id': this.tenantId,
       'X-User-Id': as.userId,
       'X-User-Groups': as.groups.join(','),
-      'X-Correlation-Id': randomUUID(),
     };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      method: 'POST',
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const contentType = response.headers.get('content-type') ?? '';
-    const text = await response.text();
-    const parsed = text !== '' && contentType.includes('json') ? (JSON.parse(text) as T) : undefined;
-    return { status: response.status, contentType, body: parsed };
+    return sendJson<T>('POST', `${this.baseUrl}${path}`, headers, body);
   }
 }
