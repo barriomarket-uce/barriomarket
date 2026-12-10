@@ -1,0 +1,95 @@
+# order-command-service. Environment variables: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
+# (Secret db-order-command-service in EKS), KAFKA_BOOTSTRAP_SERVERS, SCHEMA_REGISTRY_URL.
+# Profiles: local (Docker Compose) and academy (EKS + RDS).
+
+spring:
+  application:
+    name: order-command-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-command-service
+    username: ${DB_USER:svc_order_cmd}
+    password: ${DB_PASSWORD:dev_order_cmd}
+    hikari:
+      # 13 services share one db.t4g.micro (about 80 connections in total)
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: order_write
+  flyway:
+    schemas: order_write
+    default-schema: order_write
+    # The schema and its owner role are created by infra/sql/bm-schemas.sql
+    create-schemas: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        linger.ms: 0
+        request.timeout.ms: 5000
+        # A relay cycle waits at most max.block.ms + delivery.timeout.ms (< outbox.relay.transaction-timeout)
+        delivery.timeout.ms: 15000
+        max.block.ms: 5000
+        schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
+        # order-events carries several record types
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+        # Apicurio runs in memory and is empty after every cycle
+        auto.register.schemas: true
+        avro.use.logical.type.converters: true
+  task:
+    scheduling:
+      pool:
+        size: 2
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        # Kafka is not part of readiness: the outbox absorbs a broker outage
+        readiness:
+          include: readinessState, db
+  metrics:
+    tags:
+      application: order-command-service
+
+outbox:
+  relay:
+    enabled: true
+    fixed-delay-ms: 500
+    batch-size: 100
+    transaction-timeout: 30s
+  cleanup:
+    retention: 7d
+    batch-size: 1000
+    fixed-delay-ms: 3600000
+
+springdoc:
+  api-docs:
+    version: openapi_3_1
+  writer-with-order-by-keys: true
+  swagger-ui:
+    path: /swagger-ui.html

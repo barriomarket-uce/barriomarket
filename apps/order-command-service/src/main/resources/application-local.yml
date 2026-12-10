@@ -1,0 +1,4 @@
+# Docker Compose (deploy/compose): plain-text logs, no TLS to PostgreSQL.
+bm:
+  db:
+    sslmode: disable
