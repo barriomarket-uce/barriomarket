@@ -21,4 +21,3 @@ npx nx affected -t lint test integration-test build --base=origin/qa
 - [ ] `npx nx affected -t lint test integration-test build` passes
 - [ ] `docs/PROGRESS.md` updated (branch, status, evidence and architecture log)
 - [ ] Commits follow Conventional Commits
-- [ ] No AI attribution in commits, PR description, code, comments or docs
