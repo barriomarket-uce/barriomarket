@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://barriomarket.ec/contracts/mqtt/offer.schema.json",
+  "title": "TripOffer",
+  "description": "Trip offer published by fleet-dispatch-engine on couriers/{courierId}/offers (QoS 1). The courier answers on couriers/{courierId}/offer-responses before expiresAt.",
+  "type": "object",
+  "required": ["tripId", "orderId", "pickup", "dropoff", "expiresAt"],
+  "additionalProperties": false,
+  "$defs": {
+    "point": {
+      "type": "object",
+      "required": ["lat", "lon"],
+      "additionalProperties": false,
+      "properties": {
+        "lat": {"type": "number", "minimum": -90, "maximum": 90},
+        "lon": {"type": "number", "minimum": -180, "maximum": 180}
+      }
+    }
+  },
+  "properties": {
+    "tripId": {"type": "string", "format": "uuid"},
+    "orderId": {"type": "string", "minLength": 1},
+    "pickup": {"$ref": "#/$defs/point"},
+    "dropoff": {"$ref": "#/$defs/point"},
+    "distanceKm": {"type": "number", "minimum": 0, "description": "Courier distance to the pickup point when the offer was made"},
+    "fee": {"type": "string", "pattern": "^[0-9]+\\.[0-9]{2}$", "description": "Courier fee in USD as a decimal string; omitted until pricing provides it"},
+    "expiresAt": {"type": "string", "format": "date-time", "description": "RFC 3339 instant after which the offer is no longer valid (20 s after it was made)"}
+  }
+}
