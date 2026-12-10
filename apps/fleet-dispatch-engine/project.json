@@ -54,7 +54,8 @@
         "commands": [
           "go vet ./...",
           "go vet -tags=integration ./...",
-          "go tool -modfile=tools.mod go-arch-lint check --project-path ."
+          "go tool -modfile=tools.mod go-arch-lint check --project-path .",
+          "node scripts/check-adapter-imports.mjs"
         ],
         "env": { "GOWORK": "off" }
       }

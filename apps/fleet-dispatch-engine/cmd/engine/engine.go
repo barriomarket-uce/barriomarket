@@ -113,8 +113,8 @@ func startEngine(ctx context.Context, cfg config, log *slog.Logger) (_ *engine, 
 		return nil, err
 	}
 	e.closers = append(e.closers, producer.Close)
-	relay := kafka.NewOutboxRelay(kafka.DefaultRelayConfig(), postgres.NewOutboxStore(e.pool), producer, serde,
-		system.Clock{}, e.registry, log)
+	relay := app.NewOutboxRelayService(app.DefaultRelayConfig(), postgres.NewOutboxStore(e.pool),
+		kafka.NewOutboxSink(producer, serde), system.Clock{}, httpserver.NewOutboxMetrics(e.registry), log)
 	reaper := app.NewReaper(dispatch, cfg.ReaperInterval, cfg.ReaperBatch, log)
 
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))

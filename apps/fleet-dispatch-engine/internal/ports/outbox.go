@@ -33,3 +33,20 @@ type OutboxStore interface {
 	// DeletePublishedBefore removes up to limit rows published before t.
 	DeletePublishedBefore(ctx context.Context, t time.Time, limit int) (int64, error)
 }
+
+// OutboxSink publishes outbox rows to the event broker. It returns one result per record, in
+// order: nil when published. When a record cannot be sent (for instance it cannot be encoded),
+// that record and every later one get an error, so later rows never overtake it.
+type OutboxSink interface {
+	Publish(ctx context.Context, records []OutboxRecord) []error
+}
+
+// OutboxMetrics records the outbox relay activity.
+type OutboxMetrics interface {
+	// Backlog sets the number of unpublished rows.
+	Backlog(n int64)
+	// Published records the time from the event to its publication.
+	Published(latency time.Duration)
+	// PublishFailed counts a row that failed (retried in a later cycle).
+	PublishFailed()
+}

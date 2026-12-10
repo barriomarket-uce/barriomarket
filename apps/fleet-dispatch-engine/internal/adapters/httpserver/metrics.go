@@ -77,3 +77,41 @@ func (m *DispatchMetrics) TripFailed() { m.failed.Inc() }
 
 // DuplicateEvent counts an ignored duplicate.
 func (m *DispatchMetrics) DuplicateEvent() { m.duplicates.Inc() }
+
+// OutboxMetrics implements ports.OutboxMetrics with Prometheus.
+type OutboxMetrics struct {
+	backlog prometheus.Gauge
+	latency prometheus.Histogram
+	failed  prometheus.Counter
+}
+
+var _ ports.OutboxMetrics = (*OutboxMetrics)(nil)
+
+// NewOutboxMetrics registers the outbox relay metrics (same names as order-command-service).
+func NewOutboxMetrics(reg prometheus.Registerer) *OutboxMetrics {
+	f := promauto.With(reg)
+	return &OutboxMetrics{
+		backlog: f.NewGauge(prometheus.GaugeOpts{
+			Name: "outbox_backlog_events",
+			Help: "Outbox rows not yet published to Kafka.",
+		}),
+		latency: f.NewHistogram(prometheus.HistogramOpts{
+			Name:    "outbox_publish_latency_seconds",
+			Help:    "Time from the event to its publication on Kafka.",
+			Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
+		}),
+		failed: f.NewCounter(prometheus.CounterOpts{
+			Name: "outbox_publish_failures_total",
+			Help: "Outbox rows that failed to publish (retried in a later cycle).",
+		}),
+	}
+}
+
+// Backlog sets outbox_backlog_events.
+func (m *OutboxMetrics) Backlog(n int64) { m.backlog.Set(float64(n)) }
+
+// Published observes outbox_publish_latency_seconds.
+func (m *OutboxMetrics) Published(latency time.Duration) { m.latency.Observe(latency.Seconds()) }
+
+// PublishFailed increments outbox_publish_failures_total.
+func (m *OutboxMetrics) PublishFailed() { m.failed.Inc() }

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/hamba/avro/v2"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/barriomarket/fleet-dispatch-engine/internal/adapters/kafka/events"
@@ -174,61 +173,7 @@ func TestSerializeEventRoundTrip(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- relay
-
-type fakeStore struct {
-	rows      []ports.OutboxRecord
-	published []int64
-	failures  map[int64]string
-	locked    bool
-}
-
-func (s *fakeStore) WithRelayLock(ctx context.Context, fn func(ctx context.Context) error) (bool, error) {
-	if s.locked {
-		return false, nil
-	}
-	return true, fn(ctx)
-}
-
-func (s *fakeStore) LockPending(_ context.Context, limit int) ([]ports.OutboxRecord, error) {
-	var out []ports.OutboxRecord
-	for _, r := range s.rows {
-		if !contains(s.published, r.ID) && len(out) < limit {
-			out = append(out, r)
-		}
-	}
-	return out, nil
-}
-
-func (s *fakeStore) MarkPublished(_ context.Context, ids []int64, _ time.Time) error {
-	s.published = append(s.published, ids...)
-	return nil
-}
-
-func (s *fakeStore) RecordFailure(_ context.Context, id int64, reason string) error {
-	if s.failures == nil {
-		s.failures = map[int64]string{}
-	}
-	s.failures[id] = reason
-	return nil
-}
-
-func (s *fakeStore) Backlog(context.Context) (int64, error) {
-	return int64(len(s.rows) - len(s.published)), nil
-}
-
-func (s *fakeStore) DeletePublishedBefore(context.Context, time.Time, int) (int64, error) {
-	return 0, nil
-}
-
-func contains(ids []int64, id int64) bool {
-	for _, v := range ids {
-		if v == id {
-			return true
-		}
-	}
-	return false
-}
+// ---------------------------------------------------------------- outbox sink
 
 type fakeProducer struct {
 	sent   []*kgo.Record
@@ -248,10 +193,6 @@ func (p *fakeProducer) ProduceSync(_ context.Context, rs ...*kgo.Record) kgo.Pro
 	return out
 }
 
-type fixedClock struct{}
-
-func (fixedClock) Now() time.Time { return now }
-
 func outboxRow(t *testing.T, id int64) ports.OutboxRecord {
 	t.Helper()
 	e := domain.CourierAssigned{EventID: "e" + itoa(int(id)), TripID: "t", OrderID: "o", TenantID: "tenant-a",
@@ -264,27 +205,21 @@ func outboxRow(t *testing.T, id int64) ports.OutboxRecord {
 		EventType: eventType, Topic: topic, Payload: payload, OccurredAt: e.OccurredAt}
 }
 
-func newRelay(t *testing.T, store *fakeStore, producer *fakeProducer, reg *fakeRegistry) *OutboxRelay {
-	t.Helper()
-	return NewOutboxRelay(DefaultRelayConfig(), store, producer, newSerde(t, reg), fixedClock{},
-		prometheus.NewRegistry(), nil)
-}
-
-func TestRelayPublishesInOrderWithHeaders(t *testing.T) {
-	store := &fakeStore{rows: []ports.OutboxRecord{outboxRow(t, 1), outboxRow(t, 2), outboxRow(t, 3)}}
+func TestSinkPublishesInOrderWithKeyAndHeaders(t *testing.T) {
 	producer := &fakeProducer{failAt: -1}
-	res, err := newRelay(t, store, producer, newFakeRegistry()).RelayOnce(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	sink := NewOutboxSink(producer, newSerde(t, newFakeRegistry()))
+	results := sink.Publish(context.Background(), []ports.OutboxRecord{outboxRow(t, 1), outboxRow(t, 2), outboxRow(t, 3)})
+	for i, err := range results {
+		if err != nil {
+			t.Fatalf("record %d: %v", i, err)
+		}
 	}
-	if !res.LockAcquired || res.Sent != 3 || res.Published != 3 || res.Failed {
-		t.Fatalf("result %+v", res)
-	}
-	if len(store.published) != 3 || store.published[0] != 1 || store.published[2] != 3 {
-		t.Fatalf("published %v", store.published)
+	if len(producer.sent) != 3 {
+		t.Fatalf("sent %d", len(producer.sent))
 	}
 	rec := producer.sent[0]
-	if rec.Topic != FleetEventsTopic || string(rec.Key) != "tenant-a" || rec.Value[0] != 0 {
+	if rec.Topic != FleetEventsTopic || string(rec.Key) != "tenant-a" || rec.Value[0] != 0 ||
+		binary.BigEndian.Uint32(rec.Value[1:5]) != 1 {
 		t.Fatalf("record %+v", rec)
 	}
 	headers := map[string]string{}
@@ -296,46 +231,36 @@ func TestRelayPublishesInOrderWithHeaders(t *testing.T) {
 	}
 }
 
-func TestRelayStopsAtFirstFailure(t *testing.T) {
-	store := &fakeStore{rows: []ports.OutboxRecord{outboxRow(t, 1), outboxRow(t, 2), outboxRow(t, 3)}}
+func TestSinkReportsProduceErrorPerRecord(t *testing.T) {
 	producer := &fakeProducer{failAt: 1}
-	res, err := newRelay(t, store, producer, newFakeRegistry()).RelayOnce(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Failed || res.Published != 1 {
-		t.Fatalf("result %+v", res)
-	}
-	if len(store.published) != 1 || store.published[0] != 1 {
-		t.Fatalf("published %v", store.published)
-	}
-	if !strings.Contains(store.failures[2], "broker unavailable") || len(store.failures) != 1 {
-		t.Fatalf("failures %v", store.failures)
+	sink := NewOutboxSink(producer, newSerde(t, newFakeRegistry()))
+	results := sink.Publish(context.Background(), []ports.OutboxRecord{outboxRow(t, 1), outboxRow(t, 2), outboxRow(t, 3)})
+	if results[0] != nil || results[1] == nil || !strings.Contains(results[1].Error(), "broker unavailable") {
+		t.Fatalf("results %v", results)
 	}
 }
 
-func TestRelayStopsWhenRegistryIsDown(t *testing.T) {
+func TestSinkStopsAtFirstEncodingError(t *testing.T) {
+	producer := &fakeProducer{failAt: -1}
+	sink := NewOutboxSink(producer, newSerde(t, newFakeRegistry()))
+	bad := outboxRow(t, 2)
+	bad.EventType = "Unknown"
+	results := sink.Publish(context.Background(), []ports.OutboxRecord{outboxRow(t, 1), bad, outboxRow(t, 3)})
+	if results[0] != nil || results[1] == nil || !errors.Is(results[2], ErrNotSent) {
+		t.Fatalf("results %v", results)
+	}
+	if len(producer.sent) != 1 {
+		t.Fatalf("later records overtook the failed one: sent %d", len(producer.sent))
+	}
+}
+
+func TestSinkSendsNothingWhenRegistryIsDown(t *testing.T) {
 	reg := newFakeRegistry()
 	reg.fail = true
-	store := &fakeStore{rows: []ports.OutboxRecord{outboxRow(t, 1), outboxRow(t, 2)}}
 	producer := &fakeProducer{failAt: -1}
-	res, err := newRelay(t, store, producer, reg).RelayOnce(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Failed || res.Sent != 0 || len(producer.sent) != 0 || len(store.published) != 0 {
-		t.Fatalf("result %+v sent %d", res, len(producer.sent))
-	}
-	if _, ok := store.failures[1]; !ok {
-		t.Fatalf("failure not recorded on the first row: %v", store.failures)
-	}
-}
-
-func TestRelaySkipsWhenAnotherReplicaHoldsTheLock(t *testing.T) {
-	store := &fakeStore{rows: []ports.OutboxRecord{outboxRow(t, 1)}, locked: true}
-	producer := &fakeProducer{failAt: -1}
-	res, err := newRelay(t, store, producer, newFakeRegistry()).RelayOnce(context.Background())
-	if err != nil || res.LockAcquired || len(producer.sent) != 0 {
-		t.Fatalf("res %+v err %v", res, err)
+	sink := NewOutboxSink(producer, newSerde(t, reg))
+	results := sink.Publish(context.Background(), []ports.OutboxRecord{outboxRow(t, 1), outboxRow(t, 2)})
+	if results[0] == nil || !errors.Is(results[1], ErrNotSent) || len(producer.sent) != 0 {
+		t.Fatalf("results %v sent %d", results, len(producer.sent))
 	}
 }
