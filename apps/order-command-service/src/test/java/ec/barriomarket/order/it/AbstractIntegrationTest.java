@@ -63,6 +63,7 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.username", () -> DB_USER);
         registry.add("spring.datasource.password", () -> DB_PASSWORD);
         registry.add("spring.kafka.producer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
+        registry.add("spring.kafka.consumer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
         registry.add("outbox.relay.initial-delay-ms", () -> "0");
     }
 
@@ -101,7 +102,8 @@ public abstract class AbstractIntegrationTest {
         try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers()))) {
             admin.createTopics(List.of(
                     new NewTopic("order-ready-topic", 6, (short) 1),
-                    new NewTopic("order-events", 6, (short) 1))).all().get();
+                    new NewTopic("order-events", 6, (short) 1),
+                    new NewTopic("tenant-events", 3, (short) 1))).all().get();
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());
         } catch (InterruptedException e) {

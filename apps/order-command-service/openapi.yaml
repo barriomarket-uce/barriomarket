@@ -78,6 +78,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: The caller is in none of the groups CUSTOMER
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The tenant is suspended and receives no orders
       summary: Place an order
       tags:
       - orders

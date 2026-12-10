@@ -3,6 +3,7 @@ package ec.barriomarket.order.adapters.in.rest;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.exception.TenantSuspendedException;
 import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
@@ -82,6 +83,17 @@ class OrderControllerTest {
     private MarkOrderReadyUseCase markOrderReady;
     @MockitoBean
     private CancelOrderUseCase cancelOrder;
+
+    @Test
+    void createForASuspendedTenantIs409() throws Exception {
+        when(createOrder.create(any())).thenThrow(new TenantSuspendedException(TENANT));
+
+        mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(status().isConflict())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Tenant suspended"))
+                .andExpect(jsonPath("$.tenantId").value(TENANT));
+    }
 
     @Test
     void createReturns201WithLocationAndMapsTheCommand() throws Exception {

@@ -17,6 +17,7 @@
 
   <properties>
     <avro.schema.dir>${project.basedir}/../../libs/contracts/avro/order</avro.schema.dir>
+    <avro.tenant.schema.dir>${project.basedir}/../../libs/contracts/avro/tenant</avro.tenant.schema.dir>
   </properties>
 
   <dependencies>
@@ -136,6 +137,20 @@
             </goals>
             <configuration>
               <sourceDirectory>${avro.schema.dir}</sourceDirectory>
+              <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
+              <stringType>String</stringType>
+              <fieldVisibility>PRIVATE</fieldVisibility>
+            </configuration>
+          </execution>
+          <!-- Tenant events consumed from tenant-events (published by auth-tenant-service) -->
+          <execution>
+            <id>generate-tenant-events</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>schema</goal>
+            </goals>
+            <configuration>
+              <sourceDirectory>${avro.tenant.schema.dir}</sourceDirectory>
               <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
               <stringType>String</stringType>
               <fieldVisibility>PRIVATE</fieldVisibility>

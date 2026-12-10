@@ -6,15 +6,19 @@ import ec.barriomarket.order.application.CancelOrderService;
 import ec.barriomarket.order.application.ConfirmPaymentService;
 import ec.barriomarket.order.application.CreateOrderService;
 import ec.barriomarket.order.application.MarkOrderReadyService;
+import ec.barriomarket.order.application.RecordTenantStatusService;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
 import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
+import ec.barriomarket.order.ports.in.RecordTenantStatusUseCase;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
 import ec.barriomarket.order.ports.out.OrderCommandLog;
 import ec.barriomarket.order.ports.out.OrderRepository;
+import ec.barriomarket.order.ports.out.TenantStatusQuery;
+import ec.barriomarket.order.ports.out.TenantStatusStore;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -54,10 +58,18 @@ public class BeanConfiguration {
 
     @Bean
     CreateOrderUseCase createOrderUseCase(OrderRepository repository, DomainEventPublisher publisher,
-                                          OrderCommandLog commandLog, OrderPricingPolicy pricing, Clock clock,
+                                          OrderCommandLog commandLog, OrderPricingPolicy pricing,
+                                          TenantStatusQuery tenantStatus, Clock clock,
                                           TransactionTemplate useCaseTransaction) {
         return new TransactionalCreateOrderUseCase(
-                new CreateOrderService(repository, publisher, commandLog, pricing, clock), useCaseTransaction);
+                new CreateOrderService(repository, publisher, commandLog, pricing, tenantStatus, clock),
+                useCaseTransaction);
+    }
+
+    /** One idempotent upsert per event: no surrounding transaction needed. */
+    @Bean
+    RecordTenantStatusUseCase recordTenantStatusUseCase(TenantStatusStore store) {
+        return new RecordTenantStatusService(store);
     }
 
     @Bean

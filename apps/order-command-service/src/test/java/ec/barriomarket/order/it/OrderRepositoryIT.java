@@ -32,14 +32,15 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
 
     @Test
     void flywayCreatedTheWriteModelOwnedByTheServiceRole() {
-        assertThat(jdbc.sql("SELECT success FROM order_write.flyway_schema_history WHERE version = '1'")
+        assertThat(jdbc.sql("SELECT bool_and(success) FROM order_write.flyway_schema_history WHERE version IN ('1', '2')")
                 .query(Boolean.class).single()).isTrue();
         List<String> owners = jdbc.sql("""
                         SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'order_write'
                         """).query(String.class).list();
         assertThat(owners).containsExactly(DB_USER);
         assertThat(jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname = 'order_write'")
-                .query(Long.class).single()).isEqualTo(4L);
+                .query(Long.class).single()).as("orders, order_lines, outbox_events, tenant_status, flyway history")
+                .isEqualTo(5L);
     }
 
     @Test
