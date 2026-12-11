@@ -19,6 +19,23 @@
 - **Consumo AWS Academy acumulado:** USD 1.46 (5 ciclos QA, 6.30 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-11
 
+### Decisiones pendientes
+
+- **BarrioMarket como "app real" en la presentación final (registrada el 2026-12-11, BM-35).**
+  - **Cuándo se decide:** en la planificación del Sprint 3, después de BM-25 y antes de iniciar H3.
+  - **Qué hay que decidir:** cómo y cuándo llevar BarrioMarket a "app real". El objetivo es que durante la presentación funcione como una aplicación real:
+    - un link con dominio propio y HTTPS (Cloudflare);
+    - al menos la app web publicada;
+    - las apps móvil y de escritorio apuntando a ese link (REQ-03, hoy en H5).
+  - **Datos necesarios antes de decidir:**
+    1. La fecha de la presentación final.
+    2. La respuesta del profesor sobre los links de QA y PROD con los dominios de Cloudflare que proveerá:
+       - qué deben mostrar;
+       - si basta con que funcionen durante las demos;
+       - cómo se gestiona el DNS, considerando que los entornos son efímeros y el NLB cambia en cada ciclo.
+    3. La línea de diseño de las apps cliente, que se define antes de la primera pantalla.
+  - **Mientras tanto:** el roadmap actual no cambia.
+
 ### Gestión del trabajo (Jira)
 
 - **Tablero:** proyecto **BM** en https://carloz88813.atlassian.net
