@@ -13,11 +13,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H2 — Núcleo Transaccional
-- **Rama activa:** `feat/BM-34-order-query-service` (PR hacia `qa`)
-- **Requerimiento en curso:** H2 — BM-34 (`order-query-service`: lado de lectura de CQRS en `order_read`, proyección de `order-events`, `order-ready-topic` y `fleet-events`, lecturas por Kong con RBAC y retraso de proyección p95 < 500 ms en el gate de carga). REQ-04, REQ-11 y REQ-16 en curso; ningún `[REQ-XX]` se marca.
-- **Microservicio en construcción:** `order-query-service` (cuarto microservicio, tercero en Java); BM-34 también extrae `libs/java/kafka-consumer` y lo adopta en `order-command-service`.
-- **Consumo AWS Academy acumulado:** USD 1.07 (4 ciclos QA, 4.84 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-10
+- **Rama activa:** `infra/BM-35-prod-readiness` (PR hacia `qa`)
+- **Requerimiento en curso:** H2 — BM-35 (perfil de PROD listo y ciclo QA con los 4 servicios de H2: tamaño del node group por perfil, Cluster Autoscaler, `behavior` del HPA, Kong y servicios en HA para PROD, OWASP ZAP, carga de PROD y CI de Maven). REQ-05, REQ-08, REQ-13, REQ-18 y REQ-22 en curso; ningún `[REQ-XX]` se marca.
+- **Microservicio en construcción:** ninguno nuevo en BM-35; se despliegan en QA los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`).
+- **Consumo AWS Academy acumulado:** USD 1.46 (5 ciclos QA, 6.30 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
+- **Última Actualización:** 2026-12-11
 
 ### Gestión del trabajo (Jira)
 
@@ -35,7 +35,7 @@
 |---|---|---|---|---|
 | H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado (sin video propio; evidencia en `EV-H1-01` y `EV-H2-01`) |
 | H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | Cerrado en infraestructura; checkpoints de PROD en BM-25 |
-| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | En curso (BM-34: `order-query-service`; despliegue en QA en BM-35) |
+| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | En curso (BM-35: los 4 servicios de H2 validados en QA y perfil de PROD listo; falta el ciclo de PROD, BM-25) |
 | H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | Pendiente |
 | H4 | SRI / n8n / IA | REQ-06, REQ-20, REQ-25 | 0/3 | Pendiente |
 | H5 | Operación / Pruebas | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 | 0/5 | Pendiente |
@@ -396,6 +396,63 @@
   - **Presupuesto de memoria QA (se decide en BM-35):** con 4 servicios Java, los requests serían 5.568 + 384 (`auth-tenant-service`) + 384 (`order-query-service`) = **6.336 MiB de 6.588 asignables (96,2 %)**. Quedan 252 MiB, sin espacio para un *rolling update* ni para el HPA. Refuerza la propuesta de BM-33 (3 nodos en QA) o la alternativa de desplegar en QA solo el subconjunto del hito.
   - **Diferencias con el diseño de referencia (ADR-003):** sin índices GIN ni búsqueda por texto (YAGNI), sin caché Redis, sin `processed_events` ni `SETNX` (la versión ya da idempotencia), y `JdbcOrderViewStore` en lugar de `PostgresOrderReadModelAdapter`. Además, el índice extra `(tenant_id, created_at, order_id)` cubre la lista del comercio sin filtro.
   - **Matriz:** avanzan REQ-04 (cuarto microservicio con proyecto, imagen y release propios), REQ-11 (`svc_order_qry` en `order_read`, dueño y aislamiento verificados por IT) y REQ-16 (lado de lectura de CQRS y gate de retraso de proyección). Ningún `[REQ-XX]` se marca: faltan el ciclo QA de BM-35 y los checkpoints de PROD.
+- 2026-12-11: REQ-05, REQ-08, REQ-13, REQ-18 y REQ-22 (en curso, `infra/BM-35-prod-readiness`) — **BM-35, preparación de PROD y ciclo QA con los 4 servicios de H2 (sesión 5).**
+  - **LabRole y Cognito desde `auth-tenant-service` (verificado en vivo):**
+    - `demo-owner` asignó `TENANT_STAFF` a un email nuevo con `POST /api/v1/tenants/{tenant}/users` a través de Kong, en QA, con el pod usando `LabRole` por IMDS.
+    - Respuestas: 201 y, al repetir la misma solicitud, 200 (idempotente).
+    - `aws cognito-idp admin-get-user`: usuario `FORCE_CHANGE_PASSWORD`, habilitado, `email_verified` y `custom:tenant_id` del tenant demo. `admin-list-groups-for-user`: `TENANT_STAFF`.
+    - **La invitación de Cognito llegó al buzón del usuario.** Es la evidencia de que `LabRole` permite `cognito-idp:AdminCreateUser` y `AdminAddUserToGroup` desde el servicio. Cierra el pendiente de BM-33; no hace falta el plan alternativo (503).
+  - **Ciclo QA (sesión 5, sin video):**
+    - Imágenes `b92e0ef` publicadas con `academy-publish.yml` desde la rama.
+    - `up.sh --profile integration` con 3 nodos: **28 min 22 s** (`terraform apply` 19 min 11 s, plataforma 5 min 16 s, servicios 1 min 25 s), nodos en `us-east-1a` (1) y `us-east-1b` (2).
+    - `down.sh`: 29 recursos destruidos en 9 min 29 s, **sin recursos huérfanos**. 1.46 h y USD 0.39.
+    - Durante el ciclo no se cambió código de servicios ni scripts. Se corrigió solo el comentario del chart sobre la causa del HPA.
+  - **Capacidad medida (QA, 3 × t3.medium, 9.881 MiB y 5.790 mCPU asignables):**
+    - Requests de la plataforma: 5.256 MiB (53 %) y 2.510 mCPU (43 %), por namespace en `deploy-platform.sh`.
+    - Con los 4 servicios: 6.472 MiB (65,5 %); por nodo, 70 %, 57 % y 68 % de memoria y 45–60 % de CPU. Uso real (`kubectl top`): 44–65 % de memoria y 18–32 % de CPU.
+    - Pico teórico de QA (los 3 Java en 3 réplicas): +2.304 MiB ≈ 8,6 GiB (≈ 89 %). Cabe sin el 4.º nodo.
+    - **PROD (cálculo):** estado estable ≈ 7,9 GiB de 9,6 GiB en 3 nodos (≈ 80 %), contando el 2.º Kong, 2 réplicas por servicio y Cluster Autoscaler (128 MiB). El pico del HPA (todos los Java y fleet en 3 réplicas) ≈ 9,4 GiB: necesita el 4.º nodo (≈ 72 % de 12,9 GiB).
+  - **HPA y arranque de Java (medido):**
+    - La JVM gasta ≈ 1,6–1,7 vCPU al arrancar, pero antes de la readiness, y el HPA descarta esas muestras. Reiniciar `order-command-service` sin tráfico, con la subida por defecto, se quedó en 1 réplica.
+    - El pico que cuenta es el del primer tráfico a un pod en frío. Con `hpa.behavior=null` (comportamiento anterior), el smoke llevó el HPA al 150 % durante una muestra y **subió de 1 a 3 réplicas en 18 s** (reproduce BM-32).
+    - Con el `behavior` nuevo (estabilización de 180 s, 1 pod por minuto), el mismo caso (pod en frío + smoke, 211 %) **se quedó en 1 réplica**. Ningún Java pasó de 1 réplica durante `up.sh` ni en los 15 min siguientes (muestras cada 15 s).
+    - Requests de CPU sin cambios: los Java usan 7–40m en reposo.
+  - **Smoke por Kong (`up.sh`):** todo `[ok]`. Flujo del pedido 201/204/204/204; 401 sin token y con ID token; 403 a un `CUSTOMER`; GET del tenant 200 (owner) y 403 (customer); GET del pedido en `order-query-service` 200; ráfaga de 150 con 28 × 429.
+  - **Cluster Autoscaler con `LabRole` (verificado):**
+    - Etiquetas del ASG `k8s.io/cluster-autoscaler/enabled=true` y `k8s.io/cluster-autoscaler/bm-academy=owned` presentes (las pone EKS).
+    - Con `maxSize` temporal 4 y CA 1.37.0 (`scale-down-unneeded-time` y `scale-down-delay-after-add` reducidos a 1 min solo para la prueba), un pod de 2.000 MiB que no cabía disparó `3->4 (max: 4)` en 11 s y quedó `Running` en el nodo nuevo (`us-east-1a`) a los **54 s**.
+    - Al borrarlo, CA retiró el nodo vacío: fuera del clúster a los **168 s**, ASG de vuelta en desired 3.
+    - Sin errores de permisos. No hace falta el plan alternativo (desired 4 fijo).
+    - Después se restauró `maxSize=3` y se desinstaló CA.
+  - **Carga de PROD reducida (`prod-load.sh --profile integration --scale 0.2 --duration 1m`, 200 repartidores de courier-sim):**
+    - 603 solicitudes de carga (9,1/s), **0 % de errores y ningún 429**, p95 296 ms y p99 323 ms.
+    - 12 flujos completados, 12 pedidos `ASSIGNED` y 0 `DispatchFailed`.
+    - p99 de `dispatch_assignment_seconds`: 72 ms; p95 de `order_projection_lag_seconds`: 74,5 ms (211 observaciones).
+    - Verificador en verde. Al terminar no quedaron procesos de courier-sim ni port-forwards.
+  - **OWASP ZAP (`zap-scan.sh --profile integration`):**
+    - API scan autenticado de las 3 APIs Java: **0 High, 0 Medium** y 1 Low por API (10036, `Server: kong/3.9.5`). Ningún `IGNORE` en `infra/zap/rules.tsv`.
+    - Los logs de Kong durante el escaneo muestran 403 (RBAC), 400 (validación) y 404, **ningún 401** (el token se usó) y **ningún 5xx**. Los pods, sin reinicios.
+    - Reportes en `~/.bm-academy/zap/20261211T084604Z`.
+  - **Decisiones:**
+    1. QA con 3 nodos fijos (3/3/3) y PROD 3/3/4 con Cluster Autoscaler (ADR-007, ADR-013).
+    2. PROD con HPA de 2 a 3 réplicas: REQ-18 exige ≥ 2 réplicas con PDB, así que el mínimo no puede ser 1. El checkpoint PROD de REQ-22 se reescribe como «HPA escala `order-command-service` de 2 a 3 réplicas bajo la carga de k6» (`docs/requirements.md`).
+    3. `behavior.scaleUp` en el chart en lugar de subir los requests de CPU.
+    4. Kong con 2 réplicas por AZ y PDB en PROD (ADR-010).
+    5. Los consumidores Kafka y MQTT y los outbox ya funcionan con varias réplicas, sin cambios de código (ADR-013).
+    6. CI de Maven con repositorio local del workspace, caché y reintentos (ADR-013).
+  - **Pendientes para BM-25 (PROD):**
+    - `prod-load.sh --profile full` (50 RPS contra el NLB);
+    - `zap-scan.sh --profile full`;
+    - `aws elbv2 describe-target-health` con un destino sano por AZ;
+    - borrar un pod y drenar un nodo bajo k6 (PDB);
+    - HPA de 2 a 3 réplicas y Cluster Autoscaler 3 → 4 bajo carga;
+    - video `EV-H2-01`.
+    - Opcional: ocultar la cabecera `Server` de Kong (`KONG_HEADERS=off`), único Low de ZAP.
+  - **Matriz:** ningún `[REQ-XX]` se marca. Avanzan:
+    - REQ-05: ZAP sin High; el checkpoint QA se cumple con reporte escrito, sin video.
+    - REQ-08: carga de PROD lista.
+    - REQ-13: `up.sh` < 45 min y `down.sh` sin huérfanos, sin video.
+    - REQ-18 y REQ-22: overlays de HA y Cluster Autoscaler verificado.
 
 ---
 
@@ -408,16 +465,18 @@ Ambos entornos son **efímeros** (`apply → validar → grabar evidencia → de
 | Propósito | Integración y validación de cada hito | Ensayos generales y presentación final |
 | Rama Git que se despliega | `qa` (recibe PRs de `feat/*`, `infra/*`, …) | `main` (recibe PRs desde `qa`, con aprobación) |
 | Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
-| Nodos EKS (Managed Node Group, LabRole) | 2 × t3.medium | 3 × t3.medium (min 2 / max 4) |
+| Nodos EKS (Managed Node Group, LabRole) | 3 × t3.medium fijos (BM-35) | 3 × t3.medium (min 3 / max 4, Cluster Autoscaler) |
 | Red | 1 VPC, 2 AZ, nodos en subredes públicas, sin NAT | 1 VPC, 2 AZ, nodos en subredes privadas, 1 NAT Gateway |
 | Exposición | Sin balanceador; acceso por `kubectl port-forward` | NLB público delante de Kong (ELB + autoescalado) |
 | Servicios desplegados | Subconjunto del hito + sus dependencias | Los 16 microservicios + plataforma completa |
-| Autoescalado | HPA configurado (sin demostración de carga) | HPA bajo k6 + escalado del node group 3→4 |
+| Autoescalado | HPA configurado (sin demostración de carga) | HPA de 2 a 3 réplicas bajo k6 + Cluster Autoscaler 3→4 |
 | Datos | 1 RDS db.t4g.micro (13 esquemas), DynamoDB, Redis in-cluster; datos sintéticos | Igual que QA, con datos semilla de demostración |
 | SRI | Ambiente de pruebas del proveedor (tipo ambiente = 1) | Ambiente de pruebas del proveedor (tipo ambiente = 1) |
-| Pruebas de carga | k6 smoke | k6 carga reducida (≈ 50 RPS) |
+| Pruebas de carga | k6 smoke; `prod-load.sh` al 20 % para validar el script | k6 `prod-load.js` (≈ 50 RPS) contra el NLB |
 | Observabilidad | Prometheus (retención 6 h) + Grafana | Prometheus + Grafana + Sentry + Site24x7 contra el NLB |
-| Costo estimado | ≈ USD 0.22/h | ≈ USD 0.34/h |
+| Alta disponibilidad | 1 réplica por servicio, sin PDB | 2 réplicas por servicio y 2 de Kong, PDB y reparto entre zonas (`profile-full.yaml`, `kong-full.yaml`) |
+| Seguridad (DAST) | OWASP ZAP API scan por `port-forward` | OWASP ZAP API scan contra el NLB |
+| Costo estimado | ≈ USD 0.27/h (3 nodos) | ≈ USD 0.34/h con 3 nodos; ≈ USD 0.38/h mientras exista el 4.º |
 
 ---
 
@@ -458,10 +517,10 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
   - [ ] PROD: `up.sh --profile full` aplica la red privada con NAT y el NLB; `down.sh` sin recursos huérfanos (EKS, NLB, EBS, NAT, ENI).
 - [ ] **[REQ-18] Alta Disponibilidad:** VPC con subredes en 2 AZ (mínimo de EKS), nodos repartidos entre zonas, réplicas y PodDisruptionBudget en servicios críticos, readiness probes. | Branch: `infra/BM-18-BM-19-ephemeral-stack` · `infra/eks-high-availability` | Evidencia: `EV-H1-01`, `EV-H5-01` | **Estado: en curso** — hecho: VPC con subredes públicas y privadas en 2 AZ; en el ciclo QA del 2026-12-01, los 2 nodos quedaron `Ready` en `us-east-1a` y `us-east-1b`. El chart `bm-service` (BM-21) ofrece PDB opcional, probes configurables y reparto de réplicas entre zonas (`topologySpreadConstraints`). Sesión 2 (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): 2 nodos `Ready` en `us-east-1a` y `us-east-1b` con la plataforma repartida entre ambos y 26 pods en `Running`. Faltan activarlos en los values de los servicios críticos, la prueba de recuperación de pods y el checkpoint PROD (réplicas + PDB, drenado de nodo bajo k6).
   - [ ] QA: subredes y nodos en 2 AZ; los pods se recuperan solos al eliminarlos.
-  - [ ] PROD: Order, Payment, Fleet, Tracking y Kong con ≥ 2 réplicas + PDB; borrar un pod o drenar un nodo durante k6 no produce errores 5xx sostenidos.
-- [ ] **[REQ-22] Orquestación:** Amazon EKS con Managed Node Group (LabRole) y autoescalado de pods con HPA + metrics-server. | Branch: `infra/BM-18-BM-19-ephemeral-stack` · `infra/eks-node-group-hpa` · `docs/BM-30-qa-cycle-h2` | Evidencia: `EV-H1-01`, `EV-H2-02`, `EV-H5-01` | **Estado: en curso** — hecho: EKS con Managed Node Group t3.medium (LabRole, launch template con IMDSv2 y hop limit 2, AL2023), add-ons vpc-cni (prefix delegation + network policy), kube-proxy, coredns y ebs-csi; validado en QA el 2026-12-01 (2 nodos `Ready`). BM-20: `maxPods: 110` por nodo mediante un `NodeConfig` de nodeadm en el launch template (prefix delegation) y metrics-server 0.9.0 en `deploy-platform.sh`; BM-21: HPA opcional en el chart `bm-service`. Validado en vivo (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): `allocatable.pods` = 110 en cada nodo y `kubectl top nodes/pods` con metrics-server 0.9.0. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): HPA de 1 a 3 réplicas de `order-command-service` y `fleet-dispatch-engine` en QA con métricas de CPU (13 % y 5 % sobre el 60 %); checkpoint QA cumplido. Falta el checkpoint PROD (HPA de 1 a 3 réplicas, node group de 3 a 4).
+  - [ ] PROD: Order, Payment, Fleet, Tracking y Kong con ≥ 2 réplicas + PDB; borrar un pod o drenar un nodo durante k6 no produce errores 5xx sostenidos. — BM-35: `profile-full.yaml` (2 réplicas, HPA 2–3, PDB `minAvailable: 1`, reparto entre zonas con `DoNotSchedule`) y `kong-full.yaml` (2 réplicas, una por AZ, PDB) listos y validados con `helm template` y kubeconform; la prueba en vivo es de BM-25.
+- [ ] **[REQ-22] Orquestación:** Amazon EKS con Managed Node Group (LabRole) y autoescalado de pods con HPA + metrics-server. | Branch: `infra/BM-18-BM-19-ephemeral-stack` · `infra/eks-node-group-hpa` · `docs/BM-30-qa-cycle-h2` | Evidencia: `EV-H1-01`, `EV-H2-02`, `EV-H5-01` | **Estado: en curso** — hecho: EKS con Managed Node Group t3.medium (LabRole, launch template con IMDSv2 y hop limit 2, AL2023), add-ons vpc-cni (prefix delegation + network policy), kube-proxy, coredns y ebs-csi; validado en QA el 2026-12-01 (2 nodos `Ready`). BM-20: `maxPods: 110` por nodo mediante un `NodeConfig` de nodeadm en el launch template (prefix delegation) y metrics-server 0.9.0 en `deploy-platform.sh`; BM-21: HPA opcional en el chart `bm-service`. Validado en vivo (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): `allocatable.pods` = 110 en cada nodo y `kubectl top nodes/pods` con metrics-server 0.9.0. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): HPA de 1 a 3 réplicas de `order-command-service` y `fleet-dispatch-engine` en QA con métricas de CPU (13 % y 5 % sobre el 60 %); checkpoint QA cumplido. Falta el checkpoint PROD (HPA de 2 a 3 réplicas bajo k6, node group de 3 a 4; reescrito en BM-35 porque REQ-18 exige ≥ 2 réplicas con PDB en PROD). BM-35: `behavior.scaleUp` del HPA (ningún Java escala sin carga) y Cluster Autoscaler 1.37.0 verificado con `LabRole` en QA (3 → 4 en 54 s y 4 → 3 en 168 s).
   - [x] QA: metrics-server y HPA desplegados; `kubectl get hpa` reporta métricas. — BM-30 (2026-12-10): HPA de `order-command-service` y `fleet-dispatch-engine` con métricas de CPU, [`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing).
-  - [ ] PROD: HPA escala `order-command-service` de 1 a 3 réplicas bajo k6; el node group escala de 3 a 4 nodos.
+  - [ ] PROD: HPA escala `order-command-service` de 2 a 3 réplicas bajo la carga de k6; el node group escala de 3 a 4 nodos (Cluster Autoscaler).
 
 ### H2 — Núcleo Transaccional
 
@@ -470,7 +529,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 - [ ] **[REQ-02] Lenguajes & Frameworks:** Java 21 + Spring Boot 3.5 (Order, Payment, Inventory, Auth, Merchant), Go 1.27 (Fleet, Tracking), Node 22 + TS (Billing ACL, Catalog, BFF), Python 3.12 (Notification, Reporting, IA); interoperabilidad por contratos `.proto`/Avro. | Branch: `feat/BM-23-order-command-service` · `feat/BM-24-fleet-dispatch-engine` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): primer runtime en CI. `order-command-service` usa Java 21 + Spring Boot 3.5.16 (3.3 perdió el soporte OSS en junio de 2025) con Maven Wrapper 3.9.16; los contratos Avro van en `libs/contracts/avro/order`. CI con `actions/setup-java` (temurin, `.java-version`) y `nx affected -t lint test integration-test build`. Hecho (BM-24): segundo runtime, Go 1.27 en `fleet-dispatch-engine` (`go.work`, `@nx-go/nx-go`, `actions/setup-go` v7.1.0 y `-race` en CI con `--configuration=ci`). BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): imágenes multi-arquitectura (amd64 + arm64) de los dos runtimes publicadas en ECR y ejecutándose en EKS en QA. Faltan Node y Python, el SBOM y `EV-H2-01`.
   - [ ] QA: compilación y tests de los cuatro runtimes en CI.
   - [ ] PROD: imágenes multi-arquitectura con SBOM de los cuatro runtimes ejecutándose en EKS.
-- [ ] **[REQ-04] Microservicios (≥ 10):** 16 microservicios independientes por Bounded Context, cada uno con pipeline, imagen y Helm release propios (`infra/helm/bm-service`). | Branch: `feat/<nombre-microservicio>` (una rama por servicio) | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): `order-command-service` con su proyecto Nx, Dockerfile, target `docker-push` y values de Helm propios (`infra/helm/values/academy/order-command-service.yaml`). BM-24: `fleet-dispatch-engine` con proyecto Nx, Dockerfile distroless, target `docker-push` y values propios. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): los dos servicios se despliegan en QA como releases de Helm separados. BM-33: `auth-tenant-service` (tercer servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/auth-tenant-service.yaml`); su despliegue en QA queda para BM-35. BM-34: `order-query-service` (cuarto servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/order-query-service.yaml`); despliegue en QA en BM-35. Faltan los demás servicios, la prueba de apagar un servicio no crítico y `EV-H2-01`.
+- [ ] **[REQ-04] Microservicios (≥ 10):** 16 microservicios independientes por Bounded Context, cada uno con pipeline, imagen y Helm release propios (`infra/helm/bm-service`). | Branch: `feat/<nombre-microservicio>` (una rama por servicio) | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): `order-command-service` con su proyecto Nx, Dockerfile, target `docker-push` y values de Helm propios (`infra/helm/values/academy/order-command-service.yaml`). BM-24: `fleet-dispatch-engine` con proyecto Nx, Dockerfile distroless, target `docker-push` y values propios. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): los dos servicios se despliegan en QA como releases de Helm separados. BM-33: `auth-tenant-service` (tercer servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/auth-tenant-service.yaml`); su despliegue en QA queda para BM-35. BM-34: `order-query-service` (cuarto servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/order-query-service.yaml`); despliegue en QA en BM-35. BM-35: los 4 servicios de H2 se despliegan en QA como releases de Helm separados (sesión 5). Faltan los demás servicios, la prueba de apagar un servicio no crítico y `EV-H2-01`.
   - [ ] QA: los servicios del hito se despliegan por separado; apagar un servicio no crítico (p. ej. Reporting) no afecta Order ni Fleet.
   - [ ] PROD: 16 Helm releases independientes en `bm-apps`, cada uno con su versión.
   - Inventario de microservicios:
@@ -491,7 +550,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
     - [ ] 15. `bff-graphql` (Node 22 / TS) — `feat/bff-graphql`
     - [ ] 16. `n8n-orchestrator` (n8n) — `feat/n8n-orchestrator`
 - [ ] **[REQ-05] Seguridad:** JWT RS256 emitidos por Amazon Cognito (`tenant_id` agregado por una Lambda Pre Token Generation) y validados en Kong OSS con la clave pública fija del pool (ADR-014), RBAC por claims (`cognito:groups`, `tenant_id`), rate limiting en Kong, CORS, NetworkPolicy que bloquea IMDS salvo pods `aws-access: "true"` (ADR-013), acceso a datos solo por `kubectl port-forward`. | Branch: `docs/BM-29-adr-014-identity` · `infra/BM-32-identity-cognito-kong` · `feat/BM-33-auth-tenant-service` | Evidencia: `EV-H2-01`, `EV-H2-03` | **Estado: en curso** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Aceptada en BM-33). Hecho en BM-32: pool de Cognito con la Lambda `bm-pre-token-generation` (claims verificadas en vivo), Kong valida el access token y fija las cabeceras de identidad, RBAC por grupo en `order-command-service` (403), rate limiting de 100 solicitudes/s por IP con la IP real del cliente en PROD (`externalTrafficPolicy: Local`), CORS por servicio y NetworkPolicy de entrada a `bm-apps`. BM-33: RBAC de `auth-tenant-service` (`GLOBAL_ADMIN`, owner y staff de su tenant; 404 para otro tenant), su ruta `/api/v1/tenants` detrás de Kong y auditoría de las operaciones de `GLOBAL_ADMIN`. Faltan OWASP ZAP, el resto de servicios detrás de Kong y `EV-H2-01`.
-  - [ ] QA: OWASP ZAP baseline sin hallazgos High; respuesta 429 al exceder el límite. — Parcial: 429 por Kong y NetworkPolicy de `bm-apps` en [`EV-H2-03`](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing) (BM-32); falta OWASP ZAP.
+  - [ ] QA: OWASP ZAP baseline sin hallazgos High; respuesta 429 al exceder el límite. — Parcial: 429 por Kong y NetworkPolicy de `bm-apps` en [`EV-H2-03`](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing) (BM-32). OWASP ZAP (BM-35, 2026-12-11): API scan de ZAP 2.17.1 (incluye las reglas pasivas del *baseline* y además el escaneo activo) sobre la OpenAPI de `order-command-service`, `order-query-service` y `auth-tenant-service` por Kong, autenticado como `demo-owner`: **0 High, 0 Medium**, 1 Low por API (10036, cabecera `Server` de Kong con versión) y 119 reglas en PASS por API; reporte escrito, sin video.
   - [ ] PROD: el NLB público solo expone Kong; RDS, Redis y brokers sin acceso externo; Cloudflare WAF solo si se usa un dominio propio (plan gratuito, opcional).
 - [ ] **[REQ-11] Bases de Datos:** Database per Service: 1 RDS PostgreSQL 16 con 13 esquemas aislados, un rol por servicio (`infra/sql/bm-schemas.sql`), + DynamoDB `bm-tracking-history` + Redis. | Branch: `infra/rds-service-schemas` · `feat/BM-23-order-command-service` · `feat/BM-24-fleet-dispatch-engine` · `feat/BM-33-auth-tenant-service` · `feat/BM-34-order-query-service` | Evidencia: `EV-H2-01` | **Estado: en curso** — hecho (BM-23): primer servicio con su propia credencial. `order-command-service` se conecta como `svc_order_cmd` y Flyway crea sus tablas en `order_write` sin crear el esquema (`create-schemas=false`). Los IT ejecutan el `bm-schemas.sql` real y comprueban que las tablas pertenecen a `svc_order_cmd`. BM-24: `fleet-dispatch-engine` se conecta como `svc_fleet` y golang-migrate crea sus tablas en `fleet` (IT verifica el dueño), más Redis con claves `fleet:`. BM-30 (QA, 2026-12-10): la consulta de verificación devolvió 13 esquemas; Flyway y golang-migrate migraron con `svc_order_cmd` y `svc_fleet` (validación documentada; no aparece en el video). BM-33: `auth-tenant-service` se conecta como `svc_auth` y Flyway crea sus tablas en `auth_tenant` (IT verifica el dueño). BM-34: `order-query-service` se conecta como `svc_order_qry` y Flyway crea `orders` en `order_read`; el IT verifica el dueño y que `svc_order_qry` no puede leer `order_write`. Faltan la prueba de aislamiento en QA y `EV-H2-01`.
   - [ ] QA: la consulta de verificación devuelve 13 filas; un rol de servicio no puede leer el esquema de otro.
@@ -545,7 +604,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
   - [ ] PROD: web, emulador móvil y desktop operando contra el NLB de PROD; errores reportados en Sentry.
 - [ ] **[REQ-08] Testing:** Pirámide de pruebas (JUnit 5 + Testcontainers, `go test -race`, Vitest, Pytest) + carga con k6 y JMeter. | Branch: `test/BM-26-release-gate` · `test/k6-load-scenarios` | Evidencia: `EV-H5-01` | **Estado: en curso** — hecho (BM-26): las 4 pruebas exigidas quedan definidas en [`docs/testing-strategy.md`](testing-strategy.md). Unitarias (`test`) con cobertura de `domain` ≥ 80 % que bloquea el PR: JaCoCo en `order-command-service` (89,3 % de líneas) y `-coverpkg` + `check-coverage.mjs` en `fleet-dispatch-engine` (92,3 % de statements). Funcionales (`integration-test`, Testcontainers) en cada PR. E2E de HU-01 (`apps/e2e-tests`) y carga k6 contra Docker Compose como release gate (`release-gate.yml`, jobs `e2e` y `load`). Faltan los checks `e2e` y `load` como obligatorios en la protección de `main`, el k6 contra Kong en cada ciclo QA (`infra/k6/smoke.js`, con las rutas de Kong) y el checkpoint PROD (≈ 50 RPS contra el NLB, BM-25).
   - [ ] QA: cobertura ≥ 80% en `domain`; k6 smoke en cada ciclo.
-  - [ ] PROD: k6 de carga (≈ 50 RPS) contra el NLB con errores < 0,1%; escenarios completos (500 RPS, soak, dispatch) se ejecutan en local.
+  - [ ] PROD: k6 de carga (≈ 50 RPS) contra el NLB con errores < 0,1%; escenarios completos (500 RPS, soak, dispatch) se ejecutan en local. — BM-35: `infra/k6/prod-load.js`, verificador `prod-load-verify` y `scripts/academy/prod-load.sh` listos; validados en QA al 20 % de la tasa (0 % de errores, p95 296 ms, 12/12 pedidos asignados). Falta la corrida de PROD contra el NLB (BM-25).
 - [ ] **[REQ-17] Monitoreo:** kube-prometheus-stack (retención 6 h, sin Alertmanager), Grafana, OpenTelemetry, Sentry (plan gratuito) y Site24x7; métricas `dispatch_assignment_seconds`, `tracking_e2e_latency_ms`, `billing_invoice_submit_seconds`. | Branch: `infra/BM-20-BM-21-platform-and-chart` · `infra/observability-stack` | Evidencia: `EV-H1-01` (stack), `EV-H5-01` | **Estado: en curso** — hecho (BM-20): kube-prometheus-stack 94.4.0 con retención de 6 h, sin Alertmanager, Grafana con sidecar de dashboards y descubrimiento de ServiceMonitors en todos los namespaces; el chart `bm-service` anota los pods para el scraping. Validado en vivo en QA (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): Prometheus y Grafana 13.3.2 en `Running`, Grafana accesible por `port-forward`; límites (512/256 MiB) y requests (320/96 MiB) de Grafana y sus sidecars ajustados al uso medido. Faltan los dashboards como código, las métricas de los servicios, OpenTelemetry, Sentry, Site24x7 y la evidencia `EV-H5-01`.
   - [ ] QA: dashboards desplegados como código y métricas de los servicios visibles en Grafana.
   - [ ] PROD: dashboards de SLO durante la demostración; Sentry recibiendo errores; monitor Site24x7 contra el NLB.
@@ -596,7 +655,8 @@ Nomenclatura de archivos: `EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp
 | Direcciones IPv4 públicas | 0.005 /h | 3 | 0.015 |
 | Volúmenes EBS gp3 (nodos y PVC) | 0.08 /GB-mes | ≈ 105 GB | 0.012 |
 | **PROD** (`--profile full`: 3 nodos, NAT, NLB) | | | **≈ 0.34** |
-| **QA** (`--profile integration`: 2 nodos, sin NAT ni NLB) | | | **≈ 0.22** |
+| **PROD con el 4.º nodo** (Cluster Autoscaler, solo mientras haya pods `Pending`) | 0.0416 /h + EBS | +1 | **≈ 0.38** |
+| **QA** (`--profile integration`: 3 nodos desde BM-35, sin NAT ni NLB; 3 IPv4 públicas de los nodos) | | | **≈ 0.27** |
 
 > ⚠️ Una versión de EKS fuera de soporte estándar factura **USD 0.60/h** de plano de control. Verificar con `aws eks describe-cluster-versions` antes de cada ciclo.
 
@@ -609,13 +669,14 @@ Nomenclatura de archivos: `EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp
 | 2 | 2026-12-01 | QA (H1) — `up.sh --profile integration` con plataforma in-cluster + validación + grabación de `EV-H1-01` + `down.sh` (BM-22) | 1.45 | 0.32 | 0.45 | 19.55 | Completada — sin recursos huérfanos |
 | 3 | 2026-12-10 | QA (H2) — `up.sh --profile integration` con `order-command-service` y `fleet-dispatch-engine` (32 min 56 s) + validación + grabación de `EV-H2-02` + `down.sh` (9 min 25 s) (BM-30) | 1.73 | 0.38 | 0.83 | 19.17 | Completada — sin recursos huérfanos |
 | 4 | 2026-12-10 | QA (H2) — `up.sh --profile integration` con identidad en Kong (28 min 55 s) + validación + grabación de `EV-H2-03` + `down.sh` (10 min 0 s) (BM-32) | 1.07 | 0.24 | 1.07 | 18.93 | Completada — sin recursos huérfanos |
-| 5 | — | QA (H3) | 2.5 (est.) | 0.55 (est.) | 1.62 | 18.38 | Planificado |
-| 6 | — | QA (H4) | 2.5 (est.) | 0.55 (est.) | 2.17 | 17.83 | Planificado |
-| 7 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 2.72 | 17.28 | Planificado |
-| 8 | — | QA (H5) | 2.5 (est.) | 0.55 (est.) | 3.27 | 16.73 | Planificado |
-| 9 | — | PROD (ensayo general #1) | 3.0 (est.) | 1.02 (est.) | 4.29 | 15.71 | Planificado |
-| 10 | — | PROD (ensayo general #2, T − 2 días) | 3.0 (est.) | 1.02 (est.) | 5.31 | 14.69 | Planificado |
-| 11 | — | PROD (presentación final) | 8.0 (est.) | 2.72 (est.) | 8.03 | 11.97 | Planificado |
+| 5 | 2026-12-11 | QA (H2) — `up.sh --profile integration` con 3 nodos y los 4 servicios de H2 (28 min 22 s) + HPA, Cognito, Cluster Autoscaler (3→4→3), carga reducida y OWASP ZAP + `down.sh` (9 min 29 s) (BM-35) | 1.46 | 0.39 | 1.46 | 18.54 | Completada — sin recursos huérfanos |
+| 6 | — | QA (H3) | 2.5 (est.) | 0.68 (est.) | 2.14 | 17.86 | Planificado |
+| 7 | — | QA (H4) | 2.5 (est.) | 0.68 (est.) | 2.82 | 17.18 | Planificado |
+| 8 | — | QA (H5) | 2.5 (est.) | 0.68 (est.) | 3.50 | 16.50 | Planificado |
+| 9 | — | QA (H5) | 2.5 (est.) | 0.68 (est.) | 4.18 | 15.82 | Planificado |
+| 10 | — | PROD (ensayo general #1; 4.º nodo ≈ 1 h) | 3.0 (est.) | 1.07 (est.) | 5.25 | 14.75 | Planificado |
+| 11 | — | PROD (ensayo general #2, T − 2 días; 4.º nodo ≈ 1 h) | 3.0 (est.) | 1.07 (est.) | 6.32 | 13.68 | Planificado |
+| 12 | — | PROD (presentación final; 4.º nodo ≈ 2 h) | 8.0 (est.) | 2.82 (est.) | 9.14 | 10.86 | Planificado |
 
 Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
@@ -623,15 +684,17 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
 | Concepto | Costo proyectado (USD) | Acumulado total (USD) | Saldo Restante vs. tope (USD) |
 |---|---|---|---|
-| Sesiones (subtotal 4.2, sesiones 1–4 reales) | 8.03 | 8.03 | 11.97 |
-| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 9.53 | 10.47 |
-| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 11.03 | 8.97 |
-| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 14.03 | 5.97 |
-| **Total proyectado** | **14.03** | **14.03** | **5.97** |
+| Sesiones (subtotal 4.2, sesiones 1–5 reales; QA a USD 0.27/h y 4.º nodo de PROD desde BM-35) | 9.14 | 9.14 | 10.86 |
+| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 10.64 | 9.36 |
+| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 12.14 | 7.86 |
+| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 15.14 | 4.86 |
+| **Total proyectado** | **15.14** | **15.14** | **4.86** |
+
+Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección sube de USD 14.03 a **USD 15.14**, que sigue < USD 20.
 
 ### 4.4 Consumo real
 
-- Acumulado estimado (`cost-meter.sh report`): **USD 1.07** (4 sesiones, 4.84 h) / tope interno USD 20.00
+- Acumulado estimado (`cost-meter.sh report`): **USD 1.46** (5 sesiones, 6.30 h) / tope interno USD 20.00
 - Saldo del Learner Lab: **USD 49.70** disponibles al 2026-12-09 ("Used $0.3 of $50"), después de la sesión 2 y del `bootstrap.sh` de BM-28. Al cerrar la sesión 3 (2026-12-10, BM-30) seguía en **USD 49.70** ("Used $0.3 of $50"), todavía sin reflejar esa sesión (USD 0.38 estimados). Al cerrar la sesión 4 (2026-12-10, BM-32) seguía en **USD 49.70** ("Used $0.3 of $50"), sin reflejar las sesiones 3 y 4 (USD 0.62 estimados entre ambas). El Learner Lab actualiza el saldo con varias horas de retraso; la cifra de referencia es la de `cost-meter.sh` (USD 1.07 acumulado).
 - Lambda, Glue y Athena (BM-28) no tienen costo en reposo; la prueba en vivo del 2026-12-09 escaneó 116 bytes en Athena.
 
@@ -647,7 +710,7 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 | [ADR-004](adr/ADR-004-go-fleet-dispatch-tracking.md) | Go para Fleet Dispatch y Tracking | Aceptada | REQ-02, REQ-15 |
 | [ADR-005](adr/ADR-005-kafka-strimzi-rabbitmq-operator.md) | Kafka (Strimzi) para eventos de dominio y RabbitMQ (Cluster Operator) para colas de trabajo | Aceptada | REQ-15, REQ-16 |
 | [ADR-006](adr/ADR-006-mqtt-mosquitto-websockets.md) | MQTT (Mosquitto) para repartidores y WebSockets para clientes | Aceptada | REQ-15 |
-| [ADR-007](adr/ADR-007-managed-node-group-hpa.md) | Managed Node Group con HPA | Aceptada | REQ-22, REQ-18 |
+| [ADR-007](adr/ADR-007-managed-node-group-hpa.md) | Managed Node Group con HPA y Cluster Autoscaler | Aceptada | REQ-22, REQ-18 |
 | [ADR-008](adr/ADR-008-vpc-2az-nat-gateway.md) | 1 VPC en 2 AZ con 1 NAT Gateway | Aceptada | REQ-13, REQ-18 |
 | [ADR-009](adr/ADR-009-acl-proveedor-sri.md) | Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa | Aceptada | REQ-06 |
 | [ADR-010](adr/ADR-010-kong-api-gateway-nlb.md) | Kong como API Gateway en EKS detrás de 1 NLB (rutas por método HTTP desde BM-34) | Aceptada | REQ-05, REQ-14 |
