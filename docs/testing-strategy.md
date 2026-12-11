@@ -1,0 +1,147 @@
+# Estrategia de pruebas — BarrioMarket
+
+> Correspondencia entre las cuatro pruebas que exige el proyecto (unitarias, funcionales, E2E y de carga) y los targets de Nx y los workflows que las ejecutan. Introducida en BM-26 (REQ-08).
+
+## 1. Resumen
+
+| Prueba | Qué valida | Cómo se implementa | Dónde corre | Cuándo |
+|---|---|---|---|---|
+| **Unitarias** | Dominio, casos de uso y adaptadores aislados (fakes, mocks, reglas de arquitectura) | Target `test` de cada proyecto: JUnit 5 + ArchUnit + JaCoCo (Java), `go test` + goleak (Go), Vitest (TypeScript) | Job `affected` de `ci.yml` | Cada PR hacia `qa` y `main` y cada push a `qa`/`main`, solo en proyectos afectados |
+| **Funcionales** | Cada servicio como caja negra contra infraestructura real (PostGIS con `bm-schemas.sql`, Kafka, Apicurio, Redis, Mosquitto) | Target `integration-test` con Testcontainers: `OrderFlowIT`, `OutboxRelayIT`, `OpenApiDriftIT`… (`order-command-service`); flujo HU-01 completo, oferta vencida, sin candidatos y evento duplicado (`fleet-dispatch-engine`) | Job `affected` de `ci.yml` | Igual que las unitarias |
+| **E2E** | HU-01 a través de varios servicios: REST de `order-command-service` → Kafka/Avro → `fleet-dispatch-engine` → MQTT → courier-sim → `fleet-events` | Proyecto `apps/e2e-tests`, target `e2e` (Vitest + fetch + kafkajs + registry de Apicurio) contra Docker Compose (perfiles `infra` y `apps`) | Job `e2e` de `release-gate.yml` | PR hacia `main`, push a `qa`, `workflow_dispatch` |
+| **Carga** | Latencia y errores HTTP bajo tasa constante, y asignación de repartidor para todos los pedidos | k6 (`infra/k6/order-dispatch-load.js`) + `nx run e2e-tests:load-verify` contra Docker Compose | Job `load` de `release-gate.yml` | PR hacia `main`, push a `qa`, `workflow_dispatch` |
+| **Carga de PROD** | ≈ 50 RPS por el gateway público con tokens de Cognito; asignación y proyección | k6 (`infra/k6/prod-load.js`) + `nx run e2e-tests:prod-load-verify` con `scripts/academy/prod-load.sh` (§8) | AWS Academy: NLB en PROD; `port-forward` y tasa reducida en QA | Ciclo de PROD (BM-25); en QA solo para validar el script |
+| **Seguridad (DAST)** | Vulnerabilidades de las APIs publicadas por Kong (REQ-05) | OWASP ZAP API scan (`scripts/academy/zap-scan.sh`) sobre la OpenAPI de los servicios Java, con un access token | AWS Academy: Kong por `port-forward` en QA, NLB en PROD | Cada ciclo QA y de PROD |
+
+## 2. Unitarias y cobertura de `domain` (criterio QA de REQ-08)
+
+El criterio es el mismo en los dos runtimes: **cobertura del paquete `domain` medida con todas las pruebas unitarias del servicio**, en la misma ejecución del target `test`, con un mínimo de **80 %**. Si baja, el target falla y el PR queda bloqueado.
+
+| Servicio | Herramienta | Qué se mide | Medición (BM-26) |
+|---|---|---|---|
+| `order-command-service` | JaCoCo 0.8.16 (`prepare-agent`, `report` y `check` en la fase `test`) | Líneas de `ec.barriomarket.order.domain.**` (regla BUNDLE, `LINE COVEREDRATIO ≥ 0.80`) | 89,3 % (167/187 líneas) |
+| `fleet-dispatch-engine` | `go test -coverpkg=./internal/domain/... -coverprofile=coverage.domain.out ./...` + `scripts/check-coverage.mjs` | Statements de `internal/domain` ejercitados por las pruebas de todos los paquetes | 92,3 % (72/78 statements) |
+
+- **Java:** el reporte HTML y XML de todo el servicio queda en `apps/order-command-service/target/site/jacoco` (output del target `test`, guardado en la caché de Nx). El `check` solo incluye el dominio. Con `-DskipTests` (`build`) no hay `jacoco.exec` y el `check` se salta.
+- **Go:** las pruebas corren una sola vez (con `-race` en la configuración `ci`). Con `-coverpkg`, cada binario de prueba reporta los bloques del dominio, así que un mismo bloque aparece varias veces en el perfil. `check-coverage.mjs` (Node, multiplataforma, con sus propias pruebas `node --test`) cuenta cada bloque una vez y lo da por cubierto si algún binario lo ejecutó; el resultado coincide con `go tool cover -func`.
+
+## 3. Funcionales
+
+Cada servicio se prueba como caja negra contra contenedores reales con Testcontainers, sin Compose. Son las mismas pruebas de integración de BM-23 y BM-24, ahora reconocidas como la capa funcional:
+
+- `order-command-service`: migraciones y repositorio, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, `OrderFlowIT` (flujo REST hasta Kafka) y drift de OpenAPI.
+- `fleet-dispatch-engine`: migraciones, flujo HU-01 completo (oferta en menos de 1 s y `CourierAssigned` leído con el registry), oferta vencida, `DispatchFailed` sin candidatos y evento duplicado.
+
+## 4. E2E (release gate)
+
+Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondición: Compose con los perfiles `infra` y `apps` y courier-sim en marcha; el target no los levanta.
+
+- **(a) Camino feliz HU-01:** create → payment-confirmation → acceptance → ready; `CourierAssigned` con ese `orderId` en `fleet-events` en menos de 5 s, y `OrderCreated`, `OrderPaid`, `OrderAccepted` y `OrderReadyForPickup` en orden y con el `tenantId` como clave.
+- **(b) Cancelación:** `OrderCancelled` en `order-events`; `ready` después → 409 con ProblemDetail.
+- **(c) Transición inválida:** `ready` sin acceptance → 409 y ningún evento nuevo durante 3 s.
+
+Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Detalle en `apps/e2e-tests/README.md`.
+
+**Zona de dispatch:** `apps/e2e-tests/dispatch-area.json` es la única fuente del centro (−0,1807, −78,4678, Quito) y del radio (1,5 km) que usan courier-sim, la E2E y k6. Repartidores y puntos de recogida quedan a ≤ 1,5 km del centro, así que cualquier par está a ≤ 3 km, dentro del radio de búsqueda de `fleet-dispatch-engine`. Una prueba unitaria falla si el radio supera 1,5 km.
+
+**Snappy:** `fleet-dispatch-engine` produce con franz-go, que comprime los lotes con Snappy por defecto; kafkajs solo trae gzip, por eso `apps/e2e-tests` registra el códec `kafkajs-snappy`. Sin él, el consumidor se cae al leer `fleet-events`, y el colector ahora convierte esa caída en un error de la prueba en lugar de un timeout.
+
+## 5. Carga (release gate)
+
+- `infra/k6/order-dispatch-load.js` (no `smoke.js`, que `up.sh` ejecuta contra Kong y llega con sus rutas): escenario `constant-arrival-rate` de **3 flujos/s durante 60 s**, cada flujo con 4 requests (create → payment-confirmation → acceptance → ready): ≈ 180 pedidos y ≈ 12 req/s. Thresholds: `http_req_failed < 1 %` y `p(95)` de `http_req_duration < 500 ms`.
+- Hasta que exista `TripCompleted` (H3) cada repartidor toma un solo trip, así que el job usa courier-sim con **200 repartidores**.
+- `nx run e2e-tests:load-verify` lee el resumen de k6, los eventos de la corrida en `order-ready-topic` y `fleet-events` (prefijo de tenant `load-<RUN_ID>-`) y `/metrics` de `fleet-dispatch-engine`. Falla si algún pedido listo no tiene `CourierAssigned`, si hay `DispatchFailed` o si el **p99 de `dispatch_assignment_seconds` (interpolado por buckets, como `histogram_quantile`) es ≥ 1 s**. El reporte va al job summary.
+- La carga de REQ-08 en PROD (≈ 50 RPS contra el NLB, errores < 0,1 %) no es de este gate: ver §8.
+
+## 6. Por qué E2E y carga son el release gate
+
+Las unitarias y funcionales validan cada servicio por separado y corren en cada PR hacia `qa`. La E2E y la carga necesitan varios servicios juntos (≈ 3–4 min de build e inicio de Compose por job), así que no corren en cada PR de feature: corren en el **PR `qa → main`** y en cada **push a `qa`**, para detectar una regresión de integración antes de abrir el release. Los checks `e2e` y `load` deben ser **obligatorios** en la protección de `main`, junto con `affected`, `commitlint` y `terraform` (lo configura un administrador del repositorio).
+
+## 7. Ejecución local (PowerShell)
+
+Desde la raíz del repositorio, con Docker Desktop, Node 22 (`npm ci`), Go 1.27 y k6:
+
+```powershell
+# Si la consola define NoDefaultCurrentDirectoryInExePath, quitarla antes de usar Nx
+Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
+
+# Unitarias (con cobertura de domain) y funcionales de los proyectos afectados
+npx nx affected -t lint test integration-test build --base=origin/qa
+
+# Stack de Compose
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait
+
+# courier-sim en otra consola, en la zona de dispatch compartida (20 repartidores para E2E, 200 para carga)
+$area = Get-Content apps/e2e-tests/dispatch-area.json | ConvertFrom-Json
+$env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
+go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept `
+  -center "$($area.centerLat),$($area.centerLon)" -radius-km $area.radiusKm
+
+# E2E
+npx nx run e2e-tests:e2e
+
+# Carga: Compose limpio (down -v y up) y courier-sim con -couriers 200
+k6 run -e RUN_ID=local1 infra/k6/order-dispatch-load.js
+npx nx run e2e-tests:load-verify
+
+# Apagar
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
+```
+
+La carga debe correr sobre un stack limpio: cada repartidor que aceptó un pedido queda `BUSY` y no recibe otro.
+
+## 8. Carga de PROD (REQ-08, BM-35)
+
+Criterio PROD de REQ-08: k6 de ≈ 50 RPS contra el NLB con errores < 0,1 %. A diferencia del release gate, pasa por Kong con tokens reales de Cognito, así que mide también el gateway, el JWT y el rate limiting.
+
+**Escenario (`infra/k6/prod-load.js`):** cuatro escenarios `constant-arrival-rate` durante 2 min, con las tasas en solicitudes por minuto para que `SCALE` también funcione por debajo de una por segundo.
+
+| Escenario | Tasa (SCALE = 1) | Qué hace |
+|---|---|---|
+| `read_by_id` | 20/s | `GET /api/v1/orders/{id}` como `CUSTOMER` sobre el *pool* de lectura |
+| `list` | 16/s | `GET /api/v1/orders?limit=20`, alternando `TENANT_OWNER` y `CUSTOMER` |
+| `create` | 10/s | `POST /api/v1/orders` como `CUSTOMER` (el pedido queda `CREATED`) |
+| `flow` | 1 flujo/s ≈ 4/s | create → payment-confirmation → acceptance → ready; ≈ 120 pedidos que asigna courier-sim |
+
+- Total ≈ 50 solicitudes/s; el 72 % son lecturas de `order-query-service`.
+- Hasta que exista `TripCompleted` (H3) cada repartidor toma un solo trip, así que `prod-load.sh` inicia 200 repartidores con un prefijo de ID propio por corrida (`load-<RUN_ID>`).
+
+**Clasificación de respuestas (umbral de 0,1 %, ≈ 6 errores de 6.000):**
+
+- Solo las solicitudes de los escenarios llevan el tag `phase:load`, y los thresholds usan esas submétricas: `http_req_failed{phase:load} < 0.001` y `p(95)` de `http_req_duration{phase:load} < 500 ms`. El login de Cognito y el *setup* (`phase:setup`) no cuentan.
+- **Sin 404 esperados:** el modelo de lectura es eventualmente consistente, así que `setup()` crea un *pool* de 20 pedidos y sondea cada uno hasta que `order-query-service` responde 200; las lecturas por id solo usan ese *pool*. Un listado nunca responde 404. Los comandos del owner van a `order-command-service`, que es consistente de inmediato.
+- **429:** cuenta como error y además tiene su propio contador `rate_limited` con threshold `count == 0`. 50 RPS desde una IP deben quedar bajo el límite de 100/s por IP de `bm-rate-limit` (ADR-010).
+- Cualquier otro 4xx o 5xx es un error.
+
+**Verificador (`nx run e2e-tests:prod-load-verify`):** en AWS el tenant sale del token (todos los flujos usan el tenant demo) y Kafka no es accesible desde fuera del clúster, así que no se reutiliza `load-verify`:
+
+- Toma los pedidos de la corrida de la API de lectura por Kong (owner, `from` = `createdAt` del primer pedido del *pool*, en hora del servidor), con paginación *keyset*. Espera hasta 60 s a que cada flujo completado esté `ASSIGNED` (o con `DispatchFailed`).
+- Lee las métricas de **cada pod** de `fleet-dispatch-engine` y `order-query-service` (un `port-forward` por pod) y suma sus histogramas: en PROD hay 2 réplicas de cada servicio.
+- Aplica `PROD_LIMITS`: p99 de `dispatch_assignment_seconds` < 1 s, p95 de `order_projection_lag_seconds` < 500 ms, errores < 0,1 % y p95 HTTP < 500 ms.
+
+**Ejecución:** `prod-load.sh` hace todo y detiene al final cada proceso que inició (port-forwards y courier-sim). Los reportes quedan en `~/.bm-academy/prod-load/<RUN_ID>/`, fuera del repositorio.
+
+```powershell
+# PROD (BM-25): 50 RPS durante 2 min contra el NLB
+bash scripts/academy/prod-load.sh --profile full
+
+# QA: solo valida el script, por port-forward y al 20 % de la tasa
+bash scripts/academy/prod-load.sh --profile integration --scale 0.2 --duration 1m
+```
+
+## 9. OWASP ZAP (REQ-05, BM-35)
+
+Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
+
+- **Imagen:** `ghcr.io/zaproxy/zaproxy:2.17.1`, fijada por digest en `scripts/academy/zap-scan.sh`.
+- **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los tres servicios Java publicados por Kong: `order-command-service`, `order-query-service` y `auth-tenant-service`. Los specs declaran el servidor relativo `/`; el script escribe una copia apuntando al objetivo.
+- **Objetivo:** en QA, Kong por `port-forward` (el contenedor lo alcanza como `host.docker.internal`); en PROD, el NLB.
+- **Autenticación:** access token de `demo-owner` (`--user` para otro usuario semilla), obtenido de Cognito con la contraseña guardada en SSM. Viaja solo en el entorno del contenedor (`ZAP_AUTH_HEADER_VALUE`) y nunca se imprime. ZAP usa 2 hilos por host para no chocar con el límite de 100 solicitudes/s.
+- **Reglas:** `infra/zap/rules.tsv` (formato de configuración de ZAP). Un falso positivo se marca `IGNORE` con una justificación en la cuarta columna; `zap-report.mjs` rechaza un `IGNORE` sin justificación.
+- **Resultado:** reportes HTML y JSON por API en `~/.bm-academy/zap/<fecha>/`, fuera del repositorio. `zap-report.mjs` resume las alertas por riesgo y falla si alguna alerta **High** no tiene un `IGNORE` justificado.
+
+```powershell
+# QA (ciclo de cada hito) y PROD (BM-25)
+bash scripts/academy/zap-scan.sh --profile integration
+bash scripts/academy/zap-scan.sh --profile full
+```

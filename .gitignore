@@ -25,6 +25,8 @@ target/
 *.log
 hs_err_pid*
 .mvn/wrapper/maven-wrapper.jar
+# Workspace-local Maven repository (nx.json localRepoRelativePath, cached in CI)
+.m2/
 
 # ---------------------------------------------------------------
 # Go
@@ -103,3 +105,19 @@ desktop.ini
 # Evidencias pesadas (los videos se enlazan, no se versionan)
 # ---------------------------------------------------------------
 docs/evidence/**/*.mp4
+
+# ---------------------------------------------------------------
+# Release gate (BM-26): E2E reports, k6 summary and dispatch report
+# ---------------------------------------------------------------
+apps/e2e-tests/reports/
+k6-summary.json
+dispatch-report.md
+prod-load-summary.json
+prod-load-report.md
+
+# ---------------------------------------------------------------
+# Cognito seed user passwords (BM-32): written outside the repository
+# (~/.barriomarket/cognito-<account>.env) when SSM is not available;
+# ignored here too in case one is copied into the working tree.
+# ---------------------------------------------------------------
+cognito-*.env

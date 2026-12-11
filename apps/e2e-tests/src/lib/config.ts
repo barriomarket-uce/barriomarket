@@ -1,0 +1,58 @@
+import dispatchArea from '../../dispatch-area.json' with { type: 'json' };
+
+/** Endpoints of the local Compose stack (deploy/compose/docker-compose.yml). */
+export interface E2eConfig {
+  orderBaseUrl: string;
+  /** order-query-service: GET /api/v1/orders (behind Kong in AWS, direct in Compose). */
+  orderQueryBaseUrl: string;
+  tenantsBaseUrl: string;
+  kafkaBrokers: string[];
+  schemaRegistryUrl: string;
+  fleetMetricsUrl: string;
+  /** Prometheus endpoint of order-query-service (order_projection_* histograms, load-verify). */
+  orderQueryMetricsUrl: string;
+}
+
+/** Area where courier-sim places its couriers and where the orders are picked up. */
+export interface DispatchArea {
+  centerLat: number;
+  centerLon: number;
+  radiusKm: number;
+}
+
+export const DEFAULTS = {
+  ORDER_BASE_URL: 'http://localhost:8081',
+  ORDER_QUERY_BASE_URL: 'http://localhost:8084',
+  TENANTS_BASE_URL: 'http://localhost:8083',
+  KAFKA_BROKERS: 'localhost:29092',
+  SCHEMA_REGISTRY_URL: 'http://localhost:8085/apis/ccompat/v7',
+  FLEET_METRICS_URL: 'http://localhost:8082/metrics',
+  ORDER_QUERY_METRICS_URL: 'http://localhost:8084/actuator/prometheus',
+} as const;
+
+function read(env: NodeJS.ProcessEnv, key: keyof typeof DEFAULTS): string {
+  const value = env[key]?.trim();
+  return value ? value : DEFAULTS[key];
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2eConfig {
+  return {
+    orderBaseUrl: read(env, 'ORDER_BASE_URL').replace(/\/+$/, ''),
+    orderQueryBaseUrl: read(env, 'ORDER_QUERY_BASE_URL').replace(/\/+$/, ''),
+    tenantsBaseUrl: read(env, 'TENANTS_BASE_URL').replace(/\/+$/, ''),
+    kafkaBrokers: read(env, 'KAFKA_BROKERS')
+      .split(',')
+      .map((broker) => broker.trim())
+      .filter((broker) => broker !== ''),
+    schemaRegistryUrl: read(env, 'SCHEMA_REGISTRY_URL').replace(/\/+$/, ''),
+    fleetMetricsUrl: read(env, 'FLEET_METRICS_URL'),
+    orderQueryMetricsUrl: read(env, 'ORDER_QUERY_METRICS_URL'),
+  };
+}
+
+/**
+ * Single source of the dispatch area (dispatch-area.json): courier-sim, the k6 load test and these
+ * tests read it. Couriers and pickups both lie within radiusKm of the center, so any pair is at most
+ * 2 × radiusKm apart, inside the 3 km search radius of fleet-dispatch-engine (DISPATCH_RADIUS_KM).
+ */
+export const DISPATCH_AREA: DispatchArea = dispatchArea;

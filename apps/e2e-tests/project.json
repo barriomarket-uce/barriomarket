@@ -1,0 +1,43 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "e2e-tests",
+  "projectType": "application",
+  "sourceRoot": "apps/e2e-tests/src",
+  "tags": ["scope:shared", "type:e2e", "lang:ts"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["typecheck"],
+      "inputs": ["default"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "vitest run"
+      }
+    },
+    "e2e": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "vitest run --config vitest.e2e.config.ts"
+      }
+    },
+    "load-verify": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "tsx src/load/verify-dispatch.ts"
+      }
+    },
+    "prod-load-verify": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "tsx src/load/verify-prod-load.ts"
+      }
+    }
+  }
+}

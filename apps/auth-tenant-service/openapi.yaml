@@ -1,0 +1,726 @@
+openapi: 3.1.0
+info:
+  description: "Auth and Tenant context: tenant (merchant) life cycle and the assignment\
+    \ of Cognito users to a tenant. Every change stores the tenant and its domain\
+    \ event atomically (transactional outbox, topic tenant-events). Operations of\
+    \ a GLOBAL_ADMIN are audited in the logs. Errors use RFC 9457 problem details."
+  title: auth-tenant-service
+  version: v1
+servers:
+- description: Behind the Kong gateway
+  url: /
+security:
+- cognitoAccessToken: []
+tags:
+- description: Tenants (merchants) and their users
+  name: tenants
+paths:
+  /api/v1/tenants:
+    post:
+      description: Creates an ACTIVE tenant and records TenantRegistered (topic tenant-events).
+      operationId: registerTenant
+      parameters:
+      - description: "Tenant of the caller, from the claim tenant_id. Present for\
+          \ TENANT_OWNER and TENANT_STAFF; absent for GLOBAL_ADMIN, whose token has\
+          \ no tenant. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; recorded as the actor of every change.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterTenantRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+          description: Tenant registered; Location points to it
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups GLOBAL_ADMIN, or may not\
+            \ perform this operation on the tenant"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: A tenant with this RUC already exists
+      summary: Register a tenant
+      tags:
+      - tenants
+  /api/v1/tenants/{tenantId}:
+    get:
+      description: GLOBAL_ADMIN sees every tenant; TENANT_OWNER and TENANT_STAFF only
+        their own.
+      operationId: getTenant
+      parameters:
+      - in: path
+        name: tenantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "Tenant of the caller, from the claim tenant_id. Present for\
+          \ TENANT_OWNER and TENANT_STAFF; absent for GLOBAL_ADMIN, whose token has\
+          \ no tenant. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; recorded as the actor of every change.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+          description: The tenant
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups GLOBAL_ADMIN, TENANT_OWNER,\
+            \ TENANT_STAFF, or may not perform this operation on the tenant"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "No such tenant, or it is not the caller's tenant"
+      summary: Get a tenant
+      tags:
+      - tenants
+  /api/v1/tenants/{tenantId}/plan:
+    put:
+      description: Records TenantPlanChanged; the current plan is accepted and changes
+        nothing.
+      operationId: changeTenantPlan
+      parameters:
+      - in: path
+        name: tenantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "Tenant of the caller, from the claim tenant_id. Present for\
+          \ TENANT_OWNER and TENANT_STAFF; absent for GLOBAL_ADMIN, whose token has\
+          \ no tenant. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; recorded as the actor of every change.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePlanRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantResponse"
+          description: The tenant with its plan
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups GLOBAL_ADMIN, or may not\
+            \ perform this operation on the tenant"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: No such tenant
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Concurrent update
+      summary: Change the plan of a tenant
+      tags:
+      - tenants
+  /api/v1/tenants/{tenantId}/reactivation:
+    post:
+      description: SUSPENDED -> ACTIVE; records TenantReactivated.
+      operationId: reactivateTenant
+      parameters:
+      - in: path
+        name: tenantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "Tenant of the caller, from the claim tenant_id. Present for\
+          \ TENANT_OWNER and TENANT_STAFF; absent for GLOBAL_ADMIN, whose token has\
+          \ no tenant. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; recorded as the actor of every change.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "204":
+          description: Tenant reactivated
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups GLOBAL_ADMIN, or may not\
+            \ perform this operation on the tenant"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: No such tenant
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The tenant is not SUSPENDED
+      summary: Reactivate a tenant
+      tags:
+      - tenants
+  /api/v1/tenants/{tenantId}/suspension:
+    post:
+      description: ACTIVE -> SUSPENDED; records TenantSuspended. order-command-service
+        then rejects its orders.
+      operationId: suspendTenant
+      parameters:
+      - in: path
+        name: tenantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "Tenant of the caller, from the claim tenant_id. Present for\
+          \ TENANT_OWNER and TENANT_STAFF; absent for GLOBAL_ADMIN, whose token has\
+          \ no tenant. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; recorded as the actor of every change.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "204":
+          description: Tenant suspended
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups GLOBAL_ADMIN, or may not\
+            \ perform this operation on the tenant"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: No such tenant
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The tenant is not ACTIVE
+      summary: Suspend a tenant
+      tags:
+      - tenants
+  /api/v1/tenants/{tenantId}/users:
+    get:
+      description: The assignments of the tenant with the status of each user in the
+        Cognito pool.
+      operationId: listTenantUsers
+      parameters:
+      - in: path
+        name: tenantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "Tenant of the caller, from the claim tenant_id. Present for\
+          \ TENANT_OWNER and TENANT_STAFF; absent for GLOBAL_ADMIN, whose token has\
+          \ no tenant. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; recorded as the actor of every change.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TenantUserResponse"
+          description: "Users of the tenant, ordered by e-mail"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups GLOBAL_ADMIN, TENANT_OWNER,\
+            \ or may not perform this operation on the tenant"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "No such tenant, or it is not the caller's tenant"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The identity directory is unavailable; retry
+      summary: List the users of a tenant
+      tags:
+      - tenants
+    post:
+      description: Creates the user in the Cognito pool (custom:tenant_id and group;
+        Cognito e-mails a temporary password) or completes an existing user of this
+        tenant. Repeating the request is safe.
+      operationId: assignUser
+      parameters:
+      - in: path
+        name: tenantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "Tenant of the caller, from the claim tenant_id. Present for\
+          \ TENANT_OWNER and TENANT_STAFF; absent for GLOBAL_ADMIN, whose token has\
+          \ no tenant. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; recorded as the actor of every change.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignUserRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantUserResponse"
+          description: The same assignment already existed (retry)
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantUserResponse"
+          description: User assigned
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups GLOBAL_ADMIN, TENANT_OWNER,\
+            \ or may not perform this operation on the tenant"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "No such tenant, or it is not the caller's tenant"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The tenant is suspended, or the e-mail belongs to another\
+            \ tenant or group"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The identity directory is unavailable; retry
+      summary: Assign a user to a tenant
+      tags:
+      - tenants
+components:
+  schemas:
+    AssignUserRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          description: E-mail of the user; also its Cognito username. A new user is
+            invited by e-mail with a temporary password
+          example: cajero@laesquina.ec
+          maxLength: 254
+          minLength: 0
+        group:
+          type: string
+          description: "Group: TENANT_STAFF or COURIER (owner); also TENANT_OWNER\
+            \ (GLOBAL_ADMIN)"
+          enum:
+          - TENANT_OWNER
+          - TENANT_STAFF
+          - COURIER
+          minLength: 1
+      required:
+      - email
+      - group
+    ChangePlanRequest:
+      type: object
+      properties:
+        plan:
+          type: string
+          description: New plan tier; the current one is accepted and changes nothing
+          enum:
+          - BASIC
+          - PRO
+          minLength: 1
+      required:
+      - plan
+    ProblemDetail:
+      type: object
+      properties:
+        detail:
+          type:
+          - string
+          - "null"
+        instance:
+          type:
+          - string
+          - "null"
+          format: uri
+        properties:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        status:
+          type: integer
+          format: int32
+        title:
+          type:
+          - string
+          - "null"
+        type:
+          type: string
+          format: uri
+    RegisterTenantRequest:
+      type: object
+      properties:
+        plan:
+          type: string
+          description: Plan tier
+          enum:
+          - BASIC
+          - PRO
+          minLength: 1
+        ruc:
+          type: string
+          description: "Ecuadorian RUC: 13 digits with a valid check digit for its\
+            \ taxpayer type"
+          example: "1790011674001"
+          maxLength: 13
+          minLength: 13
+        tradeName:
+          type: string
+          description: Trade name of the merchant
+          example: PanaderÃ­a La Esquina
+          maxLength: 120
+          minLength: 2
+      required:
+      - plan
+      - ruc
+      - tradeName
+    TenantResponse:
+      type: object
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: uuid
+        plan:
+          type: string
+        ruc:
+          type: string
+        rucType:
+          type: string
+        status:
+          type: string
+        tradeName:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+    TenantUserResponse:
+      type: object
+      properties:
+        assignedAt:
+          type: string
+          format: date-time
+        assignedBy:
+          type: string
+        directoryStatus:
+          type: string
+          description: "Status in the Cognito user pool (FORCE_CHANGE_PASSWORD, CONFIRMED...),\
+            \ or MISSING when an earlier assignment did not reach the pool; repeat\
+            \ the POST to complete it. Absent in the response of the POST"
+        email:
+          type: string
+        enabled:
+          type: boolean
+        group:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+  securitySchemes:
+    cognitoAccessToken:
+      bearerFormat: JWT
+      description: Cognito access token (RS256) validated by Kong (ADR-014). Kong
+        rejects ID tokens and sets the identity headers from the token claims.
+      scheme: bearer
+      type: http

@@ -1,0 +1,187 @@
+package ec.barriomarket.order.application;
+
+import ec.barriomarket.order.domain.event.OrderAccepted;
+import ec.barriomarket.order.domain.event.OrderCancelled;
+import ec.barriomarket.order.domain.event.OrderCreated;
+import ec.barriomarket.order.domain.event.OrderPaid;
+import ec.barriomarket.order.domain.event.OrderReadyForPickup;
+import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
+import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.exception.TenantSuspendedException;
+import ec.barriomarket.order.domain.model.Money;
+import ec.barriomarket.order.domain.model.OrderFixtures;
+import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.domain.model.TenantStatus;
+import ec.barriomarket.order.domain.service.OrderPricingPolicy;
+import ec.barriomarket.order.ports.in.AcceptOrderCommand;
+import ec.barriomarket.order.ports.in.CancelOrderCommand;
+import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
+import ec.barriomarket.order.ports.in.CreateOrderCommand;
+import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
+import ec.barriomarket.order.ports.in.RecordTenantStatusCommand;
+import ec.barriomarket.order.ports.out.OrderCommandApplied;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.ZoneOffset;
+
+import static ec.barriomarket.order.domain.model.OrderFixtures.NOW;
+import static ec.barriomarket.order.domain.model.OrderFixtures.TENANT;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class OrderApplicationServicesTest {
+
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private InMemoryOrderRepository repository;
+    private RecordingEventPublisher publisher;
+    private RecordingCommandLog commandLog;
+    private InMemoryTenantStatus tenantStatus;
+    private CreateOrderService create;
+    private ConfirmPaymentService pay;
+    private AcceptOrderService accept;
+    private MarkOrderReadyService ready;
+    private CancelOrderService cancel;
+
+    @BeforeEach
+    void setUp() {
+        repository = new InMemoryOrderRepository();
+        publisher = new RecordingEventPublisher();
+        commandLog = new RecordingCommandLog();
+        tenantStatus = new InMemoryTenantStatus();
+        create = new CreateOrderService(repository, publisher, commandLog, new OrderPricingPolicy(), tenantStatus,
+                clock);
+        pay = new ConfirmPaymentService(repository, publisher, commandLog, clock);
+        accept = new AcceptOrderService(repository, publisher, commandLog, clock);
+        ready = new MarkOrderReadyService(repository, publisher, commandLog, clock);
+        cancel = new CancelOrderService(repository, publisher, commandLog, clock);
+    }
+
+    private OrderId createOrder() {
+        return create.create(new CreateOrderCommand(TENANT, OrderFixtures.CUSTOMER, OrderFixtures.lines(),
+                Money.of("1.00"), Money.ZERO, OrderFixtures.PICKUP, OrderFixtures.ADDRESS));
+    }
+
+    @Test
+    void aSuspendedTenantReceivesNoOrders() {
+        RecordTenantStatusService record = new RecordTenantStatusService(tenantStatus);
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.SUSPENDED, 1, NOW))).isTrue();
+
+        assertThatThrownBy(this::createOrder).isInstanceOfSatisfying(TenantSuspendedException.class,
+                e -> assertThat(e.tenantId()).isEqualTo(TENANT));
+        assertThat(publisher.events).isEmpty();
+
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.ACTIVE, 2, NOW))).isTrue();
+        assertThat(createOrder()).isNotNull();
+    }
+
+    @Test
+    void anUnknownTenantIsTreatedAsActive() {
+        assertThat(createOrder()).isNotNull();
+    }
+
+    @Test
+    void repeatedAndOlderTenantEventsChangeNothing() {
+        RecordTenantStatusService record = new RecordTenantStatusService(tenantStatus);
+        record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.SUSPENDED, 3, NOW));
+
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.SUSPENDED, 3, NOW))).isFalse();
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.ACTIVE, 2, NOW))).isFalse();
+        assertThat(tenantStatus.isSuspended(TENANT)).isTrue();
+    }
+
+    @Test
+    void fullFlowStoresEachStepAndPublishesEventsWithVersions() {
+        OrderId id = createOrder();
+        pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        accept.accept(new AcceptOrderCommand(id, TENANT));
+        ready.markReady(new MarkOrderReadyCommand(id, TENANT));
+
+        assertThat(repository.stored(id).status()).isEqualTo(OrderStatus.READY_FOR_PICKUP);
+        assertThat(repository.stored(id).version()).isEqualTo(3);
+        assertThat(publisher.events).hasExactlyElementsOfTypes(
+                OrderCreated.class, OrderPaid.class, OrderAccepted.class, OrderReadyForPickup.class);
+        assertThat(publisher.events).extracting(e -> e.orderVersion()).containsExactly(0L, 1L, 2L, 3L);
+        assertThat(publisher.events).allSatisfy(e -> {
+            assertThat(e.orderId()).isEqualTo(id);
+            assertThat(e.occurredAt()).isEqualTo(NOW);
+        });
+    }
+
+    @Test
+    void cancelPublishesOrderCancelled() {
+        OrderId id = createOrder();
+        cancel.cancel(new CancelOrderCommand(id, TENANT, "Out of stock"));
+
+        assertThat(repository.stored(id).status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(publisher.events.getLast()).isInstanceOfSatisfying(OrderCancelled.class,
+                e -> assertThat(e.reason()).isEqualTo("Out of stock"));
+    }
+
+    @Test
+    void ordersOfAnotherTenantAreNotFound() {
+        OrderId id = createOrder();
+        assertThatThrownBy(() -> accept.accept(new AcceptOrderCommand(id, "tenant-2")))
+                .isInstanceOf(OrderNotFoundException.class);
+    }
+
+    @Test
+    void invalidTransitionStoresAndPublishesNothing() {
+        OrderId id = createOrder();
+        int published = publisher.events.size();
+
+        assertThatThrownBy(() -> ready.markReady(new MarkOrderReadyCommand(id, TENANT)))
+                .isInstanceOf(InvalidOrderTransitionException.class);
+        assertThat(repository.stored(id).status()).isEqualTo(OrderStatus.CREATED);
+        assertThat(publisher.events).hasSize(published);
+    }
+
+    @Test
+    void unknownOrderIsNotFound() {
+        assertThatThrownBy(() -> pay.confirmPayment(new ConfirmPaymentCommand(OrderId.newId(), TENANT, null)))
+                .isInstanceOf(OrderNotFoundException.class);
+    }
+
+    @Test
+    void logsEveryAppliedCommandWithTransitionAndNewVersion() {
+        OrderId id = createOrder();
+        pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        accept.accept(new AcceptOrderCommand(id, TENANT));
+        ready.markReady(new MarkOrderReadyCommand(id, TENANT));
+
+        assertThat(commandLog.applied)
+                .extracting(OrderCommandApplied::command, OrderCommandApplied::from, OrderCommandApplied::to,
+                        OrderCommandApplied::version)
+                .containsExactly(
+                        tuple("CreateOrder", null, OrderStatus.CREATED, 0L),
+                        tuple("ConfirmPayment", OrderStatus.CREATED, OrderStatus.PAID, 1L),
+                        tuple("AcceptOrder", OrderStatus.PAID, OrderStatus.ACCEPTED, 2L),
+                        tuple("MarkOrderReady", OrderStatus.ACCEPTED, OrderStatus.READY_FOR_PICKUP, 3L));
+        assertThat(commandLog.applied).allSatisfy(applied -> {
+            assertThat(applied.orderId()).isEqualTo(id);
+            assertThat(applied.tenantId()).isEqualTo(TENANT);
+        });
+    }
+
+    @Test
+    void logsCancellation() {
+        OrderId id = createOrder();
+        cancel.cancel(new CancelOrderCommand(id, TENANT, "Out of stock"));
+
+        assertThat(commandLog.applied.getLast())
+                .isEqualTo(new OrderCommandApplied("CancelOrder", id, TENANT, OrderStatus.CREATED,
+                        OrderStatus.CANCELLED, 1L));
+    }
+
+    @Test
+    void rejectedCommandIsNotLogged() {
+        OrderId id = createOrder();
+
+        assertThatThrownBy(() -> ready.markReady(new MarkOrderReadyCommand(id, TENANT)))
+                .isInstanceOf(InvalidOrderTransitionException.class);
+        assertThat(commandLog.applied).extracting(OrderCommandApplied::command).containsExactly("CreateOrder");
+    }
+}

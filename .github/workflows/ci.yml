@@ -25,33 +25,63 @@ jobs:
       # Fork PRs receive no secrets and fall back to the workspace's unauthenticated access (read-only).
       NX_CLOUD_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CLOUD_ACCESS_TOKEN || secrets.NX_CLOUD_ACCESS_TOKEN_READ_ONLY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
 
+      # Java for the Maven projects (the nx-maven plugin reads the pom files to build the graph; with
+      # localRepoRelativePath it no longer runs mvnw for it, BM-35)
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      # Maven distribution of the wrapper and the workspace-local repository (nx.json
+      # localRepoRelativePath, also used by every Maven target). Our own artifacts are left out:
+      # the library builds install them again in every run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/wrapper
+            .m2/repository
+            !.m2/repository/ec/barriomarket
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
+
+      # Go for fleet-dispatch-engine (the nx-go plugin runs go list while computing the project graph)
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: apps/*/go.sum
+
       - run: npm ci
 
-      - uses: nrwl/nx-set-shas@v4
+      - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
         with:
           main-branch-name: ${{ github.base_ref || github.ref_name }}
 
-      - run: npx nx affected -t lint test build --parallel=3
+      # integration-test uses Testcontainers with the Docker engine of the runner.
+      # The ci configuration adds the Go race detector (-race, CGO_ENABLED=1); targets without that
+      # configuration (Maven projects) run their default one.
+      - run: npx nx affected -t lint test integration-test build --parallel=3 --configuration=ci
 
   commitlint:
     name: commitlint
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -140,12 +170,15 @@ jobs:
         with:
           python-version-file: .python-version
 
-      - name: Lambda unit tests (backup-manifest)
+      - name: Lambda unit tests
         if: steps.filter.outputs.terraform == 'true'
-        working-directory: infra/lambda/backup-manifest
         run: |
-          python -m pip install -r requirements-dev.txt
-          python -m pytest
+          for lambda in infra/lambda/*/; do
+            echo "::group::${lambda}"
+            python -m pip install --quiet -r "${lambda}requirements-dev.txt"
+            (cd "$lambda" && python -m pytest)
+            echo "::endgroup::"
+          done
 
       - name: checkov
         if: steps.filter.outputs.terraform == 'true'

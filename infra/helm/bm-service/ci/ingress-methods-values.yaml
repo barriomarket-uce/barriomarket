@@ -1,0 +1,14 @@
+# Lint/template scenario: a read-only route on a path shared with another release, split by HTTP
+# method (same shape as infra/helm/values/academy/order-query-service.yaml).
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/order-query-service
+  tag: 6f706ef
+ingress:
+  enabled: true
+  paths:
+    - path: /api/v1/orders
+      pathType: Prefix
+  methods: [GET]
+  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  cors:
+    origins: ["http://localhost:5173", "http://localhost:3000"]

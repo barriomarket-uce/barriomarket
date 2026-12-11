@@ -1,8 +1,8 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17
-- **Requerimientos relacionados:** REQ-05, REQ-14
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35)
+- **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
 
@@ -11,8 +11,40 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 ## Decisión
 
 - **Kong Gateway DB-less** instalado con el chart oficial `kong/kong` y los valores `infra/helm/values/academy/kong.yaml`, con el Ingress Controller habilitado.
-- Plugins: `jwt` (validación con JWKS del `auth-tenant-service`), `rate-limiting` con política local, CORS y correlation-id. Enruta REST, GraphQL (`bff-graphql`) y WebSockets.
+- Plugins: `jwt`, `rate-limiting` con política local, CORS y correlation-id (este último pendiente; hoy cada servicio genera o propaga `X-Correlation-Id`, BM-31). Enruta REST, GraphQL (`bff-graphql`) y WebSockets.
+  > Emisor de los tokens y validación con clave pública fija en Kong OSS: ver [ADR-014](ADR-014-identidad-amazon-cognito.md) (Propuesta).
+- **Implementación (BM-32):** primera ruta `/api/v1/orders` (Ingress del chart `bm-service` en `order-command-service`, `strip-path: false`). Cada ruta protegida usa cuatro plugins, definidos en un solo lugar (`infra/kong/gateway-plugins.mjs`, que `up.sh` aplica en la fase 7 y que reutiliza la prueba local `scripts/academy/test-kong-gateway.mjs` con `kong:3.9.5`):
+
+  | Plugin | Configuración |
+  |---|---|
+  | `bm-jwt` (`jwt`) | RS256 con la clave pública fija del access token de Cognito; `key_claim_name: iss`, verifica `exp`; el token solo se acepta en `Authorization` (nunca en query ni cookie) |
+  | `bm-claims` (`post-function`) | Lua de `infra/kong/claims-to-headers.lua`: 401 si `token_use` no es `access` o el `client_id` no es `bm-api` ni `bm-admin`; borra las cabeceras de identidad que envía el cliente y fija `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope` desde las claims |
+  | `bm-rate-limit` (`rate-limiting`) | `second: 100`, `policy: local`, `limit_by: ip` |
+  | `<release>-cors` (`cors`) | Orígenes desde los values del servicio (`ingress.cors.origins`) |
+
+  El sandbox de Lua de Kong necesita `untrusted_lua_sandbox_requires: cjson.safe` (en `kong.yaml`) para decodificar el payload del JWT. El plugin `jwt` (prioridad 1450) corre antes que `rate-limiting` (910): una petición sin token recibe 401 y no consume cupo.
+- **Rutas por método HTTP (BM-34):** `/api/v1/orders` lo comparten dos servicios de CQRS (ADR-003). El chart `bm-service` admite `ingress.methods`, que se traduce en la anotación `konghq.com/methods` del Ingress.
+
+  | Ingress | Path | Métodos | Servicio |
+  |---|---|---|---|
+  | `order-query-service` | `/api/v1/orders` (Prefix) | `GET` | lado de lectura |
+  | `order-command-service` | `/api/v1/orders` (Prefix) | todos (sin anotación) | comandos (`POST`) |
+
+  - **Por qué funciona:** el router de Kong evalúa primero la ruta con más condiciones. Las dos rutas tienen el mismo path, pero la de lectura suma el método, así que un `GET` va a `order-query-service` y el resto (`POST`, y el `OPTIONS` del *preflight* CORS) a `order-command-service`.
+  - **Mínimo cambio:** la ruta de comandos no se tocó. Si un `GET` llegara a ella, `order-command-service` respondería 404 o 405 (no tiene endpoints `GET`), nunca datos.
+  - **Plugins:** los dos Ingress llevan los mismos `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS, así que la identidad y el límite son iguales en lectura y escritura. Como cada ruta tiene su propia instancia de `rate-limiting` con política `local`, el límite de 100 solicitudes por segundo se cuenta por separado en cada una.
+  - **Verificación local:** `scripts/academy/test-kong-gateway.mjs` declara las dos rutas con dos servidores *echo*. Comprueba que `GET /api/v1/orders/{id}` y `GET /api/v1/orders?…` llegan a query con las cabeceras de identidad, que `POST` llega a command, que un GET sin token recibe 401 y que el *preflight* de GET y POST pasa.
+- **Límite de 100 solicitudes por segundo por IP:** la prueba de carga de REQ-08 genera ≈ 50 RPS desde una sola máquina, así que el límite la deja pasar con un margen del doble, y una ráfaga de 300 solicitudes en paralelo (`infra/k6/smoke.js`) lo supera con claridad. Con política `local`, cada réplica de Kong cuenta por separado.
+- **IP real del cliente:** con `externalTrafficPolicy: Cluster` (valor por defecto), el NLB en modo instancia entrega el tráfico a cualquier nodo y kube-proxy aplica SNAT, así que Kong vería la IP de un nodo y el límite por IP sería, en la práctica, global. En PROD `kong.yaml` fija `proxy.externalTrafficPolicy: Local`: el NLB solo envía a los nodos con un pod de Kong (health check del NodePort) y se conserva la IP de origen. En QA el Service es `ClusterIP` y `deploy-platform.sh` vacía ese valor (`--set proxy.externalTrafficPolicy=`), porque un Service `ClusterIP` no lo admite; con `port-forward` todo el tráfico llega desde `127.0.0.1`.
+- **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
+- **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:
+  - `replicaCount: 2`, con `topologySpreadConstraints` por `topology.kubernetes.io/zone` (`maxSkew: 1`, `DoNotSchedule`): siempre hay un pod de Kong en cada AZ.
+  - `podDisruptionBudget` con `minAvailable: 1`: drenar un nodo nunca deja el gateway sin réplicas.
+  - **Por qué el reparto importa con `externalTrafficPolicy: Local`:** el NLB usa el `healthCheckNodePort` del Service y marca como sanos solo los nodos que tienen un pod de Kong. Con una réplica por zona, el NLB conserva un destino sano en cada AZ, y la caída de un nodo o de una zona no deja al NLB sin destinos.
+  - **Verificación en PROD (BM-25):** `aws elbv2 describe-target-health` sobre los target groups del NLB debe mostrar un destino `healthy` en `us-east-1a` y otro en `us-east-1b` (el resto `unhealthy` por diseño).
+  - Con política `local`, cada réplica cuenta su propio límite, así que una IP puede llegar a ≈ 200 solicitudes/s si el NLB reparte sus conexiones entre los dos pods. La carga de REQ-08 (≈ 50 RPS) queda por debajo del límite de un solo pod y la ráfaga de `smoke.js` (300 en paralelo) lo supera en cualquier reparto.
+  - QA sigue con una réplica, sin PDB y `ClusterIP`.
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.
 - `down.sh` elimina primero el Service LoadBalancer y espera el borrado del NLB antes de `terraform destroy`.
@@ -23,6 +55,8 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - **Cloudflare WAF y rate limiting en el borde como componente obligatorio:** descartado. Requiere un dominio propio; solo se activa de forma opcional con el plan gratuito. JWT y rate limiting en Kong cubren REQ-05 y REQ-14.
 - **Kong con base de datos (`kong_db`) y `rate-limiting-advanced` sobre Redis:** descartado. La configuración declarativa DB-less evita un esquema adicional en la RDS y simplifica el ciclo efímero.
 - **Bastion EC2 por SSM para acceso administrativo:** descartado; se reemplaza por `kubectl port-forward` con la identidad de la sesión del laboratorio.
+- **Prefijo distinto para las lecturas (`/api/v1/order-views`):** descartado. Rompe la forma REST del recurso (`GET /orders/{id}`) y filtraría la separación CQRS, un detalle interno, en el contrato público.
+- **Enrutar lecturas y comandos por un BFF:** descartado por ahora. `bff-graphql` aún no existe, y la API REST debe funcionar sin él.
 - **Un balanceador por servicio:** descartado por costo (cada NLB suma ≈ USD 0,023/h) y por ampliar la superficie expuesta.
 
 ## Consecuencias
@@ -37,4 +71,6 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
 - No se demuestra un WAF perimetral gestionado.
 - El rate limiting con política local cuenta por réplica de Kong, no de forma global.
+- Con `externalTrafficPolicy: Local` el NLB solo envía a los nodos que tienen un pod de Kong. En PROD hay 2 réplicas repartidas entre las dos AZ (BM-35), pero el tráfico se concentra en esos dos nodos y no en los 3–4 del node group.
+- La clave pública de Cognito se copia a Kong en cada `up.sh`; si Cognito rota la clave, hay que volver a ejecutar la fase 7 (ADR-014).
 - Kong añade un salto de red; su latencia p95 debe mantenerse < 10 ms (REQ-14).

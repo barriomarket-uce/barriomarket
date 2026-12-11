@@ -1,0 +1,10 @@
+# Docker Compose (deploy/compose): plain-text logs, no TLS to PostgreSQL.
+spring:
+  datasource:
+    # Development credentials (deploy/compose/init/01-schemas.sh); never used in AWS
+    username: ${DB_USER:svc_order_cmd}
+    password: ${DB_PASSWORD:dev_order_cmd}
+
+bm:
+  db:
+    sslmode: disable

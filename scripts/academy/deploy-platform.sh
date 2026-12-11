@@ -8,11 +8,15 @@
 #   4. RabbitMQ Cluster Operator and one RabbitmqCluster.
 #   5. Mosquitto (MQTT) and Apicurio Registry.
 #   6. Redis (internal chart, official image).
-#   7. Kong DB-less (NLB only with --profile full) and kube-prometheus-stack.
+#   7. Kong DB-less (NLB, 2 replicas across zones and PDB only with --profile full) and
+#      kube-prometheus-stack.
 #   8. NetworkPolicy that blocks IMDS for pods without aws-access: "true" (ADR-013).
+#   9. Cluster Autoscaler for the managed node group (--profile full, or --with-autoscaler to
+#      test it in QA); needs the EKS cluster name (--cluster, default: current kubectl context).
 # Chart and operator versions are pinned below; no Bitnami charts or images are used.
 # Called by up.sh; can also run on its own against the current kubectl context.
-# Usage: bash scripts/academy/deploy-platform.sh [--profile integration|full]
+# Usage: bash scripts/academy/deploy-platform.sh [--profile integration|full] [--cluster <name>]
+#                                                [--with-autoscaler]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,8 +31,11 @@ STRIMZI_VERSION="1.3.1"                   # Strimzi operator, API kafka.strimzi.
 RABBITMQ_OPERATOR_VERSION="2.21.1"
 KONG_CHART_VERSION="3.4.1"                # Kong Gateway 3.9 + Kong Ingress Controller
 KPS_CHART_VERSION="94.4.0"                # kube-prometheus-stack (Prometheus Operator 0.95.2)
+CA_CHART_VERSION="9.61.0"                 # Cluster Autoscaler 1.37.0 (same minor as EKS 1.37)
 
 PROFILE="integration"
+CLUSTER=""
+WITH_AUTOSCALER=false
 NAMESPACES=(bm-messaging bm-data bm-edge bm-observability bm-apps)
 
 log() { printf '[platform] %s\n' "$*"; }
@@ -44,8 +51,16 @@ while [[ $# -gt 0 ]]; do
       PROFILE="${2:-}"
       shift 2
       ;;
+    --cluster)
+      CLUSTER="${2:-}"
+      shift 2
+      ;;
+    --with-autoscaler)
+      WITH_AUTOSCALER=true
+      shift
+      ;;
     -h | --help)
-      sed -n '2,16p' "$0"
+      sed -n '2,20p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -53,6 +68,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$PROFILE" == "integration" || "$PROFILE" == "full" ]] ||
   fail "Invalid profile '${PROFILE}' (expected integration or full)."
+[[ "$PROFILE" == "full" ]] && WITH_AUTOSCALER=true
 
 # Reads one key of a Secret (empty when the Secret or the key does not exist).
 secret_value() {
@@ -106,7 +122,8 @@ log "Namespaces and StorageClass gp3 ready."
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ --force-update >/dev/null
 helm repo add kong https://charts.konghq.com --force-update >/dev/null
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update >/dev/null
-helm repo update metrics-server kong prometheus-community >/dev/null
+helm repo add autoscaler https://kubernetes.github.io/autoscaler --force-update >/dev/null
+helm repo update metrics-server kong prometheus-community autoscaler >/dev/null
 
 helm upgrade --install metrics-server metrics-server/metrics-server \
   --version "$METRICS_SERVER_CHART_VERSION" -n kube-system --wait --timeout 5m
@@ -158,8 +175,13 @@ helm upgrade --install redis "${ROOT}/infra/helm/redis-standalone" -n bm-data --
 # --- 7. Edge and observability ------------------------------------------------------
 KONG_ARGS=()
 if [[ "$PROFILE" == "integration" ]]; then
-  # QA has no load balancer: the gateway is reached with kubectl port-forward.
-  KONG_ARGS+=(--set proxy.type=ClusterIP)
+  # QA has no load balancer: the gateway is reached with kubectl port-forward. The API
+  # rejects externalTrafficPolicy on a ClusterIP Service, so the PROD value is cleared.
+  KONG_ARGS+=(--set proxy.type=ClusterIP --set proxy.externalTrafficPolicy=)
+else
+  # PROD: 2 replicas, one per zone, and a PDB, so the NLB keeps a healthy target in each AZ
+  # with externalTrafficPolicy: Local (REQ-18, ADR-010).
+  KONG_ARGS+=(-f "${VALUES}/kong-full.yaml")
 fi
 helm upgrade --install kong kong/kong --version "$KONG_CHART_VERSION" -n bm-edge \
   -f "${VALUES}/kong.yaml" "${KONG_ARGS[@]}" --wait --timeout 10m
@@ -174,6 +196,17 @@ helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
 # --- 8. IMDS NetworkPolicy (ADR-013) ------------------------------------------------
 kubectl apply -f "${K8S}/netpol-imds.yaml"
 
+# --- 9. Cluster Autoscaler (REQ-22, ADR-013) ------------------------------------------
+if [[ "$WITH_AUTOSCALER" == true ]]; then
+  [[ -n "$CLUSTER" ]] || CLUSTER="$(kubectl config current-context | tr -d '\r')"
+  CLUSTER="${CLUSTER##*/}" # an ARN context (arn:aws:eks:...:cluster/<name>) keeps the name only
+  helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler \
+    --version "$CA_CHART_VERSION" -n kube-system \
+    -f "${VALUES}/cluster-autoscaler.yaml" \
+    --set autoDiscovery.clusterName="$CLUSTER" --wait --timeout 5m
+  log "Cluster Autoscaler ${CA_CHART_VERSION} watches the node groups of ${CLUSTER}."
+fi
+
 # --- Readiness ---------------------------------------------------------------------
 kubectl -n bm-messaging rollout status deploy/mosquitto --timeout=180s
 kubectl -n bm-messaging rollout status deploy/apicurio-registry --timeout=300s
@@ -181,8 +214,13 @@ kubectl -n bm-messaging wait kafka/bm-kafka --for=condition=Ready --timeout=600s
 kubectl -n bm-messaging wait rabbitmqcluster/bm-rabbitmq --for=condition=AllReplicasReady --timeout=600s
 kubectl -n bm-messaging get kafkatopics
 
-# --- Memory budget (requests vs. allocatable) --------------------------------------
+# --- Memory and CPU budget (requests vs. allocatable) ---------------------------------
 to_mib='
+function mcpu(v) {
+  if (v ~ /m$/) return substr(v, 1, length(v) - 1)
+  if (v ~ /^[0-9.]+$/) return v * 1000
+  return 0
+}
 function mib(v) {
   if (v ~ /Ki$/) return substr(v, 1, length(v) - 2) / 1024
   if (v ~ /Mi$/) return substr(v, 1, length(v) - 2)
@@ -190,17 +228,22 @@ function mib(v) {
   if (v ~ /^[0-9]+$/) return v / 1048576
   return 0
 }'
-kubectl get pods -A --field-selector=status.phase=Running \
-  -o jsonpath='{range .items[*]}{.metadata.namespace}{range .spec.containers[*]}{" "}{.resources.requests.memory}{end}{"\n"}{end}' |
+# One line per pod: namespace, then the memory and CPU requests of its containers as
+# comma-separated lists (<none> when no container sets one). Each list is summed on its own.
+kubectl get pods -A --field-selector=status.phase=Running --no-headers \
+  -o custom-columns='NS:.metadata.namespace,MEM:.spec.containers[*].resources.requests.memory,CPU:.spec.containers[*].resources.requests.cpu' |
   awk "${to_mib}"'
-    { for (i = 2; i <= NF; i++) { ns[$1] += mib($i); total += mib($i) } }
+    {
+      n = split($2, m, ","); for (i = 1; i <= n; i++) { ns_mem[$1] += mib(m[i]); mem += mib(m[i]) }
+      n = split($3, c, ","); for (i = 1; i <= n; i++) { ns_cpu[$1] += mcpu(c[i]); cpu += mcpu(c[i]) }
+    }
     END {
-      for (n in ns) printf "[platform] requests %-18s %6.0f MiB\n", n, ns[n]
-      printf "[platform] requests %-18s %6.0f MiB\n", "TOTAL", total
+      for (ns in ns_mem) printf "[platform] requests %-18s %6.0f MiB %6.0f mCPU\n", ns, ns_mem[ns], ns_cpu[ns]
+      printf "[platform] requests %-18s %6.0f MiB %6.0f mCPU\n", "TOTAL", mem, cpu
     }'
-kubectl get nodes -o jsonpath='{range .items[*]}{.status.allocatable.memory}{" "}{.status.allocatable.pods}{"\n"}{end}' |
+kubectl get nodes -o jsonpath='{range .items[*]}{.status.allocatable.memory}{" "}{.status.allocatable.cpu}{" "}{.status.allocatable.pods}{"\n"}{end}' |
   awk "${to_mib}"'
-    { mem += mib($1); pods += $2 }
-    END { printf "[platform] allocatable %.0f MiB, %d pods\n", mem, pods }'
+    { mem += mib($1); cpu += mcpu($2); pods += $3 }
+    END { printf "[platform] allocatable %.0f MiB, %.0f mCPU, %d pods\n", mem, cpu, pods }'
 
 log "[OK] In-cluster platform ready (profile ${PROFILE})."

@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "OrderCancelled",
+  "namespace": "ec.barriomarket.order.events.v1",
+  "doc": "The order was cancelled before IN_TRANSIT. Published on order-events.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "orderVersion", "type": "long", "doc": "Aggregate version after the change (optimistic locking)"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "previousStatus", "type": "string"},
+    {"name": "reason", "type": "string"}
+  ]
+}

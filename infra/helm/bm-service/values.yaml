@@ -67,10 +67,49 @@ hpa:
   minReplicas: 1
   maxReplicas: 4
   cpuUtilization: 70
+  # spec.behavior of the HPA, rendered as is (null = Kubernetes defaults). The first requests to
+  # a JVM that has just started run without JIT and took order-command-service to 150-211 % of
+  # its CPU request for one 15 s sample (measured in QA, BM-35). With the default scale-up (no
+  # stabilization, +100 % or +4 pods every 15 s) that single sample added 2 replicas, and the
+  # extra pods stayed Pending in QA (BM-32). Scale-up now needs the higher recommendation to hold for 3 minutes (the
+  # lowest recommendation of the window wins) and adds at most 1 pod per minute; scale-down
+  # keeps the default 5-minute window (BM-35, ADR-013).
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 180
+      selectPolicy: Max
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
 
 pdb:
   enabled: false
   minAvailable: 1
+
+# Spread of the replicas across the availability zones (REQ-18). ScheduleAnyway keeps a pod
+# schedulable when one zone is full (QA); the PROD overlay (values/academy/profile-full.yaml)
+# uses DoNotSchedule so two replicas always land in different zones.
+topologySpread:
+  whenUnsatisfiable: ScheduleAnyway
+
+# Route through Kong (ADR-010). Disabled by default: a service is reachable from outside the
+# cluster only when its values list the public paths (never health or metrics).
+ingress:
+  enabled: false
+  className: kong
+  # e.g. [{ path: /api/v1/orders, pathType: Prefix }]
+  paths: []
+  # HTTP methods of the route (annotation konghq.com/methods), e.g. [GET]; empty = every method.
+  # Two services can share a path split by method: Kong prefers the route with more conditions.
+  methods: []
+  # KongPlugins in the release namespace, e.g. bm-jwt, bm-claims, bm-rate-limit
+  # (infra/kong/gateway-plugins.mjs, applied by up.sh).
+  plugins: []
+  # With origins set, the chart adds the KongPlugin <release>-cors to the route.
+  cors:
+    origins: []
+    maxAge: 600
 
 podSecurityContext:
   runAsNonRoot: true

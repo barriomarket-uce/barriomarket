@@ -1,0 +1,360 @@
+openapi: 3.1.0
+info:
+  description: "Read side of Core Order (CQRS): orders projected into the order_read\
+    \ schema from order-events, order-ready-topic and fleet-events. Behind Kong, GET\
+    \ /api/v1/orders reaches this service and the commands reach order-command-service.\
+    \ Eventual consistency: right after a command, a read can still return 404 or\
+    \ the previous status for a few hundred milliseconds (projection lag p95 < 500\
+    \ ms); retry with a short backoff. Errors use RFC 9457 problem details."
+  title: order-query-service
+  version: v1
+servers:
+- description: Behind the Kong gateway
+  url: /
+security:
+- cognitoAccessToken: []
+tags:
+- description: Order reads
+  name: orders
+paths:
+  /api/v1/orders:
+    get:
+      description: "Keyset pagination: pass the nextCursor of a page to get the next\
+        \ one (no offsets). A customer lists the orders they placed in the tenant\
+        \ of their token; TENANT_OWNER and TENANT_STAFF list every order of their\
+        \ tenant. Eventually consistent, like GET /api/v1/orders/{orderId}."
+      operationId: listOrders
+      parameters:
+      - description: Only orders in this status
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+          enum:
+          - CREATED
+          - PAID
+          - ACCEPTED
+          - READY_FOR_PICKUP
+          - ASSIGNED
+          - CANCELLED
+      - description: Created at or after this instant (ISO-8601)
+        in: query
+        name: from
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - description: Created before this instant (ISO-8601)
+        in: query
+        name: to
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - description: "Page size, 1 to 100"
+        in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - description: nextCursor of the previous page
+        in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; a customer reads the orders it placed.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id of the request logs; generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderPageResponse"
+          description: One page of orders
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Invalid query parameters or identity headers
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups CUSTOMER, TENANT_OWNER,\
+            \ TENANT_STAFF"
+      summary: "List orders, newest first"
+      tags:
+      - orders
+  /api/v1/orders/{orderId}:
+    get:
+      description: "A customer reads the orders they placed; TENANT_OWNER and TENANT_STAFF\
+        \ read every order of their tenant. The read model is eventually consistent:\
+        \ right after POST /api/v1/orders (or a state change) this endpoint can still\
+        \ answer 404 (or the previous status) for a few hundred milliseconds. Retry\
+        \ with a short backoff."
+      operationId: getOrder
+      parameters:
+      - in: path
+        name: orderId
+        required: true
+        schema:
+          type: string
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; a customer reads the orders it placed.\
+          \ Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id of the request logs; generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+          description: The order as projected so far
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Invalid query parameters or identity headers
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups CUSTOMER, TENANT_OWNER,\
+            \ TENANT_STAFF"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "No such order for the caller: it does not exist, belongs to\
+            \ another tenant or customer, or has not been projected yet (eventual\
+            \ consistency; retry with backoff)."
+      summary: Read one order
+      tags:
+      - orders
+components:
+  schemas:
+    DispatchFailureResponse:
+      type: object
+      description: "DispatchFailed of the order's trip; informative, it does not change\
+        \ the order status"
+      properties:
+        failedAt:
+          type: string
+          format: date-time
+        offersMade:
+          type: integer
+          format: int32
+        reason:
+          type: string
+          example: NO_COURIER_AVAILABLE
+    GeoPointResponse:
+      type: object
+      properties:
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
+    OrderLineResponse:
+      type: object
+      properties:
+        name:
+          type: string
+        productId:
+          type: string
+        quantity:
+          type: integer
+          format: int32
+        unitPrice:
+          type: string
+          description: Decimal string with scale 2 (USD)
+          example: "4.50"
+    OrderPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          description: "Newest first (createdAt, then orderId, descending)"
+          items:
+            $ref: "#/components/schemas/OrderResponse"
+        nextCursor:
+          type: string
+          description: Opaque cursor of the next page; null on the last page
+    OrderResponse:
+      type: object
+      description: "Order as projected from order-events, order-ready-topic and fleet-events\
+        \ (eventually consistent)"
+      properties:
+        acceptedAt:
+          type: string
+          format: date-time
+        assignedAt:
+          type: string
+          format: date-time
+        cancellationReason:
+          type: string
+        cancelledAt:
+          type: string
+          format: date-time
+        courierId:
+          type: string
+          description: Assigned courier; null until CourierAssigned
+        createdAt:
+          type: string
+          format: date-time
+        currency:
+          type: string
+        customerId:
+          type: string
+        deliveryFee:
+          type: string
+          description: Decimal string with scale 2
+          example: "1.50"
+        discount:
+          type: string
+          description: Decimal string with scale 2
+          example: "0.00"
+        dispatchFailure:
+          $ref: "#/components/schemas/DispatchFailureResponse"
+        dropoff:
+          $ref: "#/components/schemas/GeoPointResponse"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderLineResponse"
+        orderId:
+          type: string
+        orderVersion:
+          type: integer
+          format: int64
+          description: Version of the order aggregate the projection has reached
+        paidAt:
+          type: string
+          format: date-time
+        pickup:
+          $ref: "#/components/schemas/GeoPointResponse"
+        readyAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          description: ASSIGNED once a courier accepted a READY_FOR_PICKUP order
+          enum:
+          - CREATED
+          - PAID
+          - ACCEPTED
+          - READY_FOR_PICKUP
+          - ASSIGNED
+          - CANCELLED
+        tenantId:
+          type: string
+        total:
+          type: string
+          description: Decimal string with scale 2
+          example: "10.50"
+        tripId:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last change of this projection
+    ProblemDetail:
+      type: object
+      properties:
+        detail:
+          type:
+          - string
+          - "null"
+        instance:
+          type:
+          - string
+          - "null"
+          format: uri
+        properties:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        status:
+          type: integer
+          format: int32
+        title:
+          type:
+          - string
+          - "null"
+        type:
+          type: string
+          format: uri
+  securitySchemes:
+    cognitoAccessToken:
+      bearerFormat: JWT
+      description: Cognito access token (RS256) validated by Kong (ADR-014). Kong
+        rejects ID tokens and sets the identity headers from the token claims.
+      scheme: bearer
+      type: http

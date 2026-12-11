@@ -7,8 +7,11 @@
 #   5. Creates one Kubernetes Secret per service with its database credentials and runs
 #      infra/sql/bm-schemas.sql inside the cluster (13 schemas, one role per service).
 #   6. Unless --infra-only: deploys the platform (deploy-platform.sh), the backup CronJob,
-#      the microservices (Helm) and runs the k6 smoke test. Each step is skipped with a
-#      warning while its script or values do not exist yet.
+#      the gateway identity (Kong jwt credential with the Cognito access-token key, shared
+#      KongPlugins and the bm-apps ingress NetworkPolicy, ADR-014; pool, clients and demo tenant
+#      from the outputs of the persistent stack), the microservices (Helm)
+#      and runs the k6 smoke test through Kong. Each step is skipped with a warning while its
+#      script or values do not exist yet.
 # Always finish the cycle with scripts/academy/down.sh.
 # Usage: bash scripts/academy/up.sh [--profile integration|full] [--infra-only]
 #                                   [--apps "svc1,svc2"] [--tag <image-tag>]
@@ -23,6 +26,10 @@ STATE_KEY="academy-ephemeral/terraform.tfstate"
 DEFAULT_K8S_VERSION="1.35"
 APP_NAMESPACE="bm-apps"
 DB_NAME="barriomarket"
+# shellcheck source=scripts/academy/lib/seed-credentials.sh
+source "${SCRIPTS}/lib/seed-credentials.sh"
+# shellcheck source=scripts/academy/lib/persistent-outputs.sh
+source "${SCRIPTS}/lib/persistent-outputs.sh"
 DB_ADMIN="bm_admin"
 
 PROFILE="integration"
@@ -30,6 +37,10 @@ INFRA_ONLY=false
 TAG=""
 ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,n8n-orchestrator"
 APPS="$ALL_APPS"
+# Set to 1 when auth-tenant-service is deployed: the smoke test then checks the tenant API
+SMOKE_TENANTS=0
+# Set to 1 when order-query-service is deployed: the smoke test then reads the order it created
+SMOKE_ORDER_QUERY=0
 
 log() { printf '[up] %s\n' "$*"; }
 warn() { printf '[up] WARN: %s\n' "$*" >&2; }
@@ -75,15 +86,22 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Node group size per profile (BM-35, capacity in docs/PROGRESS.md): QA runs the platform and the
+# services of the milestone with one replica on a fixed 3 nodes; PROD starts with 3 and the
+# Cluster Autoscaler adds the 4th only while pods are Pending (2 replicas per service, HPA up to 3).
 case "$PROFILE" in
   full)
     PUBLIC_NODES=false
+    NODE_MIN=3
     NODES=3
+    NODE_MAX=4
     ENVIRONMENT=prod
     ;;
   integration)
     PUBLIC_NODES=true
-    NODES=2
+    NODE_MIN=3
+    NODES=3
+    NODE_MAX=3
     ENVIRONMENT=qa
     ;;
   *) fail "Invalid profile '${PROFILE}' (expected integration or full)." ;;
@@ -93,7 +111,7 @@ TOTAL_T0=$SECONDS
 
 # --- 1. Preconditions ---------------------------------------------------------
 phase_start "Preconditions"
-for cmd in aws terraform kubectl openssl awk; do
+for cmd in aws terraform kubectl openssl awk node; do
   command -v "$cmd" >/dev/null 2>&1 || fail "'$cmd' is not installed or not on PATH."
 done
 if ! ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text 2>/dev/null | tr -d '\r')" || [[ -z "$ACCOUNT_ID" ]]; then
@@ -124,7 +142,7 @@ if [[ -z "$K8S_VERSION" ]]; then
   K8S_VERSION="$DEFAULT_K8S_VERSION"
   warn "Could not list EKS versions in standard support; using ${K8S_VERSION}."
 fi
-log "Profile=${PROFILE} Kubernetes=${K8S_VERSION} Nodes=${NODES} PublicNodes=${PUBLIC_NODES} InfraOnly=${INFRA_ONLY}"
+log "Profile=${PROFILE} Kubernetes=${K8S_VERSION} Nodes=${NODE_MIN}/${NODES}/${NODE_MAX} (min/desired/max) PublicNodes=${PUBLIC_NODES} InfraOnly=${INFRA_ONLY}"
 phase_end
 
 # --- 3. Terraform -------------------------------------------------------------
@@ -137,7 +155,9 @@ cat >cycle.auto.tfvars <<EOF
 region                  = "${REGION}"
 kubernetes_version      = "${K8S_VERSION}"
 nodes_in_public_subnets = ${PUBLIC_NODES}
+node_min                = ${NODE_MIN}
 node_desired            = ${NODES}
+node_max                = ${NODE_MAX}
 EOF
 terraform init -input=false -reconfigure \
   -backend-config="bucket=${STATE_BUCKET}" \
@@ -312,7 +332,7 @@ fi
 # --- 6. Platform (BM-20) ----------------------------------------------------------
 phase_start "Platform"
 if [[ -f "${SCRIPTS}/deploy-platform.sh" ]]; then
-  bash "${SCRIPTS}/deploy-platform.sh" --profile "$PROFILE"
+  bash "${SCRIPTS}/deploy-platform.sh" --profile "$PROFILE" --cluster "$CLUSTER"
 else
   warn "scripts/academy/deploy-platform.sh not found; platform deployment skipped (BM-20)."
 fi
@@ -323,8 +343,51 @@ else
 fi
 phase_end
 
-# --- 7. Microservices (BM-21) -----------------------------------------------------
+# --- 7. Gateway identity (ADR-014) ---------------------------------------------------
+phase_start "Gateway identity"
+# The pool, its app clients and the demo tenant id are outputs of the persistent stack
+# (bootstrap.sh), read from its S3 state: one source for up.sh, Kong and auth-tenant-service.
+persistent_init
+USER_POOL_ID="$(persistent_output user_pool_id)"
+BM_API_CLIENT_ID="$(persistent_output bm_api_client_id)"
+BM_ADMIN_CLIENT_ID="$(persistent_output bm_admin_client_id)"
+DEMO_TENANT_ID="$(persistent_output demo_tenant_id)"
+[[ -n "$USER_POOL_ID" && -n "$BM_API_CLIENT_ID" && -n "$BM_ADMIN_CLIENT_ID" && -n "$DEMO_TENANT_ID" ]] ||
+  fail "Outputs of the persistent stack not found (user_pool_id, bm_api_client_id, bm_admin_client_id, demo_tenant_id). Run bash scripts/academy/bootstrap.sh first."
+COGNITO_ISSUER="https://cognito-idp.${REGION}.amazonaws.com/${USER_POOL_ID}"
+SMOKE_CUSTOMER_PASSWORD="$(seed_store_get demo-customer)"
+SMOKE_OWNER_PASSWORD="$(seed_store_get demo-owner)"
+[[ -n "$SMOKE_CUSTOMER_PASSWORD" && -n "$SMOKE_OWNER_PASSWORD" ]] ||
+  fail "Seed user passwords not found in SSM or $(seed_file). Run bash scripts/academy/bootstrap.sh first."
+
+ACCESS_KEY_PEM="$(mktemp)"
+COGNITO_REGION="$REGION" COGNITO_ISSUER="$COGNITO_ISSUER" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID" \
+  COGNITO_USERNAME=demo-customer COGNITO_PASSWORD="$SMOKE_CUSTOMER_PASSWORD" \
+  node "${SCRIPTS}/cognito-access-key.mjs" >"$ACCESS_KEY_PEM"
+# KongPlugins bm-jwt, bm-claims and bm-rate-limit, the jwt credential Secret and the
+# KongConsumer, rendered from infra/kong (single source of the claims Lua). Idempotent.
+(cd "$ROOT" && node infra/kong/gateway-plugins.mjs --namespace "$APP_NAMESPACE" --issuer "$COGNITO_ISSUER" \
+  --pem "$ACCESS_KEY_PEM" --api-client "$BM_API_CLIENT_ID" --admin-client "$BM_ADMIN_CLIENT_ID") |
+  kubectl apply -f -
+rm -f "$ACCESS_KEY_PEM"
+kubectl apply -f "${ROOT}/infra/k8s/academy/netpol-bm-apps-ingress.yaml"
+log "Kong validates access tokens of ${COGNITO_ISSUER}."
+phase_end
+
+# --- 8. Microservices (BM-21) -----------------------------------------------------
 phase_start "Microservices"
+# MQTT credentials of fleet-dispatch-engine, copied from the broker Secret that
+# deploy-platform.sh owns (keys renamed to the variables the service reads). Idempotent.
+if mqtt_user_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpath='{.data.MQTT_USER}' 2>/dev/null)" &&
+  mqtt_pw_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpath='{.data.MQTT_PASSWORD}' 2>/dev/null)" &&
+  [[ -n "$mqtt_user_b64" && -n "$mqtt_pw_b64" ]]; then
+  apply_secret mqtt-fleet-dispatch-engine \
+    --from-literal="MQTT_USERNAME=$(printf '%s' "$mqtt_user_b64" | base64 -d)" \
+    --from-literal="MQTT_PASSWORD=$(printf '%s' "$mqtt_pw_b64" | base64 -d)"
+  log "Secret mqtt-fleet-dispatch-engine applied in namespace ${APP_NAMESPACE}."
+else
+  warn "Secret bm-messaging/mosquitto-auth not found; mqtt-fleet-dispatch-engine not created."
+fi
 CHART_DIR="${ROOT}/infra/helm/bm-service"
 VALUES_DIR="${ROOT}/infra/helm/values/academy"
 if [[ ! -f "${CHART_DIR}/Chart.yaml" ]]; then
@@ -345,17 +408,36 @@ else
       image_repo="${REGISTRY}/barriomarket/${app}"
       image_tag="$TAG"
     fi
+    extra_values=()
+    if [[ "$PROFILE" == "full" ]]; then
+      # REQ-18: 2 replicas in different zones, PDB and HPA 2-3 (one overlay for every service)
+      extra_values+=(-f infra/helm/values/academy/profile-full.yaml)
+    fi
+    if [[ "$app" == "auth-tenant-service" ]]; then
+      # Cognito pool of the persistent stack and the demo tenant of its seed users (Flyway placeholder)
+      extra_values+=(--set-string env.USER_POOL_ID="$USER_POOL_ID" --set-string env.DEMO_TENANT_ID="$DEMO_TENANT_ID")
+      SMOKE_TENANTS=1
+    fi
+    if [[ "$app" == "order-query-service" ]]; then
+      SMOKE_ORDER_QUERY=1
+    fi
     (cd "$ROOT" && helm upgrade --install "$app" infra/helm/bm-service -n "$APP_NAMESPACE" \
       -f "infra/helm/values/academy/${app}.yaml" \
       --set image.repository="$image_repo" \
-      --set image.tag="$image_tag" --wait --timeout 6m)
+      --set image.tag="$image_tag" "${extra_values[@]}" --wait --timeout 6m)
   done
 fi
 phase_end
 
-# --- 8. Smoke test ------------------------------------------------------------------
+# --- 9. Smoke test through Kong (k6) ---------------------------------------------------
 phase_start "Smoke test"
 SMOKE="infra/k6/smoke.js"
+# Seed credentials reach k6 through the environment (not -e), so they never show up in the
+# process arguments or the output.
+export COGNITO_REGION="$REGION" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID"
+export SMOKE_CUSTOMER_USERNAME=demo-customer SMOKE_CUSTOMER_PASSWORD
+export SMOKE_OWNER_USERNAME=demo-owner SMOKE_OWNER_PASSWORD
+export SMOKE_TENANTS SMOKE_ORDER_QUERY
 if [[ ! -f "${ROOT}/${SMOKE}" ]] || ! command -v k6 >/dev/null 2>&1; then
   warn "k6 or ${SMOKE} not available; smoke test skipped."
 elif ! kubectl -n bm-edge get svc kong-kong-proxy >/dev/null 2>&1; then
@@ -363,12 +445,13 @@ elif ! kubectl -n bm-edge get svc kong-kong-proxy >/dev/null 2>&1; then
 elif [[ "$PROFILE" == "full" ]]; then
   lb="$(kubectl -n bm-edge get svc kong-kong-proxy -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
   log "Public gateway: http://${lb}"
-  (cd "$ROOT" && k6 run -e BASE_URL="http://${lb}" "$SMOKE")
+  (cd "$ROOT" && k6 run -e BASE_URL="http://${lb}" -e BURST_SIZE=300 "$SMOKE")
 else
   kubectl -n bm-edge port-forward svc/kong-kong-proxy 18080:80 >/dev/null 2>&1 &
   pf_pid=$!
   sleep 5
-  (cd "$ROOT" && k6 run -e BASE_URL="http://localhost:18080" "$SMOKE") || warn "Smoke test failed."
+  # A smaller burst in QA: kubectl port-forward refuses part of 300 parallel connections.
+  (cd "$ROOT" && k6 run -e BASE_URL="http://localhost:18080" -e BURST_SIZE=150 "$SMOKE") || warn "Smoke test failed."
   kill "$pf_pid" 2>/dev/null || true
 fi
 phase_end

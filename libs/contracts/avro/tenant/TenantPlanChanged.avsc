@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "TenantPlanChanged",
+  "namespace": "ec.barriomarket.tenant.events.v1",
+  "doc": "The plan tier of the tenant changed. Published on tenant-events.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "tenantId", "type": "string", "doc": "Tenant id (UUID); also the Kafka record key"},
+    {"name": "tenantVersion", "type": "long", "doc": "Aggregate version after the change; consumers ignore versions they already applied"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "previousPlan", "type": "string", "doc": "Plan tier before the change"},
+    {"name": "plan", "type": "string", "doc": "Plan tier after the change: BASIC or PRO"}
+  ]
+}

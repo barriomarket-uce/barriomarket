@@ -7,8 +7,7 @@
     "sharedGlobals": [
       "{workspaceRoot}/.nvmrc",
       "{workspaceRoot}/.java-version",
-      "{workspaceRoot}/.python-version",
-      "{workspaceRoot}/go.work"
+      "{workspaceRoot}/.python-version"
     ],
     "production": [
       "default",
@@ -21,6 +20,20 @@
       "!{projectRoot}/.eslintrc.json",
       "!{projectRoot}/eslint.config.mjs",
       "!{projectRoot}/**/*.md"
+    ],
+    "javaShared": [
+      "{workspaceRoot}/pom.xml",
+      "{workspaceRoot}/.mvn/wrapper/maven-wrapper.properties",
+      "{workspaceRoot}/libs/contracts/avro/order/**/*",
+      "{workspaceRoot}/libs/contracts/avro/fleet/**/*",
+      "{workspaceRoot}/libs/contracts/avro/tenant/**/*"
+    ],
+    "goShared": [
+      "{workspaceRoot}/go.work",
+      "{workspaceRoot}/go.work.sum",
+      "{workspaceRoot}/libs/contracts/avro/order/**/*",
+      "{workspaceRoot}/libs/contracts/avro/fleet/**/*",
+      "{workspaceRoot}/libs/contracts/mqtt/**/*"
     ]
   },
   "targetDefaults": {
@@ -52,6 +65,14 @@
     {
       "plugin": "@nx/eslint/plugin",
       "options": { "targetName": "lint" }
-    }
+    },
+    {
+      "plugin": "@jnxplus/nx-maven",
+      "options": {
+        "localRepoRelativePath": ".m2/repository",
+        "graphOptions": { "skipProjectWithoutProjectJson": true }
+      }
+    },
+    "@nx-go/nx-go"
   ]
 }

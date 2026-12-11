@@ -1,7 +1,7 @@
 # ADR-013 — Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17
+- **Fecha:** 2026-11-17 (tamaño por perfil, HPA, Cluster Autoscaler y CI de Maven el 2026-12-11, BM-35)
 - **Requerimientos relacionados:** REQ-05, REQ-11, REQ-12, REQ-18, REQ-22
 
 ## Contexto
@@ -34,6 +34,38 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 **3. Cómputo y red**
 
 - Managed Node Group con HPA (ADR-007) y 1 VPC en 2 AZ con 1 NAT Gateway en PROD y sin NAT en QA (ADR-008).
+- **Tamaño del node group por perfil (BM-35):** `up.sh` escribe `node_min`, `node_desired` y `node_max` en `cycle.auto.tfvars`, todos t3.medium.
+
+  | Perfil | min / desired / max | Motivo |
+  |---|---|---|
+  | QA (`integration`) | 3 / 3 / 3 | La plataforma y los 4 servicios de H2 con 1 réplica ocupaban el 96 % de la memoria asignable de 2 nodos, sin espacio para un *rolling update* ni para el HPA |
+  | PROD (`full`) | 3 / 3 / 4 | Con 2 réplicas por servicio el estado estable cabe en 3 nodos; el pico del HPA (todos los Java en 3 réplicas) necesita el 4.º |
+
+  El cálculo y las mediciones están en `docs/PROGRESS.md` (log de BM-35). `eks.tf` ignora los cambios de `desired_size` (`lifecycle.ignore_changes`), para que un `apply` posterior no deshaga lo que hizo el autoscaler, y `variables.tf` valida `min ≤ desired ≤ max`.
+- **Cluster Autoscaler en PROD (BM-35, REQ-22):** chart oficial `autoscaler/cluster-autoscaler` 9.61.0 (CA 1.37.0, la misma versión menor que EKS 1.37), instalado por `deploy-platform.sh --profile full` en `kube-system` con `infra/helm/values/academy/cluster-autoscaler.yaml`.
+  - Descubre el ASG del Managed Node Group por las etiquetas que EKS le pone (`k8s.io/cluster-autoscaler/enabled` y `k8s.io/cluster-autoscaler/<clúster>`), sin nombres de ASG en los values.
+  - Sin IRSA, llama a las APIs de Auto Scaling y EC2 como `LabRole` por IMDS (hop limit 2). Lleva la etiqueta `aws-access: "true"`, la misma que exime a un pod de `netpol-imds.yaml`.
+  - Agrega el 4.º nodo solo mientras haya pods `Pending` que no caben, y lo retira cuando ya no hace falta (tiempos por defecto: 10 min sin uso).
+  - QA no lo instala: su node group es fijo. `deploy-platform.sh --with-autoscaler` lo instala en QA solo para probarlo.
+  - **Verificado con `LabRole` (QA, 2026-12-11):** CA registró el ASG por las etiquetas y ejecutó `SetDesiredCapacity` (3 → 4) y la terminación del nodo vacío sin errores de permisos. Tiempos en ADR-007.
+- **HPA y arranque de Java (BM-35):** el chart `bm-service` fija `spec.behavior` del HPA (`hpa.behavior`). Subida con una ventana de estabilización de 180 s y como máximo 1 pod cada 60 s; la bajada mantiene los valores por defecto.
+  - **Por qué (medido en QA el 2026-12-11):** una JVM gasta ≈ 1,6–1,7 vCPU al arrancar, pero antes de la readiness, y el HPA descarta esas muestras. Un reinicio de `order-command-service` sin tráfico, con la subida por defecto, se quedó en 1 réplica. El pico que cuenta llega con las **primeras solicitudes** a un pod recién arrancado, todavía sin JIT: el smoke de `up.sh` lo llevó al 150–211 % de su request (150m) durante una muestra de 15 s. Con la subida por defecto (sin estabilización, +100 % o +4 pods cada 15 s), esa única muestra lo llevó de 1 a 3 réplicas en 18 s. Cada réplica nueva gastó ≈ 1,7 vCPU al arrancar y en QA no había memoria para ella (BM-32).
+  - Con el `behavior` nuevo, el mismo caso (pod en frío + smoke, 211 %) se quedó en 1 réplica. Ningún Java pasó de 1 réplica durante el arranque de `up.sh` y los 15 min siguientes.
+  - Los requests de CPU no se cambian: en reposo los Java usan 7–40m y el pico es breve.
+  - Con la ventana, la recomendación que se aplica es la **menor** de los últimos 180 s, así que un pico más corto no agrega réplicas; una carga sostenida sí lo hace, a razón de un pod por minuto.
+- **Réplicas en PROD (BM-35, REQ-18):** `infra/helm/values/academy/profile-full.yaml`, un solo overlay que `up.sh --profile full` agrega a los values de cada servicio:
+  - 2 réplicas;
+  - HPA de 2 a 3: el mínimo no puede ser 1, porque REQ-18 exige ≥ 2 réplicas con PDB;
+  - PDB `minAvailable: 1`;
+  - reparto entre zonas con `DoNotSchedule`.
+
+  QA mantiene 1 réplica y sin PDB. Los consumidores ya funcionan con varias réplicas sin cambios de código:
+  - grupos de consumo de Kafka compartidos;
+  - suscripciones MQTT `$share`;
+  - estado de ofertas y trips en Postgres con `FOR UPDATE`;
+  - reaper con `SKIP LOCKED`;
+  - bloqueo de repartidor en Redis;
+  - advisory lock de los relevos de outbox.
 
 **4. Datos y mensajería in-cluster (§13.5)**
 
@@ -90,3 +122,10 @@ Como todos los pods podrían heredar los permisos de `LabRole`, se aplican tres 
 - La política de control de servicios (SCP) del laboratorio deniega `s3:GetBucketObjectLockConfiguration`. El recurso `aws_s3_bucket` y el data source `data "aws_s3_bucket"` del proveedor AWS de Terraform leen esa configuración en cada lectura y fallan con `AccessDenied` (observado con el proveedor 6.74.0 el 2026-12-01, BM-17). Por eso los buckets S3 (`bm-academy-tfstate-<cuenta>` y `bm-academy-artifacts-<cuenta>`) se crean con la AWS CLI en `scripts/academy/bootstrap.sh`, de forma idempotente. Terraform gestiona solo sus subrecursos (`aws_s3_bucket_versioning`, `aws_s3_bucket_public_access_block`, `aws_s3_bucket_lifecycle_configuration`) y recibe el nombre del bucket construido con el ID de cuenta.
 - La Lambda `bm-backup-manifest` usa `LabRole` como rol de ejecución (`data "aws_iam_role" "lab"`), porque el laboratorio no permite crear roles. La notificación del bucket de artefactos (`aws_s3_bucket_notification`) y el `aws_lambda_permission` lo referencian por nombre y ARN construidos con el ID de cuenta, sin `aws_s3_bucket` (BM-28).
 - El job `terraform` del CI (BM-27) ejecuta checkov sin `soft_fail` ni exclusiones globales. Las excepciones propias del laboratorio se suprimen una por una dentro de cada recurso con `#checkov:skip=<ID>:<motivo>`: RDS Single-AZ, sin enhanced monitoring (requiere un rol IAM), sin exportación de logs ni IAM auth y sin deletion protection; EKS con endpoint público, sin logs del plano de control ni cifrado KMS de secretos; hop limit 2 de IMDS; ECR con tags mutables y cifrado AES-256; DynamoDB sin CMK; y la Lambda sin X-Ray, DLQ, VPC, code signing ni concurrencia reservada. **checkov no escanea el módulo VPC de terceros** (`terraform-aws-modules/vpc/aws`): `.checkov.yaml` fija `download-external-modules: false`, así que solo se analiza el código del repositorio y la configuración de ese módulo queda fuera del análisis estático.
+- **CI de Maven (BM-35):** el 2026-12-10 el job `affected` falló porque `@jnxplus/nx-maven` ejecutaba `mvnw help:evaluate` (para `settings.localRepository`) al calcular el grafo de Nx, y la descarga desde Maven Central falló.
+  - Con `localRepoRelativePath: ".m2/repository"` en `nx.json`, el plugin ya no ejecuta Maven para el grafo. Comprobado con una opción de Maven inválida en `NX_MAVEN_CLI_OPTS`: sin la opción el grafo falla, con ella no.
+  - Todos los targets `run-task` usan `-Dmaven.repo.local` con ese repositorio.
+  - Los tres workflows cachean `.m2/repository` (sin los artefactos propios `ec/barriomarket`) y `~/.m2/wrapper` con `actions/cache` fijado por SHA.
+  - `.mvn/maven.config` reintenta errores de red del resolver 1.9.27 de Maven 3.9.16: 5 intentos, 3 s entre ellos, también con la solicitud ya enviada, y 60 s de *timeout* de lectura.
+  - `.m2/` queda fuera de git, del grafo de Nx (`.nxignore`) y del contexto de Docker (`.dockerignore`).
+- La identidad de los usuarios (Amazon Cognito User Pool) vive en la pila persistente y se recrea con `bootstrap.sh` al cambiar de laboratorio: ver [ADR-014](ADR-014-identidad-amazon-cognito.md) (Propuesta). Implementación (BM-32): pool `bm-academy-users` en plan Essentials, sin costo en reposo dentro de la capa gratuita; la Lambda `bm-pre-token-generation` usa `LabRole` como rol de ejecución, igual que `bm-backup-manifest`, y Cognito la invoca por un `aws_lambda_permission` cuyo ARN se construye con el ID de cuenta para romper el ciclo pool → Lambda → client. Las contraseñas de los usuarios semilla se guardan en **SSM Parameter Store** como `SecureString` (`/barriomarket/cognito/<usuario>/password`, clave KMS administrada por AWS), porque `LabRole` lo permite (comprobado el 2026-12-10). Si un laboratorio lo negara, `bootstrap.sh` usa `~/.barriomarket/cognito-<cuenta>.env` fuera del repositorio, con permisos 600. Es una excepción acotada a la regla "Kubernetes Secrets, no Secrets Manager": los valores no llegan al clúster, solo los leen `up.sh` (para el smoke) y quien obtiene tokens a mano.

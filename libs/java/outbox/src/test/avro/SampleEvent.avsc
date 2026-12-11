@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "SampleEvent",
+  "namespace": "ec.barriomarket.shared.outbox.test.v1",
+  "doc": "Test-only event of the shared outbox library.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "tenantId", "type": "string"},
+    {"name": "amount", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}}
+  ]
+}

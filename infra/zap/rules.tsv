@@ -1,0 +1,6 @@
+# OWASP ZAP API scan rules of BarrioMarket (REQ-05), read by scripts/academy/zap-scan.sh.
+# ZAP config format, tab-separated: <plugin id> <TAB> <IGNORE|INFO|WARN|FAIL> <TAB> (<rule name>) <TAB> <justification>
+# Rules not listed are WARN. Any High alert fails the scan (scripts/academy/zap-report.mjs) unless its
+# plugin id is IGNOREd here; an IGNORE line without a justification (4th column) is rejected.
+# Each IGNORE must explain why the alert is a false positive for this API and link the evidence
+# (scan date and report), never just silence it.

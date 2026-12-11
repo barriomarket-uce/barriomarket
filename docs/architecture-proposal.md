@@ -159,10 +159,10 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | **ID** | **Requerimiento** | **Componente técnico** | **Patrón / Tecnología aplicada** | **Justificación de ingeniería** | **Verificación QA (AWS Academy)** | **Verificación PROD (AWS Academy)** |
 | --- | --- | --- | --- | --- | --- | --- |
 | **REQ-01** | Mono Repo | Workspace Nx raíz (nx.json, apps/, libs/) | Monorepo con grafo de dependencias, caché remoto, @nx-go/nx-go, @nx/node, @nxlv/python, @jnxplus/nx-maven | Refactorizaciones atómicas entre dominios, versiones únicas de contratos y builds incrementales | nx graph sin ciclos; nx affected solo construye lo impactado | main compila hermético; caché remoto ≥ 70% |
-| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.3), Fleet/Tracking (Go 1.23), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
+| **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.5), Fleet/Tracking (Go 1.27), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
 | **REQ-03** | Multiplataforma | apps/web-customer (Next.js), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD |
 | **REQ-04** | Microservicios (≥ 10) | 16 microservicios independientes (§3.3), cada uno con su Helm release (infra/helm/bm-service) | Microservicios por Bounded Context, despliegue independiente | Aislamiento de fallos: la caída de Reporting no afecta Order ni Fleet | Servicios del hito desplegados por separado | 16 Helm releases independientes |
-| **REQ-05** | Seguridad | Auth Service (JWT RS256 con JWKS), Kong (JWT, rate limiting, CORS), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
+| **REQ-05** | Seguridad | Amazon Cognito User Pool (emite JWT RS256 con JWKS; tenant\_id por Lambda Pre Token Generation), Kong OSS (plugin jwt con la clave pública fija del pool, rate limiting, CORS; ADR-014), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
 | **REQ-06** | AWS & PaaS | Strapi (Headless CMS) en EKS con esquema catalog en la RDS; proveedor SRI API-First consumido por la ACL | PaaS para capacidades no diferenciadoras | Evitar construir un panel de administración de catálogo desde cero | Webhook Strapi invalida caché < 1 s | Catálogo desde Strapi vía gateway; factura en ambiente de pruebas SRI |
 | **REQ-07** | DevOps & CI/CD | GitHub Actions (.github/workflows/ci.yml, academy-publish.yml) + Nx Cloud; Amazon ECR | nx affected, flujo feat/\* → qa → main, publicación a ECR con credenciales temporales del laboratorio | CI proporcional al cambio, no al tamaño del repo | PR a qa bloqueado si falla lint/test/build | PR qa → main con aprobación; imágenes con tag de release |
 | **REQ-08** | Testing | JUnit 5 + Testcontainers, go test -race, Jest, Pytest, k6, JMeter | Pirámide de pruebas + pruebas de carga | Detectar regresiones de rendimiento antes de PROD | Cobertura ≥ 80% en domain; k6 smoke | k6 ≈ 50 RPS contra el NLB, errores < 0,1% |
@@ -180,7 +180,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | **REQ-20** | Automatización | n8n en EKS (modo regular, 1 pod) con esquema n8n en la RDS | Orquestación visual de flujos de negocio | Flujos cambiantes sin redeploy de microservicios | HU-03 con WhatsApp sandbox | Workflows importados desde el pipeline y ejecutados |
 | **REQ-21** | Documentación | OpenAPI 3.1 (springdoc / swag / tsoa), README por app, ADRs en docs/adr/, docs/evidence/EVIDENCE.md | Docs-as-code, Conventional Commits | Onboarding rápido y contratos explícitos | commitlint y Spectral en CI | Swagger publicado por Kong; EVIDENCE.md al día |
 | **REQ-22** | Orquestación | Amazon EKS con Managed Node Group (LabRole) + HPA con metrics-server | Autoescalado de pods (HPA) y escalado del node group por script | Elasticidad ante picos de almuerzo/cena dentro de las restricciones de IAM | HPA y metrics-server desplegados | HPA 1→3 réplicas bajo k6; nodos 3→4 |
-| **REQ-23** | Directorio Activo | Amazon Cognito User Pool con grupos como claims y MFA para GLOBAL\_ADMIN; federación SAML/OIDC con AD documentada | Identidad gestionada y grupos como claims | Gobierno de accesos administrativos | Tokens con grupos como claims | Login admin con grupos y MFA |
+| **REQ-23** | Directorio Activo | Amazon Cognito User Pool (pila persistente, plan Essentials) con grupos como claims (cognito:groups) y MFA TOTP para GLOBAL\_ADMIN; federación SAML (AD FS) u OIDC con AD documentada (ADR-014) | Identidad gestionada y grupos como claims | Gobierno de accesos administrativos | Tokens con grupos como claims | Login admin con grupos y MFA |
 | **REQ-24** | Backups DB | Respaldos automáticos de RDS (1 día) + pg\_dump diario y previo a cada destroy; PITR en DynamoDB | Respaldos programados y bajo demanda | Recuperación verificable en cada ciclo efímero | Backups RDS y PITR DynamoDB habilitados | Restauración del dump verificada |
 | **REQ-25** | IA / VLM | ai-vision-service (Python) con puerto desacoplado (libs/py/llm-port) + flujos n8n; inferencia vía API externa | Puerto de IA desacoplado (adapter a proveedor LLM/VLM) | OCR de catálogos y verificación de fotos de entrega | Precisión ≥ 90% en dataset | OCR y verificación de foto en flujo en vivo |
 
@@ -201,12 +201,17 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 
 ### 3.2.1 Auth & Tenant Context
 
-* **Responsabilidad:** identidad, autenticación, emisión de JWT RS256, ciclo de vida de tenants (alta, plan, suspensión), roles y permisos.
+* **Responsabilidad:** ciclo de vida de tenants (alta, plan, suspensión) y relación de cada usuario del Amazon Cognito User Pool con su tenant (grupo y atributo custom:tenant\_id). No emite tokens: los JWT RS256 los emite Cognito (ADR-014).
 * **Agregados:** Tenant (raíz; TenantId, Ruc, Plan, Status), UserAccount, RoleAssignment.
-* **Objetos de valor:** Ruc (13 dígitos con validación módulo 11), Email, PlanTier.
-* **Invariantes:** un tenant SUSPENDED no puede recibir pedidos; un TENANT\_STAFF solo opera dentro de su tenant\_id.
-* **Eventos publicados:** TenantRegistered, TenantSuspended, TenantPlanChanged.
-* **Persistencia:** esquema auth\_tenant en la RDS (rol svc\_auth); identidades de administradores en Amazon Cognito User Pool.
+* **Objetos de valor:** Ruc, Email, PlanTier. El Ruc tiene 13 dígitos: los dos primeros son la provincia (01–24, o 30 para ecuatorianos en el exterior) y el tercero define el tipo de contribuyente y la regla de verificación:
+  * **Persona natural** (tercer dígito 0–5): módulo 10 sobre la cédula (10 primeros dígitos), con coeficientes 2,1,2,1,2,1,2,1,2 sobre los 9 primeros; a un producto mayor que 9 se le resta 9; el verificador es (10 − suma mod 10) mod 10 y se compara con el décimo dígito. Sufijo (dígitos 11–13) `001`.
+  * **Sociedad privada** (tercer dígito 9): módulo 11 con coeficientes 4,3,2,7,6,5,4,3,2 sobre los 9 primeros dígitos; verificador = 11 − (suma mod 11), donde 11 equivale a 0 y 10 no es válido; se compara con el décimo dígito. Sufijo (dígitos 11–13) distinto de `000`.
+  * **Entidad pública** (tercer dígito 6): módulo 11 con coeficientes 3,2,7,6,5,4,3,2 sobre los 8 primeros dígitos; misma regla, comparada con el noveno dígito. Sufijo (dígitos 10–13) distinto de `0000`.
+  * Los terceros dígitos 7 y 8 no son válidos.
+* **Invariantes:** un tenant SUSPENDED no puede recibir pedidos ni usuarios nuevos; TENANT\_OWNER y TENANT\_STAFF solo operan dentro de su tenant\_id; un TENANT\_OWNER asigna TENANT\_STAFF y COURIER, un GLOBAL\_ADMIN además TENANT\_OWNER, y nadie asigna GLOBAL\_ADMIN por la API.
+* **Eventos publicados:** TenantRegistered, TenantSuspended, TenantReactivated y TenantPlanChanged, en el tópico tenant-events (clave tenantId), con tenantVersion para que los consumidores ignoren eventos repetidos o anteriores.
+* **Persistencia:** esquema auth\_tenant en la RDS (rol svc\_auth); identidades de todos los usuarios en Amazon Cognito User Pool, con los grupos GLOBAL\_ADMIN, TENANT\_OWNER, TENANT\_STAFF, CUSTOMER y COURIER.
+* **Nota de implementación (BM-33):** `auth-tenant-service` aplica estas reglas. Core Order cumple la invariante de suspensión consumiendo tenant-events (tabla de estado por tenant en order\_write); un tenant que Core Order todavía no conoce se trata como activo, porque la identidad llega en un token validado por Kong y bloquear pedidos hasta el primer evento detendría el servicio ante cualquier retraso del tópico. La asignación de un usuario a un tenant es idempotente frente a Cognito: si el usuario ya existe con el mismo tenant, el reintento completa la asignación; con otro tenant responde 409. Las operaciones de GLOBAL\_ADMIN quedan auditadas en los logs.
 
 ### 3.2.2 Core Order Context
 
@@ -269,8 +274,8 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | 5 | payment-service | Payment | Java 21 | Esquema payment | REST, Kafka |
 | 6 | inventory-service | Catalog & Inventory | Java 21 | Esquema inventory | gRPC, Kafka |
 | 7 | catalog-service | Catalog & Inventory | Node 22 / TS | Esquema catalog (Strapi) + Redis | REST, Webhooks |
-| 8 | fleet-dispatch-engine | Fleet & Routing | Go 1.23 | Redis Geo + esquema fleet (PostGIS) | gRPC, MQTT, Kafka consumer |
-| 9 | tracking-service | Fleet & Routing | Go 1.23 | DynamoDB bm-tracking-history + Redis | WebSockets, MQTT subscriber |
+| 8 | fleet-dispatch-engine | Fleet & Routing | Go 1.27 | Redis Geo + esquema fleet (PostGIS) | gRPC, MQTT, Kafka consumer |
+| 9 | tracking-service | Fleet & Routing | Go 1.27 | DynamoDB bm-tracking-history + Redis | WebSockets, MQTT subscriber |
 | 10 | billing-sri-acl | Billing & SRI | Node 22 / TS | Esquema billing | REST (webhooks), Kafka |
 | 11 | notification-service | Notification | Python 3.12 | Esquema notification | Kafka consumer, RabbitMQ |
 | 12 | reporting-service | Reporting | Python 3.12 | Esquema reporting + Athena | GraphQL |
@@ -526,6 +531,17 @@ apps/fleet-dispatch-engine/
 │ └── postgres/ trip\_repository.go
 └── internal/app/dispatch\_service\_test.go
 
+**Implementación (BM-24).** El árbol real de `apps/fleet-dispatch-engine` es la referencia vigente. Difiere del anterior en esto:
+
+- `internal/app` tiene, además de `dispatch_service.go`, `offer_response_service.go` (aceptar o rechazar una oferta), `offer_reaper.go` (vencimiento de ofertas con `SKIP LOCKED`) y `presence_service.go` (estado y posición del repartidor).
+- No hay adaptador `grpcserver`: la respuesta a la oferta llega por MQTT y el servidor gRPC pasa a H3 (§6.3).
+- Adaptadores añadidos: `httpserver` (`/health/live`, `/health/ready` y `/metrics`) y `system` (reloj y generador de UUID).
+- El relevo del outbox está en `internal/app/outbox_relay.go`; `kafka/` contiene el `OutboxSink` que serializa y produce, y los structs Avro generados (`kafka/events`).
+- `cmd/courier-sim` simula repartidores por MQTT; no forma parte de la imagen.
+- `.go-arch-lint.yml` verifica las dependencias entre capas (go-arch-lint fijado en `tools.mod`).
+
+La función `Score` es la de abajo, inyectable con `WithScoreFunc`. El dispatch tiene un presupuesto de 400 ms y la oferta vence a los 20 s. Las decisiones de implementación están en el ADR-004 («Implementación (BM-24)»).
+
 **Dominio y puertos (Go):**
 
 // internal/domain/scoring.go
@@ -712,7 +728,7 @@ Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strim
 | **Aspecto** | **Decisión** |
 | --- | --- |
 | Modelo de escritura | PostgreSQL 16 con aislamiento READ COMMITTED y bloqueo optimista (@Version) |
-| Publicación de eventos | Transactional Outbox con un relevo hacia Kafka (Strimzi); semántica *at-least-once*. El mecanismo del relevo es una **decisión abierta (ADR-003)** que se fija al implementar order-command-service; un clúster de Kafka Connect con Debezium no está reservado en el presupuesto de memoria del §13.4 |
+| Publicación de eventos | Transactional Outbox (order\_write.outbox\_events, payload Avro JSON) con un relevo *poller* dentro de order-command-service (ADR-003, BM-23): cada 500 ms una transacción toma pg\_try\_advisory\_xact\_lock, así que publica una sola réplica aunque el HPA escale a 3, y envía en orden de id con producer idempotente y acks=all; se detiene en el primer fallo. Semántica *at-least-once*. Se descartaron Debezium/Kafka Connect (no cabe en el presupuesto del §13.4) y SKIP LOCKED con varias réplicas (rompe el orden por pedido) |
 | Idempotencia de consumidores | Tabla processed\_events(event\_id PK) o clave Redis SETNX con TTL 7 días |
 | Esquemas de eventos | Avro en Apicurio Registry (API compatible con Confluent, /apis/ccompat/v7), compatibilidad BACKWARD |
 | Lectura caliente | Redis in-cluster para el estado actual del pedido (TTL 24 h) |
@@ -746,7 +762,7 @@ Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strim
 | **Lenguaje** | **Estilo y lint** | **Tests** | **Reglas de arquitectura** |
 | --- | --- | --- | --- |
 | Java 21 | Spotless (Google Java Format), Checkstyle, Error Prone | JUnit 5, AssertJ, Testcontainers, Mockito | ArchUnit: domain sin org.springframework.., jakarta.persistence.. |
-| Go 1.23 | gofumpt, golangci-lint (errcheck, govet, staticcheck, revive) | go test -race -cover | go-arch-lint; dominio en internal/domain sin imports de adaptadores |
+| Go 1.27 | gofumpt, golangci-lint (errcheck, govet, staticcheck, revive) | go test -race -cover | go-arch-lint; dominio en internal/domain sin imports de adaptadores |
 | TypeScript | ESLint (typescript-eslint strict), Prettier, strict: true | Jest / Vitest, Supertest | @nx/enforce-module-boundaries por tags scope:\*, type:\* |
 | Python 3.12 | Ruff, Black, mypy --strict | Pytest, pytest-asyncio | import-linter con contratos de capas |
 | Commits | Conventional Commits (feat(order): add kafka producer adapter) | — | commitlint + Husky en pre-commit |
@@ -773,6 +789,8 @@ Figura 7 — Topología de comunicación: gRPC, Kafka (Strimzi), RabbitMQ, MQTT 
 *Diagrama pendiente de regenerar.*
 
 ## 6.3 Contrato gRPC: Order Context ↔ Fleet Engine
+
+**Implementación (BM-24).** El servidor gRPC `DispatchService` se implementa en H3. En H2 la asignación se dispara solo por `order-ready-topic` y el repartidor responde a la oferta por MQTT (`couriers/{courierId}/offer-responses`, §6.4), sin gRPC-Web. El contrato de abajo sigue siendo el diseño de referencia para H3.
 
 Ubicación: libs/contracts/proto/barriomarket/fleet/v1/dispatch.proto. Se versiona con buf y se valida con buf lint y buf breaking --against '.git#branch=main'.
 
@@ -972,6 +990,12 @@ message RespondToOfferResponse {
 | couriers/{courierId}/offers | Engine → App | 1 | {tripId, orderId, pickup, dropoff, fee, expiresAt} |
 | couriers/{courierId}/status | App → Broker | 1 | {availability: ONLINE / OFFLINE / BUSY} (Last Will = OFFLINE) |
 
+**Implementación (BM-24).**
+
+- **Tópico MQTT nuevo:** `couriers/{courierId}/offer-responses` (App → Engine, QoS 1, `{tripId, accepted}`). Los contratos vigentes son `libs/contracts/mqtt/topics.md` y un JSON Schema por payload. El motor se suscribe con suscripciones compartidas (`$share/fleet-dispatch-engine/couriers/+/...`).
+- **Tópico Kafka nuevo:** `fleet-events` (6 particiones, clave `tenantId`), definido en `infra/k8s/academy/kafka.yaml` y en el `kafka-init` de Compose.
+- **Eventos Avro:** `libs/contracts/avro/fleet/CourierAssigned.avsc` y `DispatchFailed.avsc` (namespace `ec.barriomarket.fleet.events.v1`), registrados en Apicurio con `TopicRecordNameStrategy`.
+
 # 7. Arquitectura de Datos, Persistencia y Estrategia de Backups
 
 ## 7.1 Database per Service (REQ-11)
@@ -1106,7 +1130,7 @@ Alternativas descartadas (ADR-007): Karpenter y EKS Auto Mode (requieren crear r
 | **Control** | **Implementación en AWS Academy** | **Parámetros** |
 | --- | --- | --- |
 | Punto de entrada | Kong DB-less detrás de 1 NLB en PROD; sin exposición en QA (port-forward) (ADR-010) | El NLB es el único recurso público del clúster |
-| Autenticación | auth-tenant-service emite JWT RS256 con JWKS; Amazon Cognito User Pool para administradores (REQ-23) | Access token 15 min, refresh 30 días, MFA obligatorio para GLOBAL\_ADMIN; federación con AD documentada |
+| Autenticación | Amazon Cognito User Pool emite JWT RS256 con JWKS para todos los usuarios; Kong OSS los valida con la clave pública fija del pool (ADR-014, REQ-23) | Access token 15 min, refresh 30 días, MFA obligatorio para GLOBAL\_ADMIN; federación con AD documentada |
 | Autorización | Claims JWT (role, tenant\_id, scope) validados en Kong y en cada servicio | Row-level filtering por tenant\_id obligatorio en repositorios |
 | Rate limiting y CORS | Plugins rate-limiting (política local), CORS y correlation-id de Kong | Respuesta 429 al exceder el límite |
 | Identidad de los pods | Herencia de LabRole por IMDSv2; NetworkPolicy que bloquea 169.254.169.254/32 salvo pods aws-access: "true" (ADR-013) | Adaptadores AWS solo en tracking-service, billing-sri-acl, ai-vision-service y el CronJob de respaldo |
@@ -1166,8 +1190,8 @@ barriomarket/
 │ ├── payment-service/ # Java 21 [scope:payment, lang:java]
 │ ├── inventory-service/ # Java 21 [scope:catalog, lang:java]
 │ ├── merchant-ops-service/ # Java 21 [scope:merchant, lang:java]
-│ ├── fleet-dispatch-engine/ # Go 1.23 [scope:fleet, lang:go]
-│ ├── tracking-service/ # Go 1.23 [scope:fleet, lang:go]
+│ ├── fleet-dispatch-engine/ # Go 1.27 [scope:fleet, lang:go]
+│ ├── tracking-service/ # Go 1.27 [scope:fleet, lang:go]
 │ ├── catalog-service/ # Node/TS + Strapi [scope:catalog, lang:ts]
 │ ├── billing-sri-acl/ # Node/TS [scope:billing, lang:ts]
 │ ├── bff-graphql/ # Node/TS (Apollo Server) [scope:edge, lang:ts]
@@ -3128,6 +3152,13 @@ echo "[OK] Plataforma in-cluster lista."
 
 ## C.6 Chart Genérico de Microservicio (infra/helm/bm-service)
 
+**Implementación (BM-21, BM-23).** Los archivos del repositorio son la referencia vigente (`infra/helm/bm-service` con su `values.schema.json` e `infra/helm/values/academy/order-command-service.yaml`). Respecto de los fragmentos de esta sección cambian:
+1. **Probes:** se configuran como `probes.readiness`, `probes.liveness` y `probes.startup`, cada una con `enabled`, `type` (http/tcp), `path` y tiempos. Ya no se usan `readinessPath` ni `livenessPath`. order-command-service usa una probe de startup sobre `/actuator/health/liveness` de ≈ 3 min (5 + 36 × 5 s).
+2. **Métricas:** las anotaciones de Prometheus salen de `metrics.enabled` y `metrics.path` (`/actuator/prometheus`).
+3. **Variables:** no se define `REDIS_HOST` (order-command-service no usa Redis) ni `DB_SCHEMA` (Flyway e Hibernate fijan `order_write`). `SCHEMA_REGISTRY_URL` apunta a `/apis/ccompat/v7`. El Secret `db-order-command-service` no trae `DB_PORT`, que vale 5432 por defecto.
+4. **JVM:** `JAVA_TOOL_OPTIONS` usa `-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m`, porque con el 75 % queda muy poco margen fuera del heap con el límite de 512 MiB.
+5. **PDB:** `pdb.enabled=false`, porque con 1 réplica `minAvailable: 1` bloquea el drenado de nodos. Las réplicas y el PDB de PROD se definen en BM-25.
+
 **Chart.yaml**
 
 apiVersion: v2
@@ -3272,6 +3303,16 @@ pdb:
  minAvailable: 1
 
 ## C.7 Entorno Local con Docker Compose (deploy/compose/)
+
+**Implementación (BM-23).** Los archivos del repositorio (`deploy/compose/docker-compose.yml` e `init/01-schemas.sh`) son la referencia vigente. El Compose es mínimo y crece con cada servicio:
+- **Perfil `infra`:**
+  - `postgis/postgis:16-3.5-alpine`: `bm-schemas.sql` crea la extensión `postgis`, que la imagen `postgres:16-alpine` no trae. Su healthcheck espera a que exista el rol `svc_order_cmd`.
+  - `apache/kafka:4.3.2` en KRaft con `auto.create.topics.enable=false`, más el servicio de un solo uso `kafka-init`, que crea `order-ready-topic` (6 particiones, retención de 1 día), `order-events` (6) y `billing-events` (3), igual que `infra/k8s/academy/kafka.yaml`.
+  - `apicurio/apicurio-registry:3.3.6`, con salud en el puerto de administración 9000.
+  - `redis:7.4-alpine`.
+  - Healthchecks en todos los servicios.
+- **Perfil `apps`:** solo `order-command-service` (`SPRING_PROFILES_ACTIVE=local`, `mem_limit` 512m, puerto de host 8081).
+- **Pendiente:** RabbitMQ, Mosquitto, DynamoDB Local y Mailpit, y los perfiles `edge` y `observability`, se agregan cuando llegue su primer consumidor.
 
 **docker-compose.yml**
 
@@ -3531,7 +3572,7 @@ protocol mqtt
 allow\_anonymous true
 persistence false
 
-**kong/kong.yml** (local; la validación JWT la realizan los servicios contra el JWKS de auth-tenant-service, y en EKS se activa además el plugin jwt de Kong)
+**kong/kong.yml** (local; la validación JWT en local es una decisión abierta de ADR-014; en EKS el plugin jwt de Kong valida los access tokens de Cognito con la clave pública fija del pool, ADR-014)
 
 \_format\_version: "3.0"
 services:

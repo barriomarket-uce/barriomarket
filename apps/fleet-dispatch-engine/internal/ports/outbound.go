@@ -1,0 +1,119 @@
+package ports
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/barriomarket/fleet-dispatch-engine/internal/domain"
+)
+
+// ErrTripNotFound is returned by TripRepository.Get when the trip does not exist.
+var ErrTripNotFound = errors.New("trip not found")
+
+// ErrCourierHasActiveTrip is returned by TripRepository.Update when the courier already holds an
+// assigned trip (one active trip per courier, enforced by a unique index).
+var ErrCourierHasActiveTrip = errors.New("courier already has an active trip")
+
+// ErrConcurrentUpdate is returned by TripRepository.Update when the stored version changed.
+var ErrConcurrentUpdate = errors.New("trip was modified concurrently")
+
+// GeoIndex is the hot geospatial index of available couriers (Redis Geo).
+type GeoIndex interface {
+	// Nearby returns the available couriers within radiusKm of origin, nearest first, with only
+	// CourierID and DistanceKm set.
+	Nearby(ctx context.Context, origin domain.GeoPoint, radiusKm float64, limit int) ([]domain.Candidate, error)
+	// CandidateStats returns the active load and the rating of a courier.
+	CandidateStats(ctx context.Context, courierID string) (activeLoad int, rating float64, err error)
+	// TryLock reserves the courier for one trip for ttl without overwriting another lock.
+	TryLock(ctx context.Context, courierID, tripID string, ttl time.Duration) (bool, error)
+	// ReleaseLock removes the lock only if tripID still holds it.
+	ReleaseLock(ctx context.Context, courierID, tripID string) error
+}
+
+// CourierStore keeps the presence state of the couriers.
+type CourierStore interface {
+	// SetAvailability stores the availability; a courier that is not ONLINE leaves the index.
+	SetAvailability(ctx context.Context, courierID string, availability domain.Availability, at time.Time) error
+	// UpdatePosition indexes the position only while the courier is ONLINE and reports whether it
+	// was indexed.
+	UpdatePosition(ctx context.Context, courierID string, position domain.GeoPoint, at time.Time) (bool, error)
+	// MarkAssigned increments the load, sets the courier BUSY, removes it from the index and
+	// releases the lock held by tripID.
+	MarkAssigned(ctx context.Context, courierID, tripID string) error
+}
+
+// OfferMessage is the payload sent to a courier.
+type OfferMessage struct {
+	TripID     string
+	OrderID    string
+	Pickup     domain.GeoPoint
+	Dropoff    domain.GeoPoint
+	DistanceKm float64
+	ExpiresAt  time.Time
+}
+
+// OfferNotifier delivers an offer to a courier (MQTT QoS 1). It returns once the broker
+// acknowledged the message.
+type OfferNotifier interface {
+	Offer(ctx context.Context, courierID string, offer OfferMessage) error
+}
+
+// TripRepository persists trips and their offers. Every method joins the transaction started by
+// WithinTx when called with its context.
+type TripRepository interface {
+	// WithinTx runs fn in one database transaction; EventPublisher writes join it.
+	WithinTx(ctx context.Context, fn func(ctx context.Context) error) error
+	// CreateIfAbsent inserts the trip with the trace of the event that created it, unless its
+	// order already has one; it reports whether it inserted.
+	CreateIfAbsent(ctx context.Context, trip *domain.Trip, trace Trace) (bool, error)
+	// Get loads a trip and its trace; inside a transaction it locks the row.
+	Get(ctx context.Context, tripID string) (*domain.Trip, Trace, error)
+	// ClaimDue locks one trip whose offer expired at now, or that stayed in SEARCHING longer than
+	// staleSearching, skipping rows locked by other replicas, with its trace. It returns a nil trip
+	// when none is due.
+	ClaimDue(ctx context.Context, now time.Time, staleSearching time.Duration) (*domain.Trip, Trace, error)
+	// Update stores the trip if its stored version is trip.Version-1 (optimistic locking), so it is
+	// called once after every state transition.
+	Update(ctx context.Context, trip *domain.Trip) error
+	// OfferedCouriers lists the couriers that already received an offer for the trip.
+	OfferedCouriers(ctx context.Context, tripID string) ([]string, error)
+	// SaveOffer inserts or updates the offer of a courier for a trip.
+	SaveOffer(ctx context.Context, offer domain.Offer) error
+	// Offer returns the offer made to a courier for a trip.
+	Offer(ctx context.Context, tripID, courierID string) (domain.Offer, error)
+	// ActiveTrips counts the trips assigned to a courier.
+	ActiveTrips(ctx context.Context, courierID string) (int, error)
+}
+
+// EventPublisher appends domain events to the transactional outbox, in the transaction of ctx. Each
+// row takes the order id and the trace of the trip it belongs to.
+type EventPublisher interface {
+	Publish(ctx context.Context, events ...domain.Event) error
+}
+
+// Clock returns the current time.
+type Clock interface {
+	Now() time.Time
+}
+
+// IDGenerator creates unique identifiers (UUID).
+type IDGenerator interface {
+	NewID() string
+}
+
+// DispatchMetrics records the HU-01 indicators.
+type DispatchMetrics interface {
+	// ObserveAssignment records the time from the Kafka record to the first offer acknowledged by
+	// the broker (OBJ-01: p99 < 1 s).
+	ObserveAssignment(d time.Duration)
+	// OfferOutcome counts accepted, rejected and expired offers.
+	OfferOutcome(outcome domain.OfferOutcome)
+	// TripFailed counts trips that ended in FAILED_NO_COURIER.
+	TripFailed()
+	// DuplicateEvent counts OrderReadyForPickup events for orders that already have a trip.
+	DuplicateEvent()
+}
+
+// ErrInvalidEvent marks an inbound event that can never be processed (it is logged and skipped).
+var ErrInvalidEvent = errors.New("invalid event")

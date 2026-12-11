@@ -61,7 +61,16 @@
         "enabled": { "type": "boolean" },
         "minReplicas": { "type": "integer", "minimum": 1 },
         "maxReplicas": { "type": "integer", "minimum": 1 },
-        "cpuUtilization": { "type": "integer", "minimum": 1, "maximum": 100 }
+        "cpuUtilization": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "behavior": { "type": ["object", "null"] }
+      }
+    },
+    "topologySpread": {
+      "type": "object",
+      "required": ["whenUnsatisfiable"],
+      "additionalProperties": false,
+      "properties": {
+        "whenUnsatisfiable": { "type": "string", "enum": ["ScheduleAnyway", "DoNotSchedule"] }
       }
     },
     "pdb": {
@@ -71,6 +80,47 @@
         "enabled": { "type": "boolean" },
         "minAvailable": { "type": ["integer", "string"] }
       }
+    },
+    "ingress": {
+      "type": "object",
+      "required": ["enabled", "className", "paths", "plugins", "cors"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string", "minLength": 1 },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "pathType"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string", "pattern": "^/" },
+              "pathType": { "type": "string", "enum": ["Prefix", "Exact", "ImplementationSpecific"] }
+            }
+          }
+        },
+        "methods": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] }
+        },
+        "plugins": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
+        },
+        "cors": {
+          "type": "object",
+          "required": ["origins", "maxAge"],
+          "additionalProperties": false,
+          "properties": {
+            "origins": { "type": "array", "items": { "type": "string", "pattern": "^https?://" } },
+            "maxAge": { "type": "integer", "minimum": 0 }
+          }
+        }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": { "properties": { "paths": { "minItems": 1 } } }
     },
     "podSecurityContext": { "type": "object" },
     "securityContext": { "type": "object" }

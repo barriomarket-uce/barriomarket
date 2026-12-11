@@ -1,0 +1,85 @@
+# auth-tenant-service on AWS Academy (chart infra/helm/bm-service).
+# up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml),
+# and env.USER_POOL_ID and env.DEMO_TENANT_ID from the outputs of the persistent Terraform stack
+# (the service refuses to start without them).
+containerPort: 8080
+
+env:
+  SPRING_PROFILES_ACTIVE: academy
+  KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
+  SCHEMA_REGISTRY_URL: http://apicurio-registry.bm-messaging.svc:8080/apis/ccompat/v7
+  # Cognito user pool region; AWS Academy only allows us-east-1
+  AWS_REGION: us-east-1
+  # Same flags as the Dockerfile: 60% heap of the 512 MiB limit
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m"
+
+# DB_HOST, DB_NAME, DB_USER and DB_PASSWORD, created by up.sh (DB_PORT defaults to 5432)
+envFromSecrets:
+  - db-auth-tenant-service
+
+# Cognito calls (AdminCreateUser, AdminAddUserToGroup, ListUsers) authenticate as LabRole through
+# the instance metadata service: the label aws-access: "true" exempts the pod from
+# infra/k8s/academy/netpol-imds.yaml (ADR-013). No credentials in the image or the values.
+awsAccess: true
+
+resources:
+  requests:
+    cpu: 150m
+    memory: 384Mi
+  limits:
+    memory: 512Mi
+
+probes:
+  # Readiness includes the database, not Kafka (the outbox absorbs a broker outage) nor Cognito
+  readiness:
+    enabled: true
+    type: http
+    path: /actuator/health/readiness
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 3
+  liveness:
+    enabled: true
+    type: http
+    path: /actuator/health/liveness
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  # Up to 5 + 36 x 5 s (about 3 min) for the JVM to start on a busy t3.medium
+  startup:
+    enabled: true
+    type: http
+    path: /actuator/health/liveness
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 36
+
+metrics:
+  enabled: true
+  path: /actuator/prometheus
+
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  cpuUtilization: 60
+
+# QA: one replica and no PDB (minAvailable 1 would block node drains). PROD: profile-full.yaml.
+pdb:
+  enabled: false
+
+# Public route through Kong (ADR-010, ADR-014): only the tenant API; actuator and metrics have
+# no route. The shared plugins are applied by up.sh (infra/kong/gateway-plugins.mjs):
+# jwt (Cognito access tokens), claims -> identity headers, rate limit 100 req/s per IP.
+ingress:
+  enabled: true
+  paths:
+    - path: /api/v1/tenants
+      pathType: Prefix
+  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  cors:
+    # Development front ends (Vite and Next.js dev servers).
+    origins: ["http://localhost:5173", "http://localhost:3000"]

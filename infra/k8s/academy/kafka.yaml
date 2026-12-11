@@ -97,3 +97,32 @@ metadata:
 spec:
   partitions: 3
   replicas: 1
+---
+# CourierAssigned and DispatchFailed from fleet-dispatch-engine (key tenantId)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: fleet-events
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 6
+  replicas: 1
+---
+# TenantRegistered, TenantSuspended, TenantReactivated and TenantPlanChanged from
+# auth-tenant-service (key tenantId). Kept forever (a few events per tenant): a new consumer group
+# (auto.offset.reset=earliest) rebuilds the tenant status from the first event. Not compacted:
+# the latest event of a tenant (for example TenantPlanChanged) does not carry its status.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: tenant-events
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: -1
