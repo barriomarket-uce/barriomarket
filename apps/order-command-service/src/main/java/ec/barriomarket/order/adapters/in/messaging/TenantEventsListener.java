@@ -22,8 +22,8 @@ import java.util.Optional;
  * Keeps order_write.tenant_status in step with tenant-events (published by auth-tenant-service), so
  * a SUSPENDED tenant receives no orders. Group order-command-service-tenant-status reads from the
  * earliest offset, so its first deployment applies every tenant event already published. Errors are
- * handled by TenantEventsConsumerConfiguration: an undeserializable record is skipped, anything else
- * is retried without limit.
+ * handled by TenantEventsConsumerConfiguration (libs/java/kafka-consumer): an undeserializable
+ * record is skipped, anything else is retried without limit.
  */
 @Component
 public class TenantEventsListener {
