@@ -27,6 +27,7 @@
     <module>libs/java/kafka-consumer</module>
     <module>apps/order-command-service</module>
     <module>apps/auth-tenant-service</module>
+    <module>apps/order-query-service</module>
   </modules>
 
   <properties>

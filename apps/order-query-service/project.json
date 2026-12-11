@@ -1,0 +1,57 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "order-query-service",
+  "projectType": "application",
+  "sourceRoot": "apps/order-query-service/src",
+  "tags": ["scope:order", "type:app", "lang:java"],
+  "targets": {
+    "build": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "javaShared"],
+      "outputs": ["{projectRoot}/target/order-query-service-*.jar"],
+      "options": {
+        "task": "package -B -DskipTests"
+      }
+    },
+    "test": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["build"],
+      "inputs": ["default", "javaShared"],
+      "outputs": [
+        "{projectRoot}/target/surefire-reports",
+        "{projectRoot}/target/site/jacoco",
+        "{projectRoot}/target/jacoco.exec"
+      ],
+      "options": {
+        "task": "test -B"
+      }
+    },
+    "integration-test": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["test"],
+      "inputs": ["default", "javaShared", "{workspaceRoot}/infra/sql/bm-schemas.sql"],
+      "outputs": ["{projectRoot}/target/failsafe-reports"],
+      "options": {
+        "task": "verify -B -DskipUnitTests"
+      }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/order-query-service/Dockerfile -t barriomarket/order-query-service:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/order-query-service/Dockerfile -t ${ECR_REGISTRY}/barriomarket/order-query-service:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}
