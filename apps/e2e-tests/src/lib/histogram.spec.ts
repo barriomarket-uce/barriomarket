@@ -41,6 +41,23 @@ describe('parseHistogram', () => {
     });
   });
 
+  it('keeps only the series with the selected labels', () => {
+    const text = [
+      'p_bucket{topic="order-events",le="0.5"} 4',
+      'p_bucket{topic="fleet-events",le="0.5"} 1',
+      'p_bucket{topic="order-events",le="+Inf"} 5',
+      'p_bucket{topic="fleet-events",le="+Inf"} 1',
+      'p_count{topic="order-events"} 5',
+      'p_count{topic="fleet-events"} 1',
+    ].join('\n');
+    expect(parseHistogram(text, 'p', { topic: 'order-events' })?.count).toBe(5);
+    expect(parseHistogram(text, 'p', { topic: 'fleet-events' })?.buckets).toEqual([
+      { le: 0.5, count: 1 },
+      { le: Number.POSITIVE_INFINITY, count: 1 },
+    ]);
+    expect(parseHistogram(text, 'p', { topic: 'billing-events' })).toBeUndefined();
+  });
+
   it('returns undefined when the metric is absent', () => {
     expect(parseHistogram(EXPOSITION, 'missing_metric')).toBeUndefined();
   });
