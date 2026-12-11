@@ -695,7 +695,7 @@ Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección
 ### 4.4 Consumo real
 
 - Acumulado estimado (`cost-meter.sh report`): **USD 1.46** (5 sesiones, 6.30 h) / tope interno USD 20.00
-- Saldo del Learner Lab: **USD 49.70** disponibles al 2026-12-09 ("Used $0.3 of $50"), después de la sesión 2 y del `bootstrap.sh` de BM-28. Al cerrar la sesión 3 (2026-12-10, BM-30) seguía en **USD 49.70** ("Used $0.3 of $50"), todavía sin reflejar esa sesión (USD 0.38 estimados). Al cerrar la sesión 4 (2026-12-10, BM-32) seguía en **USD 49.70** ("Used $0.3 of $50"), sin reflejar las sesiones 3 y 4 (USD 0.62 estimados entre ambas). El Learner Lab actualiza el saldo con varias horas de retraso; la cifra de referencia es la de `cost-meter.sh` (USD 1.07 acumulado).
+- Saldo del Learner Lab: **USD 49.70** disponibles al 2026-12-09 ("Used $0.3 of $50"), después de la sesión 2 y del `bootstrap.sh` de BM-28. Al cerrar la sesión 3 (2026-12-10, BM-30) seguía en **USD 49.70** ("Used $0.3 of $50"), todavía sin reflejar esa sesión (USD 0.38 estimados). Al cerrar la sesión 4 (2026-12-10, BM-32) seguía en **USD 49.70** ("Used $0.3 of $50"), sin reflejar las sesiones 3 y 4 (USD 0.62 estimados entre ambas). El Learner Lab actualiza el saldo con varias horas de retraso; la cifra de referencia es la de `cost-meter.sh` (USD 1.07 acumulado). Al cerrar la sesión 5 (2026-12-11, BM-35) el Learner Lab mostraba **USD 49.40** disponibles ("Used $0.6 of $50"); `cost-meter.sh` estima USD 1.46 acumulados, así que el saldo oficial sigue con retraso respecto de las sesiones 3 a 5.
 - Lambda, Glue y Athena (BM-28) no tienen costo en reposo; la prueba en vivo del 2026-12-09 escaneó 116 bytes en Athena.
 
 ---
