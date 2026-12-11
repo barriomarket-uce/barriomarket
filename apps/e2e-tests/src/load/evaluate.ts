@@ -6,7 +6,25 @@ export const LIMITS = {
   dispatchP99Seconds: 1,
   httpFailedRate: 0.01,
   httpP95Ms: 500,
+  /**
+   * REQ-16 / ADR-003: p95 of order_projection_lag_seconds (Kafka record timestamp to the commit of
+   * the read model in order-query-service) below 500 ms.
+   */
+  projectionLagP95Seconds: 0.5,
 } as const;
+
+/** Topics projected by order-query-service, reported one by one. */
+export const PROJECTED_TOPICS = ['order-events', 'order-ready-topic', 'fleet-events'] as const;
+
+/** Histograms read from /actuator/prometheus of order-query-service. */
+export interface ProjectionObservation {
+  /** order_projection_lag_seconds of every topic (gated). */
+  lag: Histogram | undefined;
+  /** order_projection_lag_seconds per topic (reported). */
+  lagByTopic: Partial<Record<(typeof PROJECTED_TOPICS)[number], Histogram>>;
+  /** order_projection_end_to_end_seconds: occurredAt to commit (reported, never gated). */
+  endToEnd: Histogram | undefined;
+}
 
 /** What the verifier gathered after k6. */
 export interface LoadObservation {
@@ -24,11 +42,14 @@ export interface LoadObservation {
   /** orderId of every DispatchFailed of the run. */
   failedOrders: Set<string>;
   dispatch: Histogram | undefined;
+  projection: ProjectionObservation;
 }
 
 export interface LoadVerdict {
   passed: boolean;
   dispatchP99Seconds: number;
+  projectionLagP95Seconds: number;
+  projectionEndToEndP95Seconds: number;
   missingAssignments: string[];
   problems: string[];
   markdown: string;
@@ -82,6 +103,10 @@ export function evaluateLoad(observation: LoadObservation): LoadVerdict {
   const problems: string[] = [];
   const missingAssignments = [...observation.readyOrders].filter((orderId) => !observation.assignedOrders.has(orderId)).sort();
   const dispatchP99Seconds = observation.dispatch ? histogramQuantile(0.99, observation.dispatch) : Number.NaN;
+  const { projection } = observation;
+  const p95 = (histogram: Histogram | undefined): number => (histogram ? histogramQuantile(0.95, histogram) : Number.NaN);
+  const projectionLagP95Seconds = p95(projection.lag);
+  const projectionEndToEndP95Seconds = p95(projection.endToEnd);
 
   if (observation.flowsCompleted === 0) problems.push('k6 completed no order flow');
   if (observation.readyOrders.size < observation.flowsCompleted) {
@@ -96,6 +121,13 @@ export function evaluateLoad(observation: LoadObservation): LoadVerdict {
   }
   if (!(dispatchP99Seconds < LIMITS.dispatchP99Seconds)) {
     problems.push(`p99 of dispatch_assignment_seconds is ${format(dispatchP99Seconds, 3)} s (limit < ${LIMITS.dispatchP99Seconds} s)`);
+  }
+  if (!projection.lag || projection.lag.count === 0) {
+    problems.push('order_projection_lag_seconds has no observations');
+  } else if (!(projectionLagP95Seconds < LIMITS.projectionLagP95Seconds)) {
+    problems.push(
+      `p95 of order_projection_lag_seconds is ${format(projectionLagP95Seconds, 3)} s (limit < ${LIMITS.projectionLagP95Seconds} s)`,
+    );
   }
   if (!(observation.httpFailedRate < LIMITS.httpFailedRate)) {
     problems.push(`http_req_failed is ${format(observation.httpFailedRate * 100, 2)}% (limit < 1%)`);
@@ -118,9 +150,16 @@ export function evaluateLoad(observation: LoadObservation): LoadVerdict {
     `| http_req_duration p95 | ${format(observation.httpP95Ms, 1)} ms | < ${LIMITS.httpP95Ms} ms |`,
     `| Orders ready / CourierAssigned / DispatchFailed | ${observation.readyOrders.size} / ${observation.assignedOrders.size} / ${observation.failedOrders.size} | all assigned |`,
     `| dispatch_assignment_seconds p99 (bucket interpolation, ${observation.dispatch?.count ?? 0} observations) | ${format(dispatchP99Seconds * 1000, 1)} ms | < ${LIMITS.dispatchP99Seconds * 1000} ms |`,
+    `| order_projection_lag_seconds p95 (${projection.lag?.count ?? 0} observations) | ${format(projectionLagP95Seconds * 1000, 1)} ms | < ${LIMITS.projectionLagP95Seconds * 1000} ms |`,
+    ...PROJECTED_TOPICS.map((topic) => {
+      const histogram = projection.lagByTopic[topic];
+      const value = histogram ? `${format(p95(histogram) * 1000, 1)} ms` : 'n/a';
+      return `| ↳ ${topic} (${histogram?.count ?? 0}) | ${value} | report only |`;
+    }),
+    `| order_projection_end_to_end_seconds p95, occurredAt to commit (${projection.endToEnd?.count ?? 0}) | ${format(projectionEndToEndP95Seconds * 1000, 1)} ms | report only |`,
     '',
     ...(passed ? [] : ['**Problems:**', '', ...problems.map((problem) => `- ${problem}`), '']),
   ].join('\n');
 
-  return { passed, dispatchP99Seconds, missingAssignments, problems, markdown };
+  return { passed, dispatchP99Seconds, projectionLagP95Seconds, projectionEndToEndP95Seconds, missingAssignments, problems, markdown };
 }

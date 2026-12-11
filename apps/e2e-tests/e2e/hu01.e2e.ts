@@ -4,9 +4,10 @@ import { DISPATCH_AREA, loadConfig } from '../src/lib/config.js';
 import { EventCollector, type CollectedEvent } from '../src/lib/event-collector.js';
 import { randomPoint } from '../src/lib/geo.js';
 import { customer, newOrderRequest, OrderClient, type OrderStep } from '../src/lib/order-client.js';
+import { OrderQueryClient } from '../src/lib/order-query-client.js';
 
-// HU-01 end to end across order-command-service, Kafka + Apicurio and fleet-dispatch-engine, with
-// courier-sim answering the offers. Preconditions in README.md.
+// HU-01 end to end across order-command-service, Kafka + Apicurio, fleet-dispatch-engine and
+// order-query-service, with courier-sim answering the offers. Preconditions in README.md.
 
 const ORDER_EVENTS = 'order-events';
 const ORDER_READY = 'order-ready-topic';
@@ -22,6 +23,7 @@ const center = { lat: DISPATCH_AREA.centerLat, lon: DISPATCH_AREA.centerLon };
 let collector: EventCollector;
 let tenantId: string;
 let orders: OrderClient;
+let reads: OrderQueryClient;
 
 function ofType(events: CollectedEvent[], type: string): CollectedEvent[] {
   return events.filter((event) => event.eventType === type);
@@ -55,12 +57,17 @@ beforeAll(async () => {
   if (!health?.ok) {
     throw new Error(`order-command-service is not ready at ${config.orderBaseUrl}; start the Compose stack first (README.md)`);
   }
+  const queryHealth = await fetch(`${config.orderQueryBaseUrl}/actuator/health/readiness`).catch(() => undefined);
+  if (!queryHealth?.ok) {
+    throw new Error(`order-query-service is not ready at ${config.orderQueryBaseUrl}; start the Compose stack first (README.md)`);
+  }
 });
 
 beforeEach(async () => {
   // A new tenant per case: no case depends on data written by another one.
   tenantId = randomUUID();
   orders = new OrderClient(config.orderBaseUrl, tenantId);
+  reads = new OrderQueryClient(config.orderQueryBaseUrl, tenantId);
   collector = await EventCollector.start({
     brokers: config.kafkaBrokers,
     schemaRegistryUrl: config.schemaRegistryUrl,
@@ -86,6 +93,22 @@ describe('HU-01 order to courier assignment', () => {
     );
     expect(assigned.receivedAt - readyAt).toBeLessThan(ASSIGNMENT_BUDGET_MS);
     expect(assigned.value['courierId']).toEqual(expect.stringMatching(/^sim-courier-\d{3}$/));
+
+    // BM-34: the read model shows the assignment to the customer within the same 5 s budget (eventual
+    // consistency: poll), and another customer of the tenant gets 404, not 403.
+    const view = await reads.waitFor(
+      orderId,
+      customer(),
+      (order) => order.status === 'ASSIGNED',
+      Math.max(0, readyAt + ASSIGNMENT_BUDGET_MS - Date.now()),
+    );
+    expect(view.status, 'GET /api/v1/orders/{id} as the customer').toBe(200);
+    expect(view.body?.status).toBe('ASSIGNED');
+    expect(view.body?.courierId).toBe(assigned.value['courierId']);
+    expect(view.body?.customerId).toBe(customer().userId);
+    expect(Date.now() - readyAt).toBeLessThan(ASSIGNMENT_BUDGET_MS);
+    const stranger = await reads.get(orderId, customer('e2e-other-customer'));
+    expect(stranger.status, 'GET by another customer').toBe(404);
 
     const ready = await waitForOrderEvent(orderId, ORDER_READY, 'OrderReadyForPickup');
     await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderAccepted');

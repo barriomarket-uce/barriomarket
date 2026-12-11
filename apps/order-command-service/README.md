@@ -4,7 +4,8 @@ Write side of the **Core Order** bounded context (CQRS): checkout and the order 
 Every change stores the order and its domain event in the same PostgreSQL transaction
 (**transactional outbox**); a relay publishes the events to Kafka as Avro records registered in
 Apicurio. Reads (order history, order status) belong to `order-query-service`, so this API has no
-`GET` endpoints.
+`GET` endpoints: behind Kong, `GET /api/v1/orders…` goes to that service and every other method
+of the path comes here (ADR-010).
 
 - Java 21, Spring Boot 3.5.16, Maven Wrapper 3.9.16 (`mvnw` at the repository root)
 - PostgreSQL 16, schema `order_write` (role `svc_order_cmd`, created by `infra/sql/bm-schemas.sql`)
@@ -149,6 +150,8 @@ per tenant with its status and `tenantVersion`):
   deserialized is logged at WARN and skipped. Any other error (database down, timeouts) is retried
   with exponential backoff (0.5 s doubling up to 30 s) without limit, and the record is never
   skipped: losing a `TenantSuspended` would silently break the rule. The partition waits meanwhile.
+  The handler is shared with `order-query-service` through
+  [`libs/java/kafka-consumer`](../../libs/java/kafka-consumer).
 
 ## Tracing
 

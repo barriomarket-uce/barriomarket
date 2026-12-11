@@ -13,6 +13,16 @@ const FAST: Histogram = {
   sum: 7,
 };
 
+const PROJECTION_FAST: Histogram = {
+  buckets: [
+    { le: 0.05, count: 80 },
+    { le: 0.1, count: 100 },
+    { le: Number.POSITIVE_INFINITY, count: 100 },
+  ],
+  count: 100,
+  sum: 4,
+};
+
 function observation(overrides: Partial<LoadObservation> = {}): LoadObservation {
   const orders = new Set(Array.from({ length: 100 }, (_, i) => `order-${i}`));
   return {
@@ -27,6 +37,7 @@ function observation(overrides: Partial<LoadObservation> = {}): LoadObservation 
     assignedOrders: new Set(orders),
     failedOrders: new Set(),
     dispatch: FAST,
+    projection: { lag: PROJECTION_FAST, lagByTopic: { 'fleet-events': PROJECTION_FAST }, endToEnd: FAST },
     ...overrides,
   };
 }
@@ -108,6 +119,28 @@ describe('evaluateLoad', () => {
     expect(verdict.passed).toBe(false);
     expect(verdict.problems).toHaveLength(4);
     expect(verdict.problems.join('\n')).toMatch(/DispatchFailed[\s\S]*dispatch_assignment_seconds[\s\S]*http_req_failed[\s\S]*http_req_duration/);
+  });
+
+  it('gates the projection lag p95 and only reports the end-to-end p95', () => {
+    const slow: Histogram = { buckets: [{ le: 0.5, count: 50 }, { le: 1, count: 100 }, { le: Number.POSITIVE_INFINITY, count: 100 }], count: 100, sum: 60 };
+
+    const reportOnly = evaluateLoad(observation({ projection: { lag: PROJECTION_FAST, lagByTopic: {}, endToEnd: slow } }));
+    expect(reportOnly.passed).toBe(true);
+    // rank 95 in (0.05, 0.1] with 20 observations: 0.05 + 0.05 * 15/20
+    expect(reportOnly.projectionLagP95Seconds).toBeCloseTo(0.0875, 10);
+    expect(reportOnly.projectionEndToEndP95Seconds).toBeCloseTo(0.95, 10);
+    expect(reportOnly.markdown).toMatch(/order_projection_end_to_end_seconds p95.*950\.0 ms \| report only/);
+    expect(reportOnly.markdown).toContain('| ↳ fleet-events (0) | n/a | report only |');
+
+    const gated = evaluateLoad(observation({ projection: { lag: slow, lagByTopic: {}, endToEnd: FAST } }));
+    expect(gated.passed).toBe(false);
+    expect(gated.problems).toEqual(['p95 of order_projection_lag_seconds is 0.950 s (limit < 0.5 s)']);
+  });
+
+  it('fails without projection observations', () => {
+    expect(evaluateLoad(observation({ projection: { lag: undefined, lagByTopic: {}, endToEnd: undefined } })).problems).toEqual([
+      'order_projection_lag_seconds has no observations',
+    ]);
   });
 
   it('fails without dispatch observations', () => {

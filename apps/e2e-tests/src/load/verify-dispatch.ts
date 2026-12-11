@@ -4,9 +4,13 @@
 //   2. reads order-ready-topic and fleet-events from the beginning and keeps the events of the run
 //      (tenantId prefix load-<runId>-), waiting up to VERIFY_TIMEOUT_MS (60 s) for the assignments;
 //   3. reads /metrics of fleet-dispatch-engine (FLEET_METRICS_URL) and computes the p99 of
-//      dispatch_assignment_seconds by bucket interpolation.
+//      dispatch_assignment_seconds by bucket interpolation;
+//   4. reads /actuator/prometheus of order-query-service (ORDER_QUERY_METRICS_URL) and computes the
+//      p95 of order_projection_lag_seconds (in total and per topic) and of
+//      order_projection_end_to_end_seconds (BM-34, ADR-003).
 // It fails if a ready order has no CourierAssigned, if any order ends in DispatchFailed, if the
-// p99 is 1 s or more, or if the k6 thresholds were broken. The Markdown report goes to stdout,
+// dispatch p99 is 1 s or more, if the projection lag p95 is 500 ms or more, or if the k6
+// thresholds were broken. The end-to-end p95 is only reported. The Markdown report goes to stdout,
 // to dispatch-report.md at the repository root and, in GitHub Actions, to the job summary.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -14,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.js';
 import { EventCollector } from '../lib/event-collector.js';
 import { parseHistogram } from '../lib/histogram.js';
-import { evaluateLoad, readK6Summary, type LoadObservation } from './evaluate.js';
+import { evaluateLoad, PROJECTED_TOPICS, readK6Summary, type LoadObservation } from './evaluate.js';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -49,16 +53,27 @@ async function main(): Promise<number> {
     await collector.stop();
   }
 
-  const metrics = await fetch(config.fleetMetricsUrl).then((response) => {
-    if (!response.ok) throw new Error(`GET ${config.fleetMetricsUrl}: ${response.status}`);
-    return response.text();
-  });
+  const scrape = (url: string): Promise<string> =>
+    fetch(url).then((response) => {
+      if (!response.ok) throw new Error(`GET ${url}: ${response.status}`);
+      return response.text();
+    });
+  const metrics = await scrape(config.fleetMetricsUrl);
+  // The projection may still be applying the last events when the assignments are already in Kafka.
+  const projectionMetrics = await waitForProjection(scrape, config.orderQueryMetricsUrl, k6.flowsCompleted, timeoutMs);
   const observation: LoadObservation = {
     ...k6,
     readyOrders: ofRun('OrderReadyForPickup'),
     assignedOrders: ofRun('CourierAssigned'),
     failedOrders: ofRun('DispatchFailed'),
     dispatch: parseHistogram(metrics, 'dispatch_assignment_seconds'),
+    projection: {
+      lag: parseHistogram(projectionMetrics, 'order_projection_lag_seconds'),
+      lagByTopic: Object.fromEntries(
+        PROJECTED_TOPICS.map((topic) => [topic, parseHistogram(projectionMetrics, 'order_projection_lag_seconds', { topic })]),
+      ),
+      endToEnd: parseHistogram(projectionMetrics, 'order_projection_end_to_end_seconds'),
+    },
   };
   const verdict = evaluateLoad(observation);
 
@@ -70,6 +85,25 @@ async function main(): Promise<number> {
   const jobSummary = process.env['GITHUB_STEP_SUMMARY'];
   if (jobSummary) appendFileSync(jobSummary, `${verdict.markdown}\n`);
   return verdict.passed ? 0 : 1;
+}
+
+/**
+ * Scrapes order-query-service until fleet-events has at least one projected event per completed
+ * flow (the CourierAssigned of the run) or the timeout passes, and returns the last scrape.
+ */
+async function waitForProjection(
+  scrape: (url: string) => Promise<string>,
+  url: string,
+  flows: number,
+  timeoutMs: number,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let text = await scrape(url);
+  while ((parseHistogram(text, 'order_projection_lag_seconds', { topic: 'fleet-events' })?.count ?? 0) < flows && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 500));
+    text = await scrape(url);
+  }
+  return text;
 }
 
 main().then(

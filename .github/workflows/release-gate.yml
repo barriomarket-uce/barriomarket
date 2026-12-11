@@ -1,7 +1,8 @@
 # Release gate for qa -> main (BM-26, docs/testing-strategy.md). Two jobs run against the local
 # Docker Compose stack (infra + apps profiles) with the courier simulator of fleet-dispatch-engine:
 #   e2e   HU-01 end-to-end cases (nx run e2e-tests:e2e), 20 simulated couriers
-#   load  k6 (infra/k6/order-dispatch-load.js) + dispatch check (nx run e2e-tests:load-verify),
+#   load  k6 (infra/k6/order-dispatch-load.js) + dispatch and projection check
+#         (nx run e2e-tests:load-verify: fleet p99 < 1 s, order-query projection lag p95 < 500 ms),
 #         200 simulated couriers: without TripCompleted (H3) each courier takes a single trip
 # "e2e" and "load" are meant to be required checks of the main branch protection.
 # Pushes to qa run the gate before the release PR is opened; workflow_dispatch runs it on any branch.

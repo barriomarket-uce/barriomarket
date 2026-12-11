@@ -24,8 +24,10 @@
   <modules>
     <module>libs/java/outbox</module>
     <module>libs/java/web-identity</module>
+    <module>libs/java/kafka-consumer</module>
     <module>apps/order-command-service</module>
     <module>apps/auth-tenant-service</module>
+    <module>apps/order-query-service</module>
   </modules>
 
   <properties>
@@ -86,6 +88,11 @@
       <dependency>
         <groupId>ec.barriomarket</groupId>
         <artifactId>shared-web-identity</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>ec.barriomarket</groupId>
+        <artifactId>shared-kafka-consumer</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

@@ -5,8 +5,12 @@
 //
 //   node scripts/academy/test-kong-gateway.mjs
 //
-// Requires Docker. Uses host ports 18000 (Kong proxy) and an ephemeral port for the echo
-// upstream, reached from the container through host.docker.internal.
+// Two routes share /api/v1/orders as in the cluster (ADR-010): GET goes to order-query-service
+// (route with methods: [GET], the Ingress annotation konghq.com/methods) and every other method to
+// order-command-service. Each upstream is an echo server that answers with its own name.
+//
+// Requires Docker. Uses host port 18000 (Kong proxy) and two ephemeral ports for the echo
+// upstreams, reached from the container through host.docker.internal.
 import { execFileSync } from 'node:child_process';
 import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -76,37 +80,38 @@ async function call(token, headers = {}) {
   return { status: response.status, body, headers: response.headers };
 }
 
-function startEcho() {
+function startEcho(service) {
   return new Promise((resolve) => {
     const server = createServer((request, response) => {
       response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify({ headers: request.headers }));
+      response.end(JSON.stringify({ service, method: request.method, headers: request.headers }));
     });
     server.listen(0, '0.0.0.0', () => resolve(server));
   });
 }
 
-function declarativeConfig(upstreamPort) {
+function declarativeConfig(commandPort, queryPort) {
   const plugins = Object.values(pluginConfigs(API_CLIENT, ADMIN_CLIENT)).map(({ plugin, config }) => ({
     name: plugin,
     config,
   }));
+  const routePlugins = [
+    ...plugins,
+    { name: 'cors', config: { origins: [CORS_ORIGIN], credentials: false, max_age: 600 } },
+  ];
   return {
     _format_version: '3.0',
     services: [
       {
         name: 'order-command-service',
-        url: `http://host.docker.internal:${upstreamPort}`,
+        url: `http://host.docker.internal:${commandPort}`,
+        routes: [{ name: 'orders', paths: ['/api/v1/orders'], strip_path: false, plugins: routePlugins }],
+      },
+      {
+        name: 'order-query-service',
+        url: `http://host.docker.internal:${queryPort}`,
         routes: [
-          {
-            name: 'orders',
-            paths: ['/api/v1/orders'],
-            strip_path: false,
-            plugins: [
-              ...plugins,
-              { name: 'cors', config: { origins: [CORS_ORIGIN], credentials: false, max_age: 600 } },
-            ],
-          },
+          { name: 'orders-read', paths: ['/api/v1/orders'], methods: ['GET'], strip_path: false, plugins: routePlugins },
         ],
       },
     ],
@@ -139,9 +144,13 @@ async function waitForKong() {
 }
 
 async function run() {
-  const echo = await startEcho();
+  const echo = await startEcho('order-command-service');
+  const queryEcho = await startEcho('order-query-service');
   const dir = mkdtempSync(join(tmpdir(), 'bm-kong-'));
-  writeFileSync(join(dir, 'kong.json'), JSON.stringify(declarativeConfig(echo.address().port), null, 2));
+  writeFileSync(
+    join(dir, 'kong.json'),
+    JSON.stringify(declarativeConfig(echo.address().port, queryEcho.address().port), null, 2),
+  );
   try {
     execFileSync('docker', [
       'run', '-d', '--name', CONTAINER, '-p', `${PROXY_PORT}:8000`,
@@ -168,6 +177,19 @@ async function run() {
     check('X-User-Id comes from sub', seen['x-user-id'] === sub, seen['x-user-id']);
     check('X-User-Groups comes from cognito:groups', seen['x-user-groups'] === 'CUSTOMER', seen['x-user-groups']);
     check('X-User-Scope comes from scope', seen['x-user-scope'] === 'aws.cognito.signin.user.admin');
+    check('POST /api/v1/orders/... -> order-command-service', valid.body?.service === 'order-command-service', valid.body?.service);
+
+    const reader = sign(accessClaims({ sub }));
+    for (const path of [`/api/v1/orders/${randomUUID()}`, '/api/v1/orders?status=ASSIGNED']) {
+      const read = await fetch(`${PROXY}${path}`, { headers: { Authorization: `Bearer ${reader}` } });
+      const body = await read.json().catch(() => undefined);
+      check(`GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} -> order-query-service`, read.status === 200 && body?.service === 'order-query-service', `status ${read.status}, ${body?.service}`);
+      check(`GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} carries the identity headers`, body?.headers?.['x-user-id'] === sub && body?.headers?.['x-tenant-id'] === TENANT);
+    }
+    const anonymousRead = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`);
+    check('GET without token -> 401', anonymousRead.status === 401);
+    const create = await fetch(`${PROXY}/api/v1/orders`, { method: 'POST', headers: { Authorization: `Bearer ${reader}` } });
+    check('POST /api/v1/orders -> order-command-service', (await create.json())?.service === 'order-command-service');
 
     const multi = await call(sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER', 'TENANT_STAFF'] })));
     check('several groups are comma separated', multi.body?.headers?.['x-user-groups'] === 'TENANT_OWNER,TENANT_STAFF');
@@ -197,6 +219,11 @@ async function run() {
       headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' },
     });
     check('CORS preflight from the dev origin', preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+    const readPreflight = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`, {
+      method: 'OPTIONS',
+      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
+    });
+    check('CORS preflight of a GET', readPreflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${readPreflight.status}`);
 
     await new Promise((r) => setTimeout(r, 1100));
     const token = sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER'] }));
@@ -212,6 +239,7 @@ async function run() {
     }
     execFileSync('docker', ['rm', '-f', CONTAINER], { stdio: 'ignore' });
     echo.close();
+    queryEcho.close();
     rmSync(dir, { recursive: true, force: true });
   }
   const failed = results.filter((r) => !r.ok).length;

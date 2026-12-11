@@ -22,9 +22,14 @@ function parseNumber(text: string): number {
 
 /**
  * Reads a histogram from the Prometheus text exposition format. Series with other labels are
- * added up per bucket, like sum by (le) in PromQL. Returns undefined if the metric is absent.
+ * added up per bucket, like sum by (le) in PromQL; with where, only the series whose labels have
+ * those values count. Returns undefined if the metric (or the selected series) is absent.
  */
-export function parseHistogram(exposition: string, metric: string): Histogram | undefined {
+export function parseHistogram(
+  exposition: string,
+  metric: string,
+  where: Record<string, string> = {},
+): Histogram | undefined {
   const byLe = new Map<number, number>();
   let count = 0;
   let sum = 0;
@@ -34,6 +39,7 @@ export function parseHistogram(exposition: string, metric: string): Histogram | 
     const match = SAMPLE.exec(line.trim());
     if (!match) continue;
     const [, name, labels, rawValue] = match;
+    if (Object.entries(where).some(([label, wanted]) => labelValue(labels, label) !== wanted)) continue;
     const value = parseNumber(rawValue);
     if (name === `${metric}_bucket`) {
       const le = labelValue(labels, 'le');

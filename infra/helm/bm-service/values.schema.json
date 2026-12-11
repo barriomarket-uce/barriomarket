@@ -91,6 +91,11 @@
             }
           }
         },
+        "methods": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] }
+        },
         "plugins": {
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }

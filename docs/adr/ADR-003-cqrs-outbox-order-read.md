@@ -1,7 +1,7 @@
 # ADR-003 — CQRS con Transactional Outbox en Core Order y modelo de lectura en el esquema `order_read`
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (relevo del outbox fijado el 2026-12-10, BM-23)
+- **Fecha:** 2026-11-17 (relevo del outbox fijado el 2026-12-10, BM-23; lado de lectura implementado el 2026-12-10, BM-34)
 - **Requerimientos relacionados:** REQ-16, REQ-11
 
 ## Contexto
@@ -21,9 +21,35 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
   6. `delivery.timeout.ms` + `max.block.ms` (15 s + 5 s) se mantienen por debajo del timeout de la transacción (30 s), y se valida al arrancar.
   7. Una tarea programada borra por lotes los eventos publicados hace más de 7 días.
   8. Que Kafka no esté disponible no afecta la readiness del servicio: el outbox absorbe la caída.
-- **Lectura:** `order-query-service` mantiene una proyección propia en el esquema **`order_read`** de la misma RDS (rol `svc_order_qry`) mediante `PostgresOrderReadModelAdapter` (perfil Spring `academy`), con índices GIN para búsqueda por texto; el estado actual del pedido se cachea en Redis in-cluster (TTL 24 h).
-- **Idempotencia de consumidores:** tabla `processed_events(event_id PK)` o clave Redis `SETNX` con TTL de 7 días.
+- **Lectura:** `order-query-service` mantiene una proyección propia en el esquema **`order_read`** de la misma RDS (rol `svc_order_qry`), alimentada por `order-events`, `order-ready-topic` y `fleet-events`. El detalle está en [Lado de lectura (BM-34)](#lado-de-lectura-bm-34).
+- **Idempotencia de consumidores:** la proyección es idempotente por versión (`orderVersion` del pedido y versión del trip), sin tabla `processed_events`. Los consumidores que no tengan una versión monótona usan `processed_events(event_id PK)` o una clave Redis `SETNX` con TTL de 7 días.
 - **Consistencia:** eventual en lectura, con objetivo de retraso de proyección p95 < 500 ms; el cliente recibe los cambios por WebSocket (ADR-006).
+
+### Lado de lectura (BM-34)
+
+- **Tabla única desnormalizada** `order_read.orders`, una fila por pedido: datos del pedido (líneas en `jsonb`, importes, pickup y dropoff), `order_status` y `order_version`, asignación (`courier_id`, `trip_id`, `trip_version`, `assigned_at`, falla de despacho) y el instante de cada transición. Acceso con `JdbcClient` de Spring, sin JPA: la tabla es un documento por pedido y no hay grafo de entidades. Migraciones con Flyway (`create-schemas=false`; esquema y rol los crea `bm-schemas.sql`).
+- **Aplicación de un evento:** una transacción READ COMMITTED por evento. `INSERT … ON CONFLICT DO NOTHING` crea la fila si falta, `SELECT … FOR UPDATE` la bloquea, el dominio (`OrderView`) aplica la regla y la fila se guarda solo si cambió. El bloqueo serializa los tres consumidores, que pueden tocar el mismo pedido a la vez desde particiones distintas, así que la comparación de versión es atómica.
+- **Reglas** (en el dominio, probadas con las 120 permutaciones de llegada del ciclo de vida):
+  1. Los hechos inmutables (datos de `OrderCreated` y el instante de cada transición) se completan si faltan, en cualquier orden de llegada.
+  2. El estado del pedido cambia solo si el `orderVersion` del evento es mayor que el guardado. Los eventos repetidos o atrasados no cambian nada.
+  3. Los eventos de fleet cambian solo las columnas de asignación, y solo con una versión de trip mayor. Nunca tocan las columnas del pedido.
+  4. El estado expuesto es **derivado**: `ASSIGNED` si el estado del pedido es `READY_FOR_PICKUP` y hay repartidor; si no, el estado del pedido. Un pedido `CANCELLED` nunca vuelve a `ASSIGNED`, y un `CourierAssigned` que llega antes del `OrderReadyForPickup` se refleja cuando llega este.
+  5. `DispatchFailed` se guarda como dato (motivo, ofertas e instante); no cambia el estado.
+  6. Un evento de fleet que llega antes de `OrderCreated` crea una **fila parcial** (sin cliente). La API nunca la devuelve (404), y `OrderCreated` la completa sin pisar la asignación.
+- **Consumidor:** grupo propio `order-query-service-projection`, `auto.offset.reset=earliest` y commit manual. Solo se saltan los registros que no se pueden deserializar; cualquier otro error se reintenta sin límite (backoff de 0,5 s a 30 s). Saltar un evento válido dejaría la proyección mal para siempre. Esta regla la comparten `order-command-service` (`tenant-events`) y `order-query-service` mediante la librería `libs/java/kafka-consumer`.
+- **API:** `GET /api/v1/orders/{id}` y `GET /api/v1/orders` con filtros de estado y rango de fechas y paginación **keyset** por `(created_at DESC, order_id DESC)`, con un cursor opaco. Un `CUSTOMER` ve solo sus pedidos y `TENANT_OWNER`/`TENANT_STAFF` los de su tenant. Lo que el lector no puede ver responde 404, igual que lo inexistente. Kong enruta los GET a este servicio y el resto de métodos a `order-command-service` (ADR-010).
+- **Índices:** `(tenant_id, status, created_at DESC, order_id DESC)` para el filtro por estado, `(tenant_id, customer_id, created_at DESC, order_id DESC)` para la lista del cliente y `(tenant_id, created_at DESC, order_id DESC)` para la lista sin filtro del comercio. Este último no estaba en la tarea, pero sin él la consulta más común del comercio recorrería el índice por estado.
+
+### Métricas del lado de lectura y gate de REQ-16
+
+| Métrica | Mide | Uso |
+|---|---|---|
+| `order_projection_lag_seconds{topic}` | Del *timestamp* del registro Kafka al commit de la proyección | **Gate de release:** p95 < 500 ms |
+| `order_projection_end_to_end_seconds{topic}` | Del `occurredAt` del evento (commit en `order_write`) al commit de la proyección | Solo se reporta en el *job summary* |
+
+Las dos son histogramas con *buckets* fijos de 5 ms a 10 s, registradas después del commit e interpoladas como `dispatch_assignment_seconds`.
+
+**Por qué el gate usa la primera:** mide solo el tramo que controla este servicio (consumo, transacción y commit), igual que `dispatch_assignment_seconds` en fleet. La segunda suma la espera del relevo del outbox de `order-command-service`: hasta un ciclo de 500 ms más el envío. Con ella, el objetivo de 500 ms dependería de un parámetro de otro servicio y fallaría por diseño aunque la proyección fuera instantánea. Se reporta para ver el retraso que percibe el usuario. Si su p95 supera 1 s, se anota en `docs/PROGRESS.md` como dato para decidir si se baja el intervalo del relevo.
 - **Sagas:** coreografía para el checkout (`OrderCreated → StockReserved → PaymentCaptured → OrderPaid`) con compensaciones `StockReleased` y `PaymentRefunded`.
 
 ## Alternativas consideradas
@@ -31,6 +57,11 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
 - **Modelo de lectura en Amazon OpenSearch / Elasticsearch (`order_read_idx`):** descartada. OpenSearch no está disponible en el Learner Lab y un clúster Elasticsearch in-cluster no cabe en el presupuesto de memoria de nodos t3.medium (§13.4). El esquema `order_read` conserva la separación CQRS sin un almacén adicional.
 - **Modelo único CRUD para lectura y escritura:** descartada. Mezcla invariantes de la máquina de estados con consultas de listado y búsqueda, y no satisface REQ-16.
 - **Publicar en Kafka directamente desde el caso de uso (dual write):** descartada. Una caída entre el commit y la publicación deja la base y los eventos inconsistentes.
+- **Búsqueda por texto con índices GIN (`pg_trgm`/`tsvector`) en `order_read`:** no se implementa (YAGNI). Ningún requerimiento ni historia pide buscar pedidos por texto; los listados se filtran por estado y fechas. Se agrega con una migración si aparece el caso de uso.
+- **Caché Redis del estado del pedido (TTL 24 h):** no se implementa (YAGNI). La lectura por clave primaria en `order_read` ya responde en milisegundos, y una caché añadiría invalidación y otro camino de consistencia eventual.
+- **`processed_events` o `SETNX` en la proyección:** no se usa. La condición de versión bajo el bloqueo de la fila ya hace idempotente cada evento, sin una escritura extra por evento.
+- **`PostgresOrderReadModelAdapter` con JPA (diseño de referencia):** sustituido por `JdbcOrderViewStore` con `JdbcClient`. La proyección necesita `INSERT … ON CONFLICT`, `FOR UPDATE` y consultas *keyset* dinámicas; con JPA serían consultas nativas de todos modos.
+- **Gate de REQ-16 sobre el tiempo de extremo a extremo (`occurredAt` → proyección):** descartado; ver [Métricas del lado de lectura](#métricas-del-lado-de-lectura-y-gate-de-req-16).
 - **Orquestador de sagas:** descartado por KISS; la coreografía basta para el flujo de checkout (§5.3).
 - **Relevo con Debezium / Kafka Connect (CDC sobre el WAL):** descartado. Un clúster de Kafka Connect no cabe en el presupuesto de memoria de QA (§13.4: quedan ≈ 1,4 GiB para microservicios) y exige replicación lógica en la RDS, un componente más que operar en cada ciclo efímero.
 - **`SELECT … FOR UPDATE SKIP LOCKED` con varias réplicas publicando:** descartado. Reparte las filas entre réplicas que envían en paralelo, así que dos eventos del mismo pedido pueden llegar a Kafka fuera de orden. El *advisory lock* mantiene un único publicador y el orden por `id`; el rendimiento de una réplica basta para el volumen del proyecto.
@@ -51,3 +82,5 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
 - **Bloqueo en cabeza (*head-of-line*):** un evento que no se puede publicar (por ejemplo, rechazado por el registry) detiene el relevo, porque las filas siguientes no se saltan para no romper el orden. La señal es el gauge `outbox_backlog_events` (con `attempts` y `last_error` de la fila); requiere intervención manual.
 - Un solo publicador limita el rendimiento del relevo al de una réplica; las demás réplicas solo atienden la API.
 - La tabla `outbox_events` crece con el tráfico hasta la limpieza programada (retención de 7 días).
+- Un GET justo después de un comando puede devolver 404 o el estado anterior. Se documenta en el OpenAPI y en el README de `order-query-service`, y los clientes (E2E y smoke) consultan con sondeo.
+- Un error transitorio persistente (por ejemplo, la RDS caída) detiene la partición afectada hasta que se recupera. Es preferible a perder eventos, y se ve en el aumento de `order_projection_lag_seconds`.

@@ -1,8 +1,8 @@
 # e2e-tests
 
 End-to-end and load verification of **HU-01** (order → courier assignment) and of tenant suspension
-across several services running in Docker Compose: `order-command-service`, `auth-tenant-service`,
-Kafka + Apicurio, `fleet-dispatch-engine` and the courier simulator
+across several services running in Docker Compose: `order-command-service`, `order-query-service`,
+`auth-tenant-service`, Kafka + Apicurio, `fleet-dispatch-engine` and the courier simulator
 (`apps/fleet-dispatch-engine/cmd/courier-sim`). These checks are the release gate
 for `qa → main` (`.github/workflows/release-gate.yml`, jobs `e2e` and `load`); see
 `docs/testing-strategy.md`.
@@ -20,7 +20,7 @@ for `qa → main` (`.github/workflows/release-gate.yml`, jobs `e2e` and `load`);
 | `typecheck` | `tsc --noEmit` | no |
 | `test` | unit tests of the helpers (`src/**/*.spec.ts`); depends on `typecheck` | no |
 | `e2e` | E2E cases (`e2e/*.e2e.ts`); JUnit report in `reports/e2e-junit.xml` | yes |
-| `load-verify` | checks the dispatch side of a k6 run (`src/load/verify-dispatch.ts`) | yes |
+| `load-verify` | checks the dispatch and projection side of a k6 run (`src/load/verify-dispatch.ts`) | yes |
 
 `e2e` and `load-verify` are not part of the `affected` CI job (it runs `lint test integration-test
 build` only). Neither target starts the stack or the simulator: they expect them running.
@@ -34,6 +34,9 @@ the case started, so it does not depend on data written by other tests.
   that `orderId` arrives on `fleet-events` less than 5 s after the `ready` response, and
   `OrderCreated`, `OrderPaid`, `OrderAccepted` (`order-events`, same partition, in offset order) and
   `OrderReadyForPickup` (`order-ready-topic`) have increasing `orderVersion` and the tenant as key.
+  Within the same 5 s, `GET /api/v1/orders/{id}` of `order-query-service` as the customer returns
+  `ASSIGNED` with the courier of the event (polled: the read model is eventually consistent), and
+  another customer of the tenant gets `404`.
 - **(b) Cancellation:** the order is cancelled, `OrderCancelled` reaches `order-events`, and `ready`
   answers `409` with an RFC 9457 problem detail.
 - **(c) Invalid transition:** `ready` on a paid order without acceptance answers `409`, and no new
@@ -67,10 +70,12 @@ fails if the radius grows past 1.5 km.
 | Variable | Default |
 |---|---|
 | `ORDER_BASE_URL` | `http://localhost:8081` |
+| `ORDER_QUERY_BASE_URL` | `http://localhost:8084` (`order-query-service`) |
 | `TENANTS_BASE_URL` | `http://localhost:8083` (`auth-tenant-service`) |
 | `KAFKA_BROKERS` | `localhost:29092` (comma-separated) |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` |
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
+| `ORDER_QUERY_METRICS_URL` | `http://localhost:8084/actuator/prometheus` (`load-verify`) |
 | `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
 | `VERIFY_TIMEOUT_MS` | `60000`: how long `load-verify` waits for the assignments |
 
@@ -103,6 +108,12 @@ npx nx run e2e-tests:load-verify
 # 4. Stop courier-sim (Ctrl+C) and remove the stack and its volumes
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
 ```
+
+`load-verify` gates two measures: the p99 of `dispatch_assignment_seconds` (fleet, < 1 s) and the
+p95 of `order_projection_lag_seconds` (order-query, Kafka record timestamp to the commit of the read
+model, < 500 ms, REQ-16). It also reports, without gating, the p95 per projected topic and the p95
+of `order_projection_end_to_end_seconds` (from the `occurredAt` of the event, so it includes the
+outbox relay of `order-command-service`); see ADR-003.
 
 If the console sets `NoDefaultCurrentDirectoryInExePath`, remove it before running Nx
 (`Remove-Item Env:NoDefaultCurrentDirectoryInExePath`): the Maven plugin needs it unset to compute

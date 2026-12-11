@@ -4,9 +4,9 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import ec.barriomarket.order.adapters.config.TenantEventsConsumerConfiguration;
 import ec.barriomarket.order.domain.model.TenantStatus;
 import ec.barriomarket.order.ports.out.TenantStatusStore;
+import ec.barriomarket.shared.kafka.ConsumerErrorHandlers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -56,7 +56,7 @@ class TenantEventsConsumerIT extends AbstractIntegrationTest {
 
     @BeforeEach
     void captureLogs() {
-        errorHandlerLogger = (Logger) LoggerFactory.getLogger(TenantEventsConsumerConfiguration.class);
+        errorHandlerLogger = (Logger) LoggerFactory.getLogger(ConsumerErrorHandlers.class);
         logs.start();
         errorHandlerLogger.addAppender(logs);
     }

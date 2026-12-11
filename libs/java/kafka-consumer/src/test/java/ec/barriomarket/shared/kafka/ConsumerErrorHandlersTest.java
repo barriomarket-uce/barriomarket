@@ -1,4 +1,4 @@
-package ec.barriomarket.order.adapters.config;
+package ec.barriomarket.shared.kafka;
 
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,9 +15,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** Only undeserializable records are skipped; transient errors are retried with a capped backoff. */
-class TenantEventsConsumerConfigurationTest {
+class ConsumerErrorHandlersTest {
 
-    private final DefaultErrorHandler handler = TenantEventsConsumerConfiguration.errorHandler();
+    private final DefaultErrorHandler handler = ConsumerErrorHandlers.skipUndeserializableRetryForever("test event");
     private final ConsumerRecord<String, Object> record = new ConsumerRecord<>("tenant-events", 1, 42L, "t", null);
     @SuppressWarnings("unchecked")
     private final Consumer<String, Object> consumer = mock(Consumer.class);
@@ -51,7 +51,7 @@ class TenantEventsConsumerConfigurationTest {
 
     @Test
     void theBackoffDoublesUpToThirtySecondsWithoutEnding() {
-        BackOffExecution execution = TenantEventsConsumerConfiguration.backOff().start();
+        BackOffExecution execution = ConsumerErrorHandlers.backOff().start();
         assertThat(execution.nextBackOff()).isEqualTo(500L);
         assertThat(execution.nextBackOff()).isEqualTo(1_000L);
         long last = 0;

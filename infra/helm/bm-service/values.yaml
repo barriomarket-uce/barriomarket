@@ -79,6 +79,9 @@ ingress:
   className: kong
   # e.g. [{ path: /api/v1/orders, pathType: Prefix }]
   paths: []
+  # HTTP methods of the route (annotation konghq.com/methods), e.g. [GET]; empty = every method.
+  # Two services can share a path split by method: Kong prefers the route with more conditions.
+  methods: []
   # KongPlugins in the release namespace, e.g. bm-jwt, bm-claims, bm-rate-limit
   # (infra/kong/gateway-plugins.mjs, applied by up.sh).
   plugins: []
