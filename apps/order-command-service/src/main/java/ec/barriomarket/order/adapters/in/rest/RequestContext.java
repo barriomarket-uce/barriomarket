@@ -1,5 +1,7 @@
 package ec.barriomarket.order.adapters.in.rest;
 
+import ec.barriomarket.shared.web.Group;
+
 import java.util.Set;
 
 /**

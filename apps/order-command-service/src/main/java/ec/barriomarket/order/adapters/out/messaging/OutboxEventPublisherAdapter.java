@@ -3,14 +3,16 @@ package ec.barriomarket.order.adapters.out.messaging;
 import ec.barriomarket.order.adapters.common.Correlation;
 import ec.barriomarket.order.domain.event.DomainEvent;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
+import ec.barriomarket.shared.outbox.OutboxRecord;
+import ec.barriomarket.shared.outbox.OutboxRelay;
+import ec.barriomarket.shared.outbox.OutboxStore;
 import org.apache.avro.specific.SpecificRecord;
 import org.slf4j.MDC;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Transactional outbox: stores the Avro JSON of each event in outbox_events inside the transaction
  * that stores the order. Kafka and the schema registry are not contacted here; {@link OutboxRelay}
- * publishes the rows afterwards.
+ * (libs/java/outbox) publishes the rows afterwards.
  */
 public class OutboxEventPublisherAdapter implements DomainEventPublisher {
 
@@ -24,10 +26,8 @@ public class OutboxEventPublisherAdapter implements DomainEventPublisher {
 
     @Override
     public void publish(DomainEvent event) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-            throw new IllegalStateException("Outbox writes must run in the transaction that stores the order");
-        }
         SpecificRecord record = mapper.toAvro(event);
+        // OutboxStore.insert rejects a write outside the transaction that stores the order
         store.insert(new OutboxRecord(
                 null,
                 event.eventId(),

@@ -21,6 +21,8 @@ import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
+import ec.barriomarket.shared.web.AllowedGroups;
+import ec.barriomarket.shared.web.Group;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -77,6 +79,8 @@ public class OrderController {
             description = "Creates the order in CREATED and records OrderCreated (topic order-events).")
     @AllowedGroups(Group.CUSTOMER)
     @ApiResponse(responseCode = "201", description = "Order created; Location points to the order")
+    @ApiResponse(responseCode = "409", description = "The tenant is suspended and receives no orders",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<CreateOrderResponse> create(@Parameter(hidden = true) RequestContext context,
                                                       @Valid @RequestBody CreateOrderRequest request) {
         // The customer is the caller (claim sub, X-User-Id): nobody places an order for someone else.

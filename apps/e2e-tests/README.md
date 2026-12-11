@@ -1,8 +1,9 @@
 # e2e-tests
 
-End-to-end and load verification of **HU-01** (order → courier assignment) across several services
-running in Docker Compose: `order-command-service`, Kafka + Apicurio, `fleet-dispatch-engine` and the
-courier simulator (`apps/fleet-dispatch-engine/cmd/courier-sim`). These checks are the release gate
+End-to-end and load verification of **HU-01** (order → courier assignment) and of tenant suspension
+across several services running in Docker Compose: `order-command-service`, `auth-tenant-service`,
+Kafka + Apicurio, `fleet-dispatch-engine` and the courier simulator
+(`apps/fleet-dispatch-engine/cmd/courier-sim`). These checks are the release gate
 for `qa → main` (`.github/workflows/release-gate.yml`, jobs `e2e` and `load`); see
 `docs/testing-strategy.md`.
 
@@ -18,7 +19,7 @@ for `qa → main` (`.github/workflows/release-gate.yml`, jobs `e2e` and `load`);
 | `lint` | ESLint (root configuration) | no |
 | `typecheck` | `tsc --noEmit` | no |
 | `test` | unit tests of the helpers (`src/**/*.spec.ts`); depends on `typecheck` | no |
-| `e2e` | HU-01 cases (`e2e/*.e2e.ts`); JUnit report in `reports/e2e-junit.xml` | yes |
+| `e2e` | E2E cases (`e2e/*.e2e.ts`); JUnit report in `reports/e2e-junit.xml` | yes |
 | `load-verify` | checks the dispatch side of a k6 run (`src/load/verify-dispatch.ts`) | yes |
 
 `e2e` and `load-verify` are not part of the `affected` CI job (it runs `lint test integration-test
@@ -39,11 +40,17 @@ the case started, so it does not depend on data written by other tests.
   event of that order appears during 3 s (six cycles of the outbox relay).
 - **(d) RBAC and tenant isolation:** a `CUSTOMER` on `payment-confirmation` answers `403` and the
   owner of another tenant gets `404`; only `OrderCreated` exists for the order.
+- **(e) Suspended tenant** (`e2e/tenants.e2e.ts`): a `GLOBAL_ADMIN` registers a tenant with a random
+  valid RUC in `auth-tenant-service` and suspends it; `POST /api/v1/orders` of that tenant answers
+  `409` (`title: Tenant suspended`) once `TenantSuspended` reaches `order-command-service` through
+  `tenant-events`, and `201` again after the reactivation. Order creation is polled (up to 15 s)
+  because the status travels asynchronously.
 
 ## Identity
 
 There is no Kong in Docker Compose, so the tests send the headers Kong would set from the Cognito
-access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. `OrderClient` takes the
+access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
+`tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. `OrderClient` takes the
 identity per call: by default the customer (`CUSTOMER`) creates and cancels and the owner
 (`TENANT_OWNER`) moves the order forward. The k6 load test does the same.
 
@@ -60,6 +67,7 @@ fails if the radius grows past 1.5 km.
 | Variable | Default |
 |---|---|
 | `ORDER_BASE_URL` | `http://localhost:8081` |
+| `TENANTS_BASE_URL` | `http://localhost:8083` (`auth-tenant-service`) |
 | `KAFKA_BROKERS` | `localhost:29092` (comma-separated) |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` |
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |

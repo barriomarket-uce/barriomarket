@@ -19,7 +19,7 @@ Cada ADR registra una decisión **tal como se implementa en AWS Academy Learner 
 | [ADR-011](ADR-011-n8n-orquestacion.md) | n8n para orquestación de flujos de negocio | Aceptada | REQ-20 |
 | [ADR-012](ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
 | [ADR-013](ADR-013-perfil-aws-academy.md) | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero | Aceptada | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
-| [ADR-014](ADR-014-identidad-amazon-cognito.md) | Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS | Propuesta | REQ-05, REQ-14, REQ-23 |
+| [ADR-014](ADR-014-identidad-amazon-cognito.md) | Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS | Aceptada | REQ-05, REQ-14, REQ-23 |
 
 ## Convenciones
 

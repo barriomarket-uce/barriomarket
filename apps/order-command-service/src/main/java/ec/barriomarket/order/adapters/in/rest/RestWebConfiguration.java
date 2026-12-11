@@ -1,5 +1,6 @@
 package ec.barriomarket.order.adapters.in.rest;
 
+import ec.barriomarket.shared.web.GroupAuthorizationInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;

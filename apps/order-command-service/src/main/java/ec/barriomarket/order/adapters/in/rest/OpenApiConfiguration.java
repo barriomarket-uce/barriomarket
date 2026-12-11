@@ -1,6 +1,9 @@
 package ec.barriomarket.order.adapters.in.rest;
 
 import ec.barriomarket.order.adapters.common.Correlation;
+import ec.barriomarket.shared.web.AllowedGroups;
+import ec.barriomarket.shared.web.Group;
+import ec.barriomarket.shared.web.IdentityHeaders;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
@@ -55,11 +58,11 @@ public class OpenApiConfiguration {
     OperationCustomizer identityHeaders() {
         return (operation, handlerMethod) -> {
             operation
-                    .addParametersItem(identityHeader(RequestContextResolver.TENANT_HEADER, 64,
+                    .addParametersItem(identityHeader(IdentityHeaders.TENANT_HEADER, 64,
                             "Tenant (merchant) of the caller, from the claim tenant_id."))
-                    .addParametersItem(identityHeader(RequestContextResolver.USER_HEADER, 64,
+                    .addParametersItem(identityHeader(IdentityHeaders.USER_HEADER, 64,
                             "Caller, from the claim sub; the customer of a new order."))
-                    .addParametersItem(identityHeader(RequestContextResolver.GROUPS_HEADER, 512,
+                    .addParametersItem(identityHeader(IdentityHeaders.GROUPS_HEADER, 512,
                             "Comma separated Cognito groups of the caller, from the claim cognito:groups."))
                     .addParametersItem(new HeaderParameter()
                             .name(Correlation.HEADER)

@@ -19,6 +19,8 @@ class ArchitectureTest {
     private static final String APPLICATION = BASE + ".application..";
     private static final String ADAPTERS = BASE + ".adapters..";
     private static final String AVRO_EVENTS = BASE + ".events.v1..";
+    /** Tenant events consumed from tenant-events (classes generated from libs/contracts/avro/tenant). */
+    private static final String TENANT_AVRO_EVENTS = "ec.barriomarket.tenant.events.v1..";
 
     private static JavaClasses classes;
 
@@ -34,7 +36,8 @@ class ArchitectureTest {
         noClasses().that().resideInAPackage(DOMAIN)
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "jakarta..", "org.hibernate..", "org.apache.kafka..",
-                        "org.apache.avro..", "io.confluent..", PORTS, APPLICATION, ADAPTERS, AVRO_EVENTS)
+                        "org.apache.avro..", "io.confluent..", "ec.barriomarket.shared..", PORTS, APPLICATION, ADAPTERS,
+                        AVRO_EVENTS, TENANT_AVRO_EVENTS)
                 .check(classes);
     }
 
@@ -64,7 +67,7 @@ class ArchitectureTest {
     @Test
     void onlyAdaptersUseAdaptersAndAvroClasses() {
         noClasses().that().resideOutsideOfPackages(ADAPTERS, AVRO_EVENTS)
-                .should().dependOnClassesThat().resideInAnyPackage(ADAPTERS, AVRO_EVENTS)
+                .should().dependOnClassesThat().resideInAnyPackage(ADAPTERS, AVRO_EVENTS, TENANT_AVRO_EVENTS)
                 .check(classes);
     }
 

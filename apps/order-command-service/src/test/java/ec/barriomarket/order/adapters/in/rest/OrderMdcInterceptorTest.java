@@ -1,6 +1,7 @@
 package ec.barriomarket.order.adapters.in.rest;
 
 import ec.barriomarket.order.adapters.common.Correlation;
+import ec.barriomarket.shared.web.IdentityHeaders;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
@@ -25,7 +26,7 @@ class OrderMdcInterceptorTest {
     @Test
     void putsTenantAndOrderInTheMdcAndRemovesThemAfterTheRequest() {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/orders/o-1/acceptance");
-        request.addHeader(RequestContextResolver.TENANT_HEADER, "tenant-1");
+        request.addHeader(IdentityHeaders.TENANT_HEADER, "tenant-1");
         request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
                 Map.of(OrderMdcInterceptor.ORDER_ID_VARIABLE, "2f1c6c0e-5d1b-4b8e-9a43-0c7c1d7f8a11"));
 
@@ -41,7 +42,7 @@ class OrderMdcInterceptorTest {
     @Test
     void leavesOutValuesThatAreNotIds() {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/orders");
-        request.addHeader(RequestContextResolver.TENANT_HEADER, "tenant 1\nforged=line");
+        request.addHeader(IdentityHeaders.TENANT_HEADER, "tenant 1\nforged=line");
 
         interceptor.preHandle(request, response, new Object());
 

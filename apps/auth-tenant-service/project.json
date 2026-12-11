@@ -1,0 +1,57 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "auth-tenant-service",
+  "projectType": "application",
+  "sourceRoot": "apps/auth-tenant-service/src",
+  "tags": ["scope:auth", "type:app", "lang:java"],
+  "targets": {
+    "build": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "javaShared"],
+      "outputs": ["{projectRoot}/target/auth-tenant-service-*.jar"],
+      "options": {
+        "task": "package -B -DskipTests"
+      }
+    },
+    "test": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["build"],
+      "inputs": ["default", "javaShared"],
+      "outputs": [
+        "{projectRoot}/target/surefire-reports",
+        "{projectRoot}/target/site/jacoco",
+        "{projectRoot}/target/jacoco.exec"
+      ],
+      "options": {
+        "task": "test -B"
+      }
+    },
+    "integration-test": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["test"],
+      "inputs": ["default", "javaShared", "{workspaceRoot}/infra/sql/bm-schemas.sql"],
+      "outputs": ["{projectRoot}/target/failsafe-reports"],
+      "options": {
+        "task": "verify -B -DskipUnitTests"
+      }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/auth-tenant-service/Dockerfile -t barriomarket/auth-tenant-service:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/auth-tenant-service/Dockerfile -t ${ECR_REGISTRY}/barriomarket/auth-tenant-service:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}

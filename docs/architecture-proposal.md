@@ -203,10 +203,15 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 
 * **Responsabilidad:** ciclo de vida de tenants (alta, plan, suspensión) y relación de cada usuario del Amazon Cognito User Pool con su tenant (grupo y atributo custom:tenant\_id). No emite tokens: los JWT RS256 los emite Cognito (ADR-014).
 * **Agregados:** Tenant (raíz; TenantId, Ruc, Plan, Status), UserAccount, RoleAssignment.
-* **Objetos de valor:** Ruc (13 dígitos con validación módulo 11), Email, PlanTier.
-* **Invariantes:** un tenant SUSPENDED no puede recibir pedidos; un TENANT\_STAFF solo opera dentro de su tenant\_id.
-* **Eventos publicados:** TenantRegistered, TenantSuspended, TenantPlanChanged.
+* **Objetos de valor:** Ruc, Email, PlanTier. El Ruc tiene 13 dígitos: los dos primeros son la provincia (01–24, o 30 para ecuatorianos en el exterior) y el tercero define el tipo de contribuyente y la regla de verificación:
+  * **Persona natural** (tercer dígito 0–5): módulo 10 sobre la cédula (10 primeros dígitos), con coeficientes 2,1,2,1,2,1,2,1,2 sobre los 9 primeros; a un producto mayor que 9 se le resta 9; el verificador es (10 − suma mod 10) mod 10 y se compara con el décimo dígito. Sufijo (dígitos 11–13) `001`.
+  * **Sociedad privada** (tercer dígito 9): módulo 11 con coeficientes 4,3,2,7,6,5,4,3,2 sobre los 9 primeros dígitos; verificador = 11 − (suma mod 11), donde 11 equivale a 0 y 10 no es válido; se compara con el décimo dígito. Sufijo (dígitos 11–13) distinto de `000`.
+  * **Entidad pública** (tercer dígito 6): módulo 11 con coeficientes 3,2,7,6,5,4,3,2 sobre los 8 primeros dígitos; misma regla, comparada con el noveno dígito. Sufijo (dígitos 10–13) distinto de `0000`.
+  * Los terceros dígitos 7 y 8 no son válidos.
+* **Invariantes:** un tenant SUSPENDED no puede recibir pedidos ni usuarios nuevos; TENANT\_OWNER y TENANT\_STAFF solo operan dentro de su tenant\_id; un TENANT\_OWNER asigna TENANT\_STAFF y COURIER, un GLOBAL\_ADMIN además TENANT\_OWNER, y nadie asigna GLOBAL\_ADMIN por la API.
+* **Eventos publicados:** TenantRegistered, TenantSuspended, TenantReactivated y TenantPlanChanged, en el tópico tenant-events (clave tenantId), con tenantVersion para que los consumidores ignoren eventos repetidos o anteriores.
 * **Persistencia:** esquema auth\_tenant en la RDS (rol svc\_auth); identidades de todos los usuarios en Amazon Cognito User Pool, con los grupos GLOBAL\_ADMIN, TENANT\_OWNER, TENANT\_STAFF, CUSTOMER y COURIER.
+* **Nota de implementación (BM-33):** `auth-tenant-service` aplica estas reglas. Core Order cumple la invariante de suspensión consumiendo tenant-events (tabla de estado por tenant en order\_write); un tenant que Core Order todavía no conoce se trata como activo, porque la identidad llega en un token validado por Kong y bloquear pedidos hasta el primer evento detendría el servicio ante cualquier retraso del tópico. La asignación de un usuario a un tenant es idempotente frente a Cognito: si el usuario ya existe con el mismo tenant, el reintento completa la asignación; con otro tenant responde 409. Las operaciones de GLOBAL\_ADMIN quedan auditadas en los logs.
 
 ### 3.2.2 Core Order Context
 

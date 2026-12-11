@@ -8,7 +8,8 @@ Apicurio. Reads (order history, order status) belong to `order-query-service`, s
 
 - Java 21, Spring Boot 3.5.16, Maven Wrapper 3.9.16 (`mvnw` at the repository root)
 - PostgreSQL 16, schema `order_write` (role `svc_order_cmd`, created by `infra/sql/bm-schemas.sql`)
-- Kafka 4.3 (`order-events`, `order-ready-topic`), Avro with Apicurio Registry 3.3 (Confluent-compatible API)
+- Kafka 4.3 (produces `order-events`, `order-ready-topic`; consumes `tenant-events`), Avro with Apicurio
+  Registry 3.3 (Confluent-compatible API)
 
 ## Architecture (hexagonal)
 
@@ -20,9 +21,9 @@ ec.barriomarket.order
 │   └── out       OrderRepository, DomainEventPublisher
 ├── application   One service per use case (no Spring annotations)
 └── adapters
-    ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context, correlation id
+    ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context (RBAC and correlation id from libs/java/web-identity)
     ├── out/persistence   JPA entities with @Version, OrderRepositoryAdapter
-    ├── out/messaging     Outbox (Avro JSON payload), OutboxRelay, OutboxCleanup, metrics
+    ├── out/messaging     Outbox writes (Avro JSON payload), topic routing; relay, cleanup and metrics from libs/java/outbox
     └── config            Bean wiring and the transactional decorators (TransactionTemplate)
 ```
 
@@ -67,7 +68,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 
 | Method and path | Effect | Event |
 |---|---|---|
-| `POST /api/v1/orders` | Place an order → `201` + `Location` | `OrderCreated` → `order-events` |
+| `POST /api/v1/orders` | Place an order → `201` + `Location`; `409` if the tenant is suspended | `OrderCreated` → `order-events` |
 | `POST /api/v1/orders/{id}/payment-confirmation` | CREATED → PAID → `204` | `OrderPaid` → `order-events` |
 | `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
 | `POST /api/v1/orders/{id}/ready` | ACCEPTED/PREPARING → READY_FOR_PICKUP → `204` | `OrderReadyForPickup` → `order-ready-topic` |
@@ -119,6 +120,35 @@ The Avro schemas live in [`libs/contracts/avro/order`](../../libs/contracts/avro
 - **Headers:** `eventId`, `eventType`, `tenantId`, `orderId` and `correlationId` (see [Tracing](#tracing)).
 - **Wire format:** Confluent (magic byte + schema id). Subjects follow `TopicRecordNameStrategy`
   (`<topic>-<record full name>`), because `order-events` carries several record types.
+
+## Suspended tenants
+
+A SUSPENDED tenant receives no orders (section 3.2.1). `TenantEventsListener` consumes
+`tenant-events`, published by `auth-tenant-service`, and keeps `order_write.tenant_status` (one row
+per tenant with its status and `tenantVersion`):
+
+| Event | Status |
+|---|---|
+| `TenantRegistered` | its `status` (ACTIVE) |
+| `TenantSuspended` | SUSPENDED |
+| `TenantReactivated` | ACTIVE |
+| `TenantPlanChanged` | ignored |
+
+- `POST /api/v1/orders` for a SUSPENDED tenant is a 409 problem detail (`title: Tenant suspended`).
+  Orders already placed keep their life cycle.
+- **Unknown tenant = ACTIVE.** A tenant with no row (no event received yet, or a tenant id that
+  `auth-tenant-service` does not know) is treated as active: the identity comes from a token Kong
+  validated, and blocking every order until the first event arrives would stop the service whenever
+  the topic lags. The status is eventually consistent: an order placed between a suspension and its
+  event being applied is accepted.
+- **Idempotent:** the upsert only applies a `tenantVersion` newer than the stored one, so repeated
+  or out-of-date events change nothing.
+- **Consumer group** `order-command-service-tenant-status` with `auto.offset.reset=earliest`: its
+  first deployment reads every tenant event already published (`tenant-events` keeps them forever).
+- **Errors:** `ErrorHandlingDeserializer` wraps the Avro deserializer. A record that cannot be
+  deserialized is logged at WARN and skipped. Any other error (database down, timeouts) is retried
+  with exponential backoff (0.5 s doubling up to 30 s) without limit, and the record is never
+  skipped: losing a `TenantSuspended` would silently break the rule. The partition waits meanwhile.
 
 ## Tracing
 
@@ -209,7 +239,9 @@ The Maven targets are chained (`test` depends on `build`, `integration-test` on 
 run at the same time on `target/`.
 
 - **Integration tests:** they start PostGIS 16 with the real `infra/sql/bm-schemas.sql`, Kafka 4.3.2
-  and Apicurio 3.3.6.
+  and Apicurio 3.3.6. `TenantSuspensionIT` drives the tenant status through `tenant-events`;
+  `TenantEventsConsumerIT` checks the consumer with its own group: events published before it starts
+  are applied (earliest), a transient error is retried until applied and a corrupt record is skipped.
 - **Contract drift:** `OpenApiDriftIT` fails when `openapi.yaml` differs from the generated document.
   Regenerate it with:
 

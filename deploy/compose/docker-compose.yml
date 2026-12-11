@@ -5,7 +5,7 @@
 #   docker compose --profile infra --profile apps down -v
 #
 # Ports on the host: 5432 PostGIS, 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
-# 8081 order-command-service, 8082 fleet-dispatch-engine.
+# 8081 order-command-service, 8082 fleet-dispatch-engine, 8083 auth-tenant-service.
 # RabbitMQ, DynamoDB Local and Mailpit are added with their first consumer.
 name: barriomarket
 
@@ -74,7 +74,8 @@ services:
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-events --partitions 6 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic billing-events --partitions 3 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic fleet-events --partitions 6 --replication-factor 1
-        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events
+        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic tenant-events --partitions 3 --replication-factor 1 --config retention.ms=-1
+        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events,tenant-events
     healthcheck:
       disable: true
 
@@ -153,6 +154,39 @@ services:
       DB_PASSWORD: dev_order_cmd
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      apicurio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+
+  auth-tenant-service:
+    profiles: [apps]
+    build:
+      context: ../..
+      dockerfile: apps/auth-tenant-service/Dockerfile
+    image: barriomarket/auth-tenant-service:local
+    restart: unless-stopped
+    mem_limit: 512m
+    ports: ["8083:8080"]
+    environment:
+      # local profile: in-memory identity directory instead of Cognito (refused with academy)
+      SPRING_PROFILES_ACTIVE: local
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: barriomarket
+      DB_USER: svc_auth
+      DB_PASSWORD: dev_auth
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
+      # Development only: id of the demo tenant seeded by Flyway. It is NOT the demo_tenant_id of
+      # the persistent Terraform stack (there is no Cognito locally); up.sh passes that one in AWS.
+      DEMO_TENANT_ID: ${DEMO_TENANT_ID:-0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90}
     depends_on:
       postgres: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }

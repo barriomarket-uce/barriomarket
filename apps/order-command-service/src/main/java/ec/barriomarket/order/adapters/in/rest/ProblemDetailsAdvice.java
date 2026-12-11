@@ -4,6 +4,10 @@ import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.exception.TenantSuspendedException;
+import ec.barriomarket.shared.web.Group;
+import ec.barriomarket.shared.web.GroupNotAllowedException;
+import ec.barriomarket.shared.web.InvalidIdentityHeaderException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -18,7 +22,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import java.util.List;
 import java.util.Map;
 
-/** Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts. */
+/**
+ * Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts
+ * (including a new order of a suspended tenant).
+ */
 @RestControllerAdvice
 public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
 
@@ -27,8 +34,8 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "Invalid order", e.getMessage());
     }
 
-    @ExceptionHandler(MissingRequestContextException.class)
-    ProblemDetail missingContext(MissingRequestContextException e) {
+    @ExceptionHandler(InvalidIdentityHeaderException.class)
+    ProblemDetail missingContext(InvalidIdentityHeaderException e) {
         return problem(HttpStatus.BAD_REQUEST, "Missing request context", e.getMessage());
     }
 
@@ -52,6 +59,13 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         problem.setProperty("orderId", e.orderId().value());
         problem.setProperty("currentStatus", e.from().name());
         problem.setProperty("requestedStatus", e.to().name());
+        return problem;
+    }
+
+    @ExceptionHandler(TenantSuspendedException.class)
+    ProblemDetail tenantSuspended(TenantSuspendedException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Tenant suspended", e.getMessage());
+        problem.setProperty("tenantId", e.tenantId());
         return problem;
     }
 

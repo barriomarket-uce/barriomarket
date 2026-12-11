@@ -1,6 +1,8 @@
 package ec.barriomarket.order.adapters.in.rest;
 
 import ec.barriomarket.order.adapters.common.Correlation;
+import ec.barriomarket.shared.web.CorrelationIdFilter;
+import ec.barriomarket.shared.web.IdentityHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
@@ -25,7 +27,7 @@ public class OrderMdcInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        putIfSafe(Correlation.MDC_TENANT_ID, request.getHeader(RequestContextResolver.TENANT_HEADER));
+        putIfSafe(Correlation.MDC_TENANT_ID, request.getHeader(IdentityHeaders.TENANT_HEADER));
         if (request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) instanceof Map<?, ?> variables
                 && variables.get(ORDER_ID_VARIABLE) instanceof String orderId) {
             putIfSafe(Correlation.MDC_ORDER_ID, orderId);

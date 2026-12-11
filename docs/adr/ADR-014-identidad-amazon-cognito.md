@@ -1,6 +1,6 @@
 # ADR-014 — Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS
 
-- **Estado:** Propuesta (pendiente de confirmación del profesor)
+- **Estado:** Aceptada (2026-12-10). Fundamento: la verificación en vivo de BM-32 (ver "Implementación (BM-32)") confirmó todas las claims del access token y el MFA obligatorio de `GLOBAL_ADMIN`, la condición que este ADR ponía para no volver a evaluar Keycloak.
 - **Fecha:** 2026-12-10
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-23
 
@@ -101,7 +101,7 @@ La elección queda para el issue de implementación; este ADR no la cierra.
 
 ## Implementación (BM-32)
 
-Rama `infra/BM-32-identity-cognito-kong`. El estado del ADR sigue en **Propuesta** hasta que el profesor lo confirme.
+Rama `infra/BM-32-identity-cognito-kong`. Con BM-32 el ADR seguía en **Propuesta**; pasó a **Aceptada** en BM-33 con la verificación en vivo de esta sección como fundamento.
 
 **Recursos**
 
@@ -154,9 +154,28 @@ Todas las claims y el MFA obligatorio cumplen la decisión, así que no hace fal
 
 Un grupo no permitido recibe 403 (ProblemDetail). El cliente de la orden es siempre `X-User-Id`. Kong **siempre** sobrescribe `X-Tenant-Id` con la claim, sin excepciones.
 
-**Operaciones de `GLOBAL_ADMIN` entre tenants:** fuera de BM-32. El admin no tiene `tenant_id` y hoy no puede operar órdenes. Se diseñarán aparte, con auditoría, cuando exista un caso de uso real.
+**Operaciones de `GLOBAL_ADMIN` entre tenants:** fuera de BM-32. El admin no tiene `tenant_id` y no puede operar órdenes. Las primeras operaciones entre tenants, con auditoría, llegaron con BM-33 (ver la sección siguiente).
 
 **Desarrollo local (cierra el punto 6):** en Docker Compose no hay Kong ni Cognito. Los servicios reciben directamente las cabeceras `X-Tenant-Id`, `X-User-Id` y `X-User-Groups`, que envían las pruebas E2E y la prueba de carga. La validación JWT se prueba en local con `scripts/academy/test-kong-gateway.mjs` (`kong:3.9.5` y un par RSA de prueba, sin AWS) y en QA con `infra/k6/smoke.js` contra el pool real. Cómo obtener tokens: `docs/identidad-tokens-desarrollo.md`.
+
+## Implementación (BM-33)
+
+Rama `feat/BM-33-auth-tenant-service`: `auth-tenant-service` implementa el contexto Auth & Tenant (§3.2.1) sobre el pool de este ADR. No emite tokens.
+
+**Rol del servicio**
+
+- Ciclo de vida del tenant (alta con RUC validado, suspensión, reactivación y cambio de plan) en el esquema `auth_tenant`, con eventos en `tenant-events` por outbox (`libs/java/outbox`, la misma mecánica que ADR-003).
+- Asignación de usuarios del pool a un tenant: `AdminCreateUser` (username = e-mail, `custom:tenant_id`, invitación por correo con contraseña temporal) y `AdminAddUserToGroup`. Es idempotente: si el usuario ya existe con el mismo tenant, el reintento completa la asignación; con otro tenant responde 409. El servicio llama a Cognito con `LabRole` por IMDS (etiqueta `aws-access: "true"` de `netpol-imds.yaml`, ADR-013), sin credenciales en el código.
+- Un `TENANT_OWNER` asigna `TENANT_STAFF` y `COURIER` en su tenant; un `GLOBAL_ADMIN`, además, `TENANT_OWNER` en cualquier tenant. Nadie asigna `GLOBAL_ADMIN` por la API: lo siguen haciendo `bootstrap.sh` y `Register-AdminTotp.ps1` (punto 3).
+- En Docker Compose (perfil `local`) un directorio en memoria reemplaza a Cognito; el servicio no arranca con ese directorio si el perfil `academy` está activo.
+
+**Cabeceras de identidad.** Kong solo fija `X-Tenant-Id` cuando la claim existe, y el token de `GLOBAL_ADMIN` no trae `tenant_id`. Por eso en `auth-tenant-service` esa cabecera es opcional y la regla de tenant la aplica el dominio: un usuario de tenant que consulta otro tenant recibe 404, de modo que la API no revela qué tenants existen. Las cabeceras y `@AllowedGroups` se comparten con `order-command-service` en `libs/java/web-identity`.
+
+**Auditoría entre tenants.** Cada operación de un `GLOBAL_ADMIN`, incluidas las lecturas, deja una línea INFO en el logger `audit` con el actor (`X-User-Id`), la operación y el tenant: `Audit GLOBAL_ADMIN operation: actor=… operation=SuspendTenant tenantId=…`. Los logs van a la observabilidad del clúster; un almacén de auditoría duradero queda fuera de alcance.
+
+**Suspensión.** `order-command-service` consume `tenant-events` y responde 409 al crear un pedido de un tenant `SUSPENDED` (§3.2.1).
+
+**Pendiente de verificar en vivo (BM-35):** que `LabRole` tenga permiso para `cognito-idp:AdminCreateUser`, `AdminAddUserToGroup` y `ListUsers`. Sin ese permiso, la asignación de usuarios responde 503 y el resto del servicio sigue funcionando.
 
 ## Alternativas consideradas
 
@@ -180,6 +199,7 @@ Un grupo no permitido recibe 403 (ProblemDetail). El cliente de la orden es siem
 - Al cambiar de laboratorio hay que recrear el pool con `bootstrap.sh`, cargar de nuevo los usuarios semilla y actualizar la clave pública del consumer de Kong.
 - La paridad local es limitada: en Docker Compose no se valida el JWT (ver "Implementación (BM-32)").
 - La propagación de claims depende de un `post-function` con código Lua en la configuración de Kong, que hay que probar y mantener.
-- Las claims del access token (`cognito:groups`, `tenant_id` de la Lambda v2, `scope`) y el MFA obligatorio de `GLOBAL_ADMIN` se verifican en vivo como primer paso de la implementación. Si fallan, se vuelve a evaluar Keycloak.
+- Las claims del access token (`cognito:groups`, `tenant_id` de la Lambda v2, `scope`) y el MFA obligatorio de `GLOBAL_ADMIN` dependían de una verificación en vivo; BM-32 la hizo y todas cumplieron, así que no hubo que volver a evaluar Keycloak.
+- Sin configuración de SES, Cognito envía como máximo 50 correos al día, así que las invitaciones de usuarios nuevos están limitadas (suficiente para la demostración).
 
 Relacionados: [ADR-010](ADR-010-kong-api-gateway-nlb.md) (Kong como API Gateway) y [ADR-013](ADR-013-perfil-aws-academy.md) (restricciones de AWS Academy y pila persistente).

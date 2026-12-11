@@ -12,6 +12,12 @@ COPY mvnw pom.xml ./
 COPY .mvn/ .mvn/
 RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -q -N install
 
+# Shared libraries (libs/java) installed in the local repository of the build stage
+COPY libs/java/ libs/java/
+RUN --mount=type=cache,target=/root/.m2 \
+    sh mvnw -B -q -f libs/java/outbox/pom.xml install -DskipTests \
+ && sh mvnw -B -q -f libs/java/web-identity/pom.xml install -DskipTests
+
 # Avro contracts used by avro-maven-plugin, then the service itself
 COPY libs/contracts/avro/ libs/contracts/avro/
 COPY apps/order-command-service/pom.xml apps/order-command-service/

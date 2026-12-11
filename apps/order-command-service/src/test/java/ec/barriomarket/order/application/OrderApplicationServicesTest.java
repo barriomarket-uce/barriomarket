@@ -7,16 +7,19 @@ import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.exception.TenantSuspendedException;
 import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderFixtures;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.domain.model.TenantStatus;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
 import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
+import ec.barriomarket.order.ports.in.RecordTenantStatusCommand;
 import ec.barriomarket.order.ports.out.OrderCommandApplied;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,7 @@ class OrderApplicationServicesTest {
     private InMemoryOrderRepository repository;
     private RecordingEventPublisher publisher;
     private RecordingCommandLog commandLog;
+    private InMemoryTenantStatus tenantStatus;
     private CreateOrderService create;
     private ConfirmPaymentService pay;
     private AcceptOrderService accept;
@@ -47,7 +51,9 @@ class OrderApplicationServicesTest {
         repository = new InMemoryOrderRepository();
         publisher = new RecordingEventPublisher();
         commandLog = new RecordingCommandLog();
-        create = new CreateOrderService(repository, publisher, commandLog, new OrderPricingPolicy(), clock);
+        tenantStatus = new InMemoryTenantStatus();
+        create = new CreateOrderService(repository, publisher, commandLog, new OrderPricingPolicy(), tenantStatus,
+                clock);
         pay = new ConfirmPaymentService(repository, publisher, commandLog, clock);
         accept = new AcceptOrderService(repository, publisher, commandLog, clock);
         ready = new MarkOrderReadyService(repository, publisher, commandLog, clock);
@@ -57,6 +63,34 @@ class OrderApplicationServicesTest {
     private OrderId createOrder() {
         return create.create(new CreateOrderCommand(TENANT, OrderFixtures.CUSTOMER, OrderFixtures.lines(),
                 Money.of("1.00"), Money.ZERO, OrderFixtures.PICKUP, OrderFixtures.ADDRESS));
+    }
+
+    @Test
+    void aSuspendedTenantReceivesNoOrders() {
+        RecordTenantStatusService record = new RecordTenantStatusService(tenantStatus);
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.SUSPENDED, 1, NOW))).isTrue();
+
+        assertThatThrownBy(this::createOrder).isInstanceOfSatisfying(TenantSuspendedException.class,
+                e -> assertThat(e.tenantId()).isEqualTo(TENANT));
+        assertThat(publisher.events).isEmpty();
+
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.ACTIVE, 2, NOW))).isTrue();
+        assertThat(createOrder()).isNotNull();
+    }
+
+    @Test
+    void anUnknownTenantIsTreatedAsActive() {
+        assertThat(createOrder()).isNotNull();
+    }
+
+    @Test
+    void repeatedAndOlderTenantEventsChangeNothing() {
+        RecordTenantStatusService record = new RecordTenantStatusService(tenantStatus);
+        record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.SUSPENDED, 3, NOW));
+
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.SUSPENDED, 3, NOW))).isFalse();
+        assertThat(record.record(new RecordTenantStatusCommand(TENANT, TenantStatus.ACTIVE, 2, NOW))).isFalse();
+        assertThat(tenantStatus.isSuspended(TENANT)).isTrue();
     }
 
     @Test
