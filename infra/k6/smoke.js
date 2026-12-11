@@ -8,16 +8,22 @@
 //   - CUSTOMER on acceptance -> 403 (RBAC of order-command-service);
 //   - with SMOKE_TENANTS=1 (auth-tenant-service deployed): GET /api/v1/tenants/{tenant_id} with the
 //     owner token -> 200 and with the customer token -> 403;
+//   - with SMOKE_ORDER_QUERY=1 (order-query-service deployed): GET /api/v1/orders/{id} of the order
+//     just created, with the customer token, polled for up to ORDER_QUERY_WAIT_S (10) seconds because
+//     the read model is eventually consistent -> 200 with the customer as owner of the order. The
+//     cross-tenant 404 is not checked: every seed user belongs to the demo tenant, so there is no
+//     owner of another tenant to sign in with (covered by the IT and E2E tests instead);
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
 //   BASE_URL (Kong proxy, e.g. http://localhost:18080), COGNITO_REGION (us-east-1),
 //   COGNITO_CLIENT_ID (bm-api), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
-//   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0).
+//   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0),
+//   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10).
 //   up.sh passes BURST_SIZE=150 in QA: kubectl port-forward on Windows refuses part of 300
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
-import { check, fail } from 'k6';
+import { check, fail, sleep } from 'k6';
 import encoding from 'k6/encoding';
 import { Counter, Gauge } from 'k6/metrics';
 
@@ -27,6 +33,8 @@ const RATE_LIMIT_PER_SECOND = 100; // infra/kong/gateway-plugins.mjs
 const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
 const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
 const SMOKE_TENANTS = __ENV.SMOKE_TENANTS === '1';
+const SMOKE_ORDER_QUERY = __ENV.SMOKE_ORDER_QUERY === '1';
+const ORDER_QUERY_WAIT_S = Number(__ENV.ORDER_QUERY_WAIT_S || 10);
 
 export const options = {
   vus: 1,
@@ -122,6 +130,7 @@ const STEPS = {
   forbidden: 'acceptance by CUSTOMER',
   tenant_owner: 'GET tenant (TENANT_OWNER)',
   tenant_customer: 'GET tenant (CUSTOMER)',
+  order_query: 'GET order (CUSTOMER, order-query-service)',
 };
 const statusGauges = Object.fromEntries(
   Object.keys(STEPS).map((key) => [key, new Gauge(`smoke_status_${key.replace(/-/g, '_')}`)]),
@@ -167,6 +176,21 @@ export default function smoke({ customer, owner, tenantId }) {
     const asCustomer = get(`/api/v1/tenants/${tenantId}`, customer.access, 'tenant-customer');
     record('tenant_customer', asCustomer);
     check(asCustomer, { 'CUSTOMER GET tenant -> 403': (r) => r.status === 403 });
+  }
+
+  if (SMOKE_ORDER_QUERY) {
+    // Eventual consistency: 404 until the projection has the order; poll every 250 ms.
+    let read = get(`/api/v1/orders/${orderId}`, customer.access, 'order-query');
+    for (let waited = 0; read.status === 404 && waited < ORDER_QUERY_WAIT_S; waited += 0.25) {
+      sleep(0.25);
+      read = get(`/api/v1/orders/${orderId}`, customer.access, 'order-query');
+    }
+    record('order_query', read);
+    check(read, {
+      'customer GET own order -> 200': (r) => r.status === 200,
+      'customer GET own order: same order and customer': (r) =>
+        r.status === 200 && r.json('orderId') === orderId && r.json('customerId') === claims(customer.access).sub,
+    });
   }
 
   // Burst: acceptance of random ids as the owner (404 from the service until Kong answers 429).
