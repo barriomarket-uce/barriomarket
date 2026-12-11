@@ -22,7 +22,7 @@ spec:
           type: Utilization
           averageUtilization: {{ .Values.hpa.cpuUtilization }}
   {{- with .Values.hpa.behavior }}
-  # Slow scale-up so the CPU burst of a JVM start does not add replicas (values.yaml, ADR-013).
+  # Slow scale-up so the CPU burst of a cold JVM does not add replicas (values.yaml, ADR-013).
   behavior:
     {{- toYaml . | nindent 4 }}
   {{- end }}
