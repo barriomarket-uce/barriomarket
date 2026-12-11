@@ -23,3 +23,6 @@ libs/**/target
 **/.git
 **/*.test.*
 **/__pycache__
+# Workspace-local Maven repository of Nx (nx.json): never part of an image build context
+.m2
+.m2/**
