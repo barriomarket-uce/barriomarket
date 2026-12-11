@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Histogram } from '../lib/histogram.js';
-import { durationSeconds, evaluateLoad, readK6Summary, type LoadObservation } from './evaluate.js';
+import { durationSeconds, evaluateLoad, PROD_LIMITS, readK6Summary, type LoadObservation } from './evaluate.js';
 
 const FAST: Histogram = {
   buckets: [
@@ -73,6 +73,33 @@ describe('readK6Summary', () => {
   it('rejects a summary without runId', () => {
     expect(() => readK6Summary({ metrics: {} })).toThrow(/runId/);
   });
+
+  it('reads the HTTP figures of the tagged submetrics when a tag is given', () => {
+    const summary = {
+      runId: 'prod1',
+      rate: 1,
+      metrics: {
+        flows_completed: { values: { count: 120 } },
+        http_reqs: { values: { count: 6100 } },
+        'http_reqs{phase:load}': { values: { count: 6000 } },
+        http_req_failed: { values: { rate: 0.01 } },
+        'http_req_failed{phase:load}': { values: { rate: 0.0005 } },
+        http_req_duration: { values: { 'p(95)': 900 } },
+        'http_req_duration{phase:load}': { values: { 'p(95)': 120 } },
+      },
+    };
+    expect(readK6Summary(summary, { tag: 'phase:load' })).toMatchObject({
+      flowsCompleted: 120,
+      httpRequests: 6000,
+      httpFailedRate: 0.0005,
+      httpP95Ms: 120,
+    });
+  });
+
+  it('rejects a tag without its submetric', () => {
+    const summary = { runId: 'prod1', metrics: { http_reqs: { values: { count: 1 } } } };
+    expect(() => readK6Summary(summary, { tag: 'phase:load' })).toThrow(/http_reqs\{phase:load\}/);
+  });
 });
 
 describe('durationSeconds', () => {
@@ -119,6 +146,14 @@ describe('evaluateLoad', () => {
     expect(verdict.passed).toBe(false);
     expect(verdict.problems).toHaveLength(4);
     expect(verdict.problems.join('\n')).toMatch(/DispatchFailed[\s\S]*dispatch_assignment_seconds[\s\S]*http_req_failed[\s\S]*http_req_duration/);
+  });
+
+  it('applies the 0.1 % error limit of PROD only with PROD_LIMITS', () => {
+    expect(evaluateLoad(observation({ httpFailedRate: 0.005 })).passed).toBe(true);
+    const prod = evaluateLoad(observation({ httpFailedRate: 0.005 }), PROD_LIMITS);
+    expect(prod.passed).toBe(false);
+    expect(prod.problems).toEqual(['http_req_failed is 0.50% (limit < 0.1%)']);
+    expect(prod.markdown).toContain('| < 0.1% |');
   });
 
   it('gates the projection lag p95 and only reports the end-to-end p95', () => {

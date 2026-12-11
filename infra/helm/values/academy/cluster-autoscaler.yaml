@@ -1,0 +1,36 @@
+# Cluster Autoscaler for the managed node group (REQ-22, ADR-013), PROD profile only.
+# Chart autoscaler/cluster-autoscaler, version pinned in scripts/academy/deploy-platform.sh
+# (CA 1.37, the minor of the EKS cluster). deploy-platform.sh sets autoDiscovery.clusterName.
+# The node group goes from min 3 / desired 3 to max 4 only when pods stay Pending; it scales
+# back down when the extra node is no longer needed.
+cloudProvider: aws
+awsRegion: us-east-1
+
+# EKS tags the Auto Scaling group of every managed node group with
+# k8s.io/cluster-autoscaler/enabled and k8s.io/cluster-autoscaler/<cluster>: CA finds it by
+# those tags (the chart default), with no ASG name in the values.
+autoDiscovery:
+  tags:
+    - k8s.io/cluster-autoscaler/enabled
+    - k8s.io/cluster-autoscaler/{{ .Values.autoDiscovery.clusterName }}
+
+# No IRSA in AWS Academy (ADR-013): CA calls the Auto Scaling and EC2 APIs as LabRole through
+# the node instance metadata (IMDSv2, hop limit 2). The label is the one that exempts a pod
+# from infra/k8s/academy/netpol-imds.yaml.
+podLabels:
+  aws-access: "true"
+
+extraArgs:
+  logtostderr: true
+  stderrthreshold: info
+  v: 2
+  # One node group: least-waste picks it anyway, and keeps the choice explicit.
+  expander: least-waste
+  balance-similar-node-groups: true
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

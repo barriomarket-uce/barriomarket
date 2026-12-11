@@ -46,12 +46,24 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Java and Go: the nx-maven and nx-go plugins run mvnw and go list while computing the graph
+      # Java and Go for the project graph (nx-maven reads the pom files, nx-go runs go list)
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+
+      # Maven distribution of the wrapper and the workspace-local repository (nx.json
+      # localRepoRelativePath, also used by every Maven target). Our own artifacts are left out:
+      # the library builds install them again in every run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/wrapper
+            .m2/repository
+            !.m2/repository/ec/barriomarket
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -100,12 +112,24 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Java and Go: the nx-maven and nx-go plugins run mvnw and go list while computing the graph
+      # Java and Go for the project graph (nx-maven reads the pom files, nx-go runs go list)
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+
+      # Maven distribution of the wrapper and the workspace-local repository (nx.json
+      # localRepoRelativePath, also used by every Maven target). Our own artifacts are left out:
+      # the library builds install them again in every run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/wrapper
+            .m2/repository
+            !.m2/repository/ec/barriomarket
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

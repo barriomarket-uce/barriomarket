@@ -1,0 +1,20 @@
+# PROD overlay of Kong (deploy-platform.sh --profile full adds it after kong.yaml), ADR-010.
+# REQ-18: two gateway replicas, one per availability zone, and a PodDisruptionBudget.
+# With externalTrafficPolicy: Local (kong.yaml) the NLB only sends traffic to nodes that run a
+# Kong pod (health check on the healthCheckNodePort), so the zone spread keeps one healthy
+# target in each AZ. QA keeps kong.yaml alone: one replica, no PDB, ClusterIP.
+replicaCount: 2
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: kong
+        app.kubernetes.io/component: app
+        app.kubernetes.io/instance: kong

@@ -139,6 +139,12 @@ resource "aws_eks_node_group" "default" {
     "barriomarket/profile" = "academy"
   }
 
+  # Cluster Autoscaler (PROD profile) changes the desired size between min and max; a later
+  # apply must not undo it (ADR-013).
+  lifecycle {
+    ignore_changes = [scaling_config[0].desired_size]
+  }
+
   # The CNI must exist before the nodes join, otherwise they never become Ready.
   depends_on = [aws_eks_addon.vpc_cni, aws_eks_addon.kube_proxy]
 }

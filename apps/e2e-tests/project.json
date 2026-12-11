@@ -30,6 +30,14 @@
         "cwd": "{projectRoot}",
         "command": "tsx src/load/verify-dispatch.ts"
       }
+    },
+    "prod-load-verify": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "tsx src/load/verify-prod-load.ts"
+      }
     }
   }
 }

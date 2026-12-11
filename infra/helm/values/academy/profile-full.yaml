@@ -1,0 +1,17 @@
+# PROD overlay of every microservice (up.sh --profile full adds it after the service values).
+# REQ-18: two replicas in different availability zones and a PodDisruptionBudget, so deleting a
+# pod or draining a node never leaves a service without a ready replica. The HPA minimum is
+# therefore 2 (not 1) and it scales to 3 under the k6 load (REQ-22, BM-35). QA keeps the chart
+# defaults of the service values: 1 replica, no PDB and ScheduleAnyway.
+replicas: 2
+
+hpa:
+  minReplicas: 2
+  maxReplicas: 3
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+topologySpread:
+  whenUnsatisfiable: DoNotSchedule

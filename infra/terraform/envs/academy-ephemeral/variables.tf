@@ -28,19 +28,24 @@ variable "node_instance_type" {
 }
 
 variable "node_min" {
-  description = "Minimum number of nodes in the managed node group."
-  type        = number
-  default     = 2
-}
-
-variable "node_desired" {
-  description = "Desired number of nodes (2 for QA, 3 for PROD)."
+  description = "Minimum number of nodes in the managed node group (up.sh: 3 in QA and PROD)."
   type        = number
   default     = 3
 }
 
+variable "node_desired" {
+  description = "Initial number of nodes (up.sh: 3 in QA and PROD). In PROD the Cluster Autoscaler changes it between node_min and node_max."
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.node_desired >= var.node_min && var.node_desired <= var.node_max
+    error_message = "The node_desired must be between node_min and node_max."
+  }
+}
+
 variable "node_max" {
-  description = "Maximum number of nodes in the managed node group."
+  description = "Maximum number of nodes in the managed node group (up.sh: 3 in QA, 4 in PROD for the Cluster Autoscaler)."
   type        = number
   default     = 4
 }

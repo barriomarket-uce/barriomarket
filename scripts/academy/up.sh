@@ -23,13 +23,13 @@ TF_DIR="${ROOT}/infra/terraform/envs/academy-ephemeral"
 SQL_DIR="${ROOT}/infra/sql"
 REGION="${AWS_REGION:-us-east-1}"
 STATE_KEY="academy-ephemeral/terraform.tfstate"
-PERSISTENT_TF_DIR="${ROOT}/infra/terraform/envs/academy-persistent"
-PERSISTENT_STATE_KEY="academy-persistent/terraform.tfstate"
 DEFAULT_K8S_VERSION="1.35"
 APP_NAMESPACE="bm-apps"
 DB_NAME="barriomarket"
 # shellcheck source=scripts/academy/lib/seed-credentials.sh
 source "${SCRIPTS}/lib/seed-credentials.sh"
+# shellcheck source=scripts/academy/lib/persistent-outputs.sh
+source "${SCRIPTS}/lib/persistent-outputs.sh"
 DB_ADMIN="bm_admin"
 
 PROFILE="integration"
@@ -86,15 +86,22 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Node group size per profile (BM-35, capacity in docs/PROGRESS.md): QA runs the platform and the
+# services of the milestone with one replica on a fixed 3 nodes; PROD starts with 3 and the
+# Cluster Autoscaler adds the 4th only while pods are Pending (2 replicas per service, HPA up to 3).
 case "$PROFILE" in
   full)
     PUBLIC_NODES=false
+    NODE_MIN=3
     NODES=3
+    NODE_MAX=4
     ENVIRONMENT=prod
     ;;
   integration)
     PUBLIC_NODES=true
-    NODES=2
+    NODE_MIN=3
+    NODES=3
+    NODE_MAX=3
     ENVIRONMENT=qa
     ;;
   *) fail "Invalid profile '${PROFILE}' (expected integration or full)." ;;
@@ -135,7 +142,7 @@ if [[ -z "$K8S_VERSION" ]]; then
   K8S_VERSION="$DEFAULT_K8S_VERSION"
   warn "Could not list EKS versions in standard support; using ${K8S_VERSION}."
 fi
-log "Profile=${PROFILE} Kubernetes=${K8S_VERSION} Nodes=${NODES} PublicNodes=${PUBLIC_NODES} InfraOnly=${INFRA_ONLY}"
+log "Profile=${PROFILE} Kubernetes=${K8S_VERSION} Nodes=${NODE_MIN}/${NODES}/${NODE_MAX} (min/desired/max) PublicNodes=${PUBLIC_NODES} InfraOnly=${INFRA_ONLY}"
 phase_end
 
 # --- 3. Terraform -------------------------------------------------------------
@@ -148,7 +155,9 @@ cat >cycle.auto.tfvars <<EOF
 region                  = "${REGION}"
 kubernetes_version      = "${K8S_VERSION}"
 nodes_in_public_subnets = ${PUBLIC_NODES}
+node_min                = ${NODE_MIN}
 node_desired            = ${NODES}
+node_max                = ${NODE_MAX}
 EOF
 terraform init -input=false -reconfigure \
   -backend-config="bucket=${STATE_BUCKET}" \
@@ -323,7 +332,7 @@ fi
 # --- 6. Platform (BM-20) ----------------------------------------------------------
 phase_start "Platform"
 if [[ -f "${SCRIPTS}/deploy-platform.sh" ]]; then
-  bash "${SCRIPTS}/deploy-platform.sh" --profile "$PROFILE"
+  bash "${SCRIPTS}/deploy-platform.sh" --profile "$PROFILE" --cluster "$CLUSTER"
 else
   warn "scripts/academy/deploy-platform.sh not found; platform deployment skipped (BM-20)."
 fi
@@ -338,19 +347,11 @@ phase_end
 phase_start "Gateway identity"
 # The pool, its app clients and the demo tenant id are outputs of the persistent stack
 # (bootstrap.sh), read from its S3 state: one source for up.sh, Kong and auth-tenant-service.
-# Run from the stack directory so native Windows terraform.exe never receives a POSIX path.
-cd "$PERSISTENT_TF_DIR"
-terraform init -input=false -reconfigure \
-  -backend-config="bucket=${STATE_BUCKET}" \
-  -backend-config="key=${PERSISTENT_STATE_KEY}" \
-  -backend-config="region=${REGION}" \
-  -backend-config="use_lockfile=true" >/dev/null
-persistent_output() { terraform output -raw "$1" 2>/dev/null | tr -d '\r' || true; }
+persistent_init
 USER_POOL_ID="$(persistent_output user_pool_id)"
 BM_API_CLIENT_ID="$(persistent_output bm_api_client_id)"
 BM_ADMIN_CLIENT_ID="$(persistent_output bm_admin_client_id)"
 DEMO_TENANT_ID="$(persistent_output demo_tenant_id)"
-cd "$ROOT"
 [[ -n "$USER_POOL_ID" && -n "$BM_API_CLIENT_ID" && -n "$BM_ADMIN_CLIENT_ID" && -n "$DEMO_TENANT_ID" ]] ||
   fail "Outputs of the persistent stack not found (user_pool_id, bm_api_client_id, bm_admin_client_id, demo_tenant_id). Run bash scripts/academy/bootstrap.sh first."
 COGNITO_ISSUER="https://cognito-idp.${REGION}.amazonaws.com/${USER_POOL_ID}"
@@ -408,9 +409,13 @@ else
       image_tag="$TAG"
     fi
     extra_values=()
+    if [[ "$PROFILE" == "full" ]]; then
+      # REQ-18: 2 replicas in different zones, PDB and HPA 2-3 (one overlay for every service)
+      extra_values+=(-f infra/helm/values/academy/profile-full.yaml)
+    fi
     if [[ "$app" == "auth-tenant-service" ]]; then
       # Cognito pool of the persistent stack and the demo tenant of its seed users (Flyway placeholder)
-      extra_values=(--set-string env.USER_POOL_ID="$USER_POOL_ID" --set-string env.DEMO_TENANT_ID="$DEMO_TENANT_ID")
+      extra_values+=(--set-string env.USER_POOL_ID="$USER_POOL_ID" --set-string env.DEMO_TENANT_ID="$DEMO_TENANT_ID")
       SMOKE_TENANTS=1
     fi
     if [[ "$app" == "order-query-service" ]]; then

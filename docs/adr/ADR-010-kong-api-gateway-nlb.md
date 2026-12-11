@@ -1,8 +1,8 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34)
-- **Requerimientos relacionados:** REQ-05, REQ-14
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35)
+- **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
 
@@ -38,6 +38,13 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - **IP real del cliente:** con `externalTrafficPolicy: Cluster` (valor por defecto), el NLB en modo instancia entrega el tráfico a cualquier nodo y kube-proxy aplica SNAT, así que Kong vería la IP de un nodo y el límite por IP sería, en la práctica, global. En PROD `kong.yaml` fija `proxy.externalTrafficPolicy: Local`: el NLB solo envía a los nodos con un pod de Kong (health check del NodePort) y se conserva la IP de origen. En QA el Service es `ClusterIP` y `deploy-platform.sh` vacía ese valor (`--set proxy.externalTrafficPolicy=`), porque un Service `ClusterIP` no lo admite; con `port-forward` todo el tráfico llega desde `127.0.0.1`.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
+- **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:
+  - `replicaCount: 2`, con `topologySpreadConstraints` por `topology.kubernetes.io/zone` (`maxSkew: 1`, `DoNotSchedule`): siempre hay un pod de Kong en cada AZ.
+  - `podDisruptionBudget` con `minAvailable: 1`: drenar un nodo nunca deja el gateway sin réplicas.
+  - **Por qué el reparto importa con `externalTrafficPolicy: Local`:** el NLB usa el `healthCheckNodePort` del Service y marca como sanos solo los nodos que tienen un pod de Kong. Con una réplica por zona, el NLB conserva un destino sano en cada AZ, y la caída de un nodo o de una zona no deja al NLB sin destinos.
+  - **Verificación en PROD (BM-25):** `aws elbv2 describe-target-health` sobre los target groups del NLB debe mostrar un destino `healthy` en `us-east-1a` y otro en `us-east-1b` (el resto `unhealthy` por diseño).
+  - Con política `local`, cada réplica cuenta su propio límite, así que una IP puede llegar a ≈ 200 solicitudes/s si el NLB reparte sus conexiones entre los dos pods. La carga de REQ-08 (≈ 50 RPS) queda por debajo del límite de un solo pod y la ráfaga de `smoke.js` (300 en paralelo) lo supera en cualquier reparto.
+  - QA sigue con una réplica, sin PDB y `ClusterIP`.
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.
 - `down.sh` elimina primero el Service LoadBalancer y espera el borrado del NLB antes de `terraform destroy`.
@@ -64,6 +71,6 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
 - No se demuestra un WAF perimetral gestionado.
 - El rate limiting con política local cuenta por réplica de Kong, no de forma global.
-- Con `externalTrafficPolicy: Local` el NLB solo envía a los nodos que tienen un pod de Kong; si Kong tiene una sola réplica, ese nodo concentra todo el tráfico de entrada.
+- Con `externalTrafficPolicy: Local` el NLB solo envía a los nodos que tienen un pod de Kong. En PROD hay 2 réplicas repartidas entre las dos AZ (BM-35), pero el tráfico se concentra en esos dos nodos y no en los 3–4 del node group.
 - La clave pública de Cognito se copia a Kong en cada `up.sh`; si Cognito rota la clave, hay que volver a ejecutar la fase 7 (ADR-014).
 - Kong añade un salto de red; su latencia p95 debe mantenerse < 10 ms (REQ-14).

@@ -1,0 +1,64 @@
+// Pure helpers of the PROD load verifier (verify-prod-load.ts, BM-35). In AWS the tenant comes
+// from the Cognito token (every flow uses the demo tenant) and Kafka is not reachable from
+// outside the cluster, so the orders of a run are read from order-query-service through Kong
+// instead of from the topics, and the metrics come from every pod of a service.
+
+/** Fields of an order of order-query-service that the PROD verifier reads. */
+export interface ProjectedOrder {
+  orderId: string;
+  status: string;
+  /** Set when fleet-dispatch-engine published DispatchFailed for the order. */
+  dispatchFailure?: unknown;
+}
+
+/** Orders of a run grouped the way evaluateLoad expects them. */
+export interface RunOrders {
+  /** Orders that reached READY_FOR_PICKUP (still waiting or already ASSIGNED). */
+  readyOrders: Set<string>;
+  /** Orders with a courier (status ASSIGNED, derived from CourierAssigned). */
+  assignedOrders: Set<string>;
+  /** Orders with a DispatchFailed. */
+  failedOrders: Set<string>;
+}
+
+const READY_OR_LATER = new Set(['READY_FOR_PICKUP', 'ASSIGNED']);
+
+/**
+ * Groups the orders created since the start of the run. Orders that never reached
+ * READY_FOR_PICKUP (the create-only scenario, the read pool and cancelled orders) are left out.
+ */
+export function classifyOrders(orders: readonly ProjectedOrder[]): RunOrders {
+  const readyOrders = new Set<string>();
+  const assignedOrders = new Set<string>();
+  const failedOrders = new Set<string>();
+  for (const order of orders) {
+    if (!READY_OR_LATER.has(order.status)) continue;
+    readyOrders.add(order.orderId);
+    if (order.status === 'ASSIGNED') assignedOrders.add(order.orderId);
+    if (order.dispatchFailure !== undefined && order.dispatchFailure !== null) failedOrders.add(order.orderId);
+  }
+  return { readyOrders, assignedOrders, failedOrders };
+}
+
+/** True when the projection holds at least the completed flows and every ready order is settled. */
+export function isSettled(run: RunOrders, flowsCompleted: number): boolean {
+  if (run.readyOrders.size < flowsCompleted) return false;
+  return [...run.readyOrders].every((orderId) => run.assignedOrders.has(orderId) || run.failedOrders.has(orderId));
+}
+
+/**
+ * Joins the Prometheus expositions of several pods of one service. parseHistogram adds the
+ * series of an exposition bucket by bucket (sum by (le)), so parsing the joined text gives the
+ * histogram of the whole service.
+ */
+export function joinExpositions(expositions: readonly string[]): string {
+  return expositions.map((text) => text.trimEnd()).join('\n');
+}
+
+/** Splits a comma-separated list of URLs (blank entries ignored). */
+export function urlList(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((url) => url.trim())
+    .filter((url) => url !== '');
+}

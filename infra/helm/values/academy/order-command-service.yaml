@@ -58,7 +58,7 @@ hpa:
   maxReplicas: 3
   cpuUtilization: 60
 
-# With a single replica, minAvailable 1 would block node drains. PROD replicas and PDB: BM-25.
+# QA: one replica and no PDB (minAvailable 1 would block node drains). PROD: profile-full.yaml.
 pdb:
   enabled: false
 

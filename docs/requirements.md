@@ -29,7 +29,7 @@ Los Capítulos 1–12 de `docs/architecture-proposal.md` (Karpenter, Transit Gat
 | REQ-19 | On-Premise Backup | `pg_dump` a S3 y descarga al equipo local (on-premise simulado) | CronJob genera dump en S3 | Dump previo a destroy restaurado en local | 🔴 Pendiente |
 | REQ-20 | Automatización | n8n en EKS para orquestación de flujos de negocio | HU-03 con WhatsApp sandbox | Workflows importados desde el pipeline y ejecutados | 🔴 Pendiente |
 | REQ-21 | Documentación | OpenAPI/Swagger, Conventional Commits, READMEs, ADRs | commitlint y Spectral en CI | Swagger publicado por Kong; EVIDENCE.md al día | 🔴 Pendiente |
-| REQ-22 | Orquestación | AWS EKS con Managed Node Group + HPA | HPA y metrics-server desplegados | HPA 1→3 réplicas bajo k6; nodos 3→4 | 🔴 Pendiente |
+| REQ-22 | Orquestación | AWS EKS con Managed Node Group + HPA + Cluster Autoscaler | HPA y metrics-server desplegados | HPA escala order-command-service de 2 a 3 réplicas bajo la carga de k6; nodos 3→4 | 🔴 Pendiente |
 | REQ-23 | Directorio Activo | Amazon Cognito User Pool (pila persistente) con grupos como claims y MFA TOTP para `GLOBAL_ADMIN`; federación con AD (SAML con AD FS u OIDC) documentada (ADR-014) | Tokens con grupos como claims | Login admin con grupos y MFA | ⏳ En curso |
 | REQ-24 | Backups DB | Respaldos automáticos RDS + `pg_dump` diario y previo a destroy | Backups RDS y PITR DynamoDB habilitados | Restauración del dump verificada | 🔴 Pendiente |
 | REQ-25 | IA / VLM | Integración con LLM/VLM en flujos del sistema | Precisión ≥ 90% en dataset | OCR y verificación de foto en flujo en vivo | 🔴 Pendiente |
