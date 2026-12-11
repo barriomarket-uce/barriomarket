@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34)
 - **Requerimientos relacionados:** REQ-05, REQ-14
 
 ## Contexto
@@ -23,6 +23,17 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   | `<release>-cors` (`cors`) | Orígenes desde los values del servicio (`ingress.cors.origins`) |
 
   El sandbox de Lua de Kong necesita `untrusted_lua_sandbox_requires: cjson.safe` (en `kong.yaml`) para decodificar el payload del JWT. El plugin `jwt` (prioridad 1450) corre antes que `rate-limiting` (910): una petición sin token recibe 401 y no consume cupo.
+- **Rutas por método HTTP (BM-34):** `/api/v1/orders` lo comparten dos servicios de CQRS (ADR-003). El chart `bm-service` admite `ingress.methods`, que se traduce en la anotación `konghq.com/methods` del Ingress.
+
+  | Ingress | Path | Métodos | Servicio |
+  |---|---|---|---|
+  | `order-query-service` | `/api/v1/orders` (Prefix) | `GET` | lado de lectura |
+  | `order-command-service` | `/api/v1/orders` (Prefix) | todos (sin anotación) | comandos (`POST`) |
+
+  - **Por qué funciona:** el router de Kong evalúa primero la ruta con más condiciones. Las dos rutas tienen el mismo path, pero la de lectura suma el método, así que un `GET` va a `order-query-service` y el resto (`POST`, y el `OPTIONS` del *preflight* CORS) a `order-command-service`.
+  - **Mínimo cambio:** la ruta de comandos no se tocó. Si un `GET` llegara a ella, `order-command-service` respondería 404 o 405 (no tiene endpoints `GET`), nunca datos.
+  - **Plugins:** los dos Ingress llevan los mismos `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS, así que la identidad y el límite son iguales en lectura y escritura. Como cada ruta tiene su propia instancia de `rate-limiting` con política `local`, el límite de 100 solicitudes por segundo se cuenta por separado en cada una.
+  - **Verificación local:** `scripts/academy/test-kong-gateway.mjs` declara las dos rutas con dos servidores *echo*. Comprueba que `GET /api/v1/orders/{id}` y `GET /api/v1/orders?…` llegan a query con las cabeceras de identidad, que `POST` llega a command, que un GET sin token recibe 401 y que el *preflight* de GET y POST pasa.
 - **Límite de 100 solicitudes por segundo por IP:** la prueba de carga de REQ-08 genera ≈ 50 RPS desde una sola máquina, así que el límite la deja pasar con un margen del doble, y una ráfaga de 300 solicitudes en paralelo (`infra/k6/smoke.js`) lo supera con claridad. Con política `local`, cada réplica de Kong cuenta por separado.
 - **IP real del cliente:** con `externalTrafficPolicy: Cluster` (valor por defecto), el NLB en modo instancia entrega el tráfico a cualquier nodo y kube-proxy aplica SNAT, así que Kong vería la IP de un nodo y el límite por IP sería, en la práctica, global. En PROD `kong.yaml` fija `proxy.externalTrafficPolicy: Local`: el NLB solo envía a los nodos con un pod de Kong (health check del NodePort) y se conserva la IP de origen. En QA el Service es `ClusterIP` y `deploy-platform.sh` vacía ese valor (`--set proxy.externalTrafficPolicy=`), porque un Service `ClusterIP` no lo admite; con `port-forward` todo el tráfico llega desde `127.0.0.1`.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
@@ -37,6 +48,8 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - **Cloudflare WAF y rate limiting en el borde como componente obligatorio:** descartado. Requiere un dominio propio; solo se activa de forma opcional con el plan gratuito. JWT y rate limiting en Kong cubren REQ-05 y REQ-14.
 - **Kong con base de datos (`kong_db`) y `rate-limiting-advanced` sobre Redis:** descartado. La configuración declarativa DB-less evita un esquema adicional en la RDS y simplifica el ciclo efímero.
 - **Bastion EC2 por SSM para acceso administrativo:** descartado; se reemplaza por `kubectl port-forward` con la identidad de la sesión del laboratorio.
+- **Prefijo distinto para las lecturas (`/api/v1/order-views`):** descartado. Rompe la forma REST del recurso (`GET /orders/{id}`) y filtraría la separación CQRS, un detalle interno, en el contrato público.
+- **Enrutar lecturas y comandos por un BFF:** descartado por ahora. `bff-graphql` aún no existe, y la API REST debe funcionar sin él.
 - **Un balanceador por servicio:** descartado por costo (cada NLB suma ≈ USD 0,023/h) y por ampliar la superficie expuesta.
 
 ## Consecuencias
