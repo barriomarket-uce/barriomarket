@@ -1,0 +1,93 @@
+# e2e-tests
+
+End-to-end and load verification of **HU-01** (order → courier assignment) across several services
+running in Docker Compose: `order-command-service`, Kafka + Apicurio, `fleet-dispatch-engine` and the
+courier simulator (`apps/fleet-dispatch-engine/cmd/courier-sim`). These checks are the release gate
+for `qa → main` (`.github/workflows/release-gate.yml`, jobs `e2e` and `load`); see
+`docs/testing-strategy.md`.
+
+- TypeScript on Node 22, Vitest.
+- REST with native `fetch`; Kafka with kafkajs (+ `kafkajs-snappy`, because franz-go compresses
+  `fleet-events` with Snappy); Avro decoded with `@kafkajs/confluent-schema-registry` against
+  Apicurio's Confluent-compatible API (`/apis/ccompat/v7`).
+
+## Targets
+
+| Target | What it does | Needs the stack |
+|---|---|---|
+| `lint` | ESLint (root configuration) | no |
+| `typecheck` | `tsc --noEmit` | no |
+| `test` | unit tests of the helpers (`src/**/*.spec.ts`); depends on `typecheck` | no |
+| `e2e` | HU-01 cases (`e2e/*.e2e.ts`); JUnit report in `reports/e2e-junit.xml` | yes |
+| `load-verify` | checks the dispatch side of a k6 run (`src/load/verify-dispatch.ts`) | yes |
+
+`e2e` and `load-verify` are not part of the `affected` CI job (it runs `lint test integration-test
+build` only). Neither target starts the stack or the simulator: they expect them running.
+
+## E2E cases
+
+Each case uses its own tenant (a random UUID) and reads Kafka from the offsets the topics had when
+the case started, so it does not depend on data written by other tests.
+
+- **(a) Happy path:** create → payment-confirmation → acceptance → ready. `CourierAssigned` with
+  that `orderId` arrives on `fleet-events` less than 5 s after the `ready` response, and
+  `OrderCreated`, `OrderPaid`, `OrderAccepted` (`order-events`, same partition, in offset order) and
+  `OrderReadyForPickup` (`order-ready-topic`) have increasing `orderVersion` and the tenant as key.
+- **(b) Cancellation:** the order is cancelled, `OrderCancelled` reaches `order-events`, and `ready`
+  answers `409` with an RFC 9457 problem detail.
+- **(c) Invalid transition:** `ready` on a paid order without acceptance answers `409`, and no new
+  event of that order appears during 3 s (six cycles of the outbox relay).
+
+## Dispatch area
+
+[`dispatch-area.json`](dispatch-area.json) is the single source of the area where courier-sim places
+its couriers and where orders are picked up (E2E tests and `infra/k6/order-dispatch-load.js`):
+center `-0.1807,-78.4678` (Quito) and a radius of 1.5 km. Any courier–pickup pair is at most 3 km
+apart, inside the search radius of `fleet-dispatch-engine` (`DISPATCH_RADIUS_KM`, 3 km). A unit test
+fails if the radius grows past 1.5 km.
+
+## Configuration
+
+| Variable | Default |
+|---|---|
+| `ORDER_BASE_URL` | `http://localhost:8081` |
+| `KAFKA_BROKERS` | `localhost:29092` (comma-separated) |
+| `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` |
+| `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
+| `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
+| `VERIFY_TIMEOUT_MS` | `60000`: how long `load-verify` waits for the assignments |
+
+## Run locally (PowerShell)
+
+Prerequisites: Docker Desktop, Node 22 (`npm ci` at the repository root), Go 1.27 and, for the load
+test, [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/).
+
+```powershell
+# 1. Stack: infrastructure and services, waiting until they are healthy
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait
+
+# 2. Courier simulator in a second console, placed in the shared dispatch area
+#    (20 couriers for E2E; 200 for the load test, one per order: without TripCompleted a courier
+#    takes a single trip)
+$area = Get-Content apps/e2e-tests/dispatch-area.json | ConvertFrom-Json
+$env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
+go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept `
+  -center "$($area.centerLat),$($area.centerLon)" -radius-km $area.radiusKm
+
+# 3a. E2E
+npx nx run e2e-tests:e2e
+
+# 3b. Load (restart courier-sim with -couriers 200 first): k6, then the dispatch check
+k6 run -e RUN_ID=local1 infra/k6/order-dispatch-load.js
+npx nx run e2e-tests:load-verify
+
+# 4. Stop courier-sim (Ctrl+C) and remove the stack and its volumes
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
+```
+
+If the console sets `NoDefaultCurrentDirectoryInExePath`, remove it before running Nx
+(`Remove-Item Env:NoDefaultCurrentDirectoryInExePath`): the Maven plugin needs it unset to compute
+the project graph.
+
+Run the load test on a fresh stack (`down -v`, then `up`): every courier that accepted an order
+stays `BUSY`, so a second run needs new couriers or a clean database and Redis.

@@ -1,0 +1,49 @@
+# fleet-dispatch-engine on AWS Academy (chart infra/helm/bm-service).
+# up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml).
+containerPort: 8080
+
+env:
+  KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
+  SCHEMA_REGISTRY_URL: http://apicurio-registry.bm-messaging.svc:8080/apis/ccompat/v7
+  REDIS_ADDR: redis.bm-data.svc:6379
+  MQTT_URL: mqtt://mosquitto.bm-messaging.svc:1883
+  DB_SSLMODE: require
+  # Soft memory limit for the Go runtime, below the 128 MiB container limit
+  GOMEMLIMIT: 100MiB
+
+# db-fleet-dispatch-engine: DB_HOST, DB_NAME, DB_USER, DB_PASSWORD (role svc_fleet)
+# mqtt-fleet-dispatch-engine: MQTT_USERNAME, MQTT_PASSWORD (copied from mosquitto-auth)
+# Both are created by up.sh.
+envFromSecrets:
+  - db-fleet-dispatch-engine
+  - mqtt-fleet-dispatch-engine
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# Chart defaults: readiness /health/ready (Postgres and Redis), liveness /health/live.
+# A static Go binary starts in under a second, so no startup probe is needed.
+probes:
+  readiness:
+    initialDelaySeconds: 2
+  liveness:
+    initialDelaySeconds: 10
+
+metrics:
+  enabled: true
+  path: /metrics
+
+# Replicas share the consumer group, the MQTT shared subscriptions and the reaper (SKIP LOCKED)
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  cpuUtilization: 60
+
+# With a single replica, minAvailable 1 would block node drains. PROD replicas and PDB: BM-25.
+pdb:
+  enabled: false

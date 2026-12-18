@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "OrderPaid",
+  "namespace": "ec.barriomarket.order.events.v1",
+  "doc": "The payment of an order was confirmed. Published on order-events.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "orderVersion", "type": "long", "doc": "Aggregate version after the change (optimistic locking)"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "total", "type": "string", "doc": "Paid amount, decimal string with scale 2"},
+    {"name": "currency", "type": "string", "default": "USD"},
+    {"name": "paymentReference", "type": ["null", "string"], "default": null}
+  ]
+}

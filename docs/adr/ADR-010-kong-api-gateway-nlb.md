@@ -12,6 +12,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
 - **Kong Gateway DB-less** instalado con el chart oficial `kong/kong` y los valores `infra/helm/values/academy/kong.yaml`, con el Ingress Controller habilitado.
 - Plugins: `jwt` (validación con JWKS del `auth-tenant-service`), `rate-limiting` con política local, CORS y correlation-id. Enruta REST, GraphQL (`bff-graphql`) y WebSockets.
+  > Emisor de los tokens y validación con clave pública fija en Kong OSS: ver [ADR-014](ADR-014-identidad-amazon-cognito.md) (Propuesta).
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.

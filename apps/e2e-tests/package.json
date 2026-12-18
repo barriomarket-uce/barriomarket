@@ -1,0 +1,16 @@
+{
+  "name": "@barriomarket/e2e-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "End-to-end and load verification of the HU-01 flow against the local Docker Compose stack",
+  "license": "UNLICENSED",
+  "type": "module",
+  "devDependencies": {
+    "@kafkajs/confluent-schema-registry": "4.1.0",
+    "@types/node": "22.20.8",
+    "kafkajs": "2.2.4",
+    "kafkajs-snappy": "1.1.0",
+    "tsx": "4.23.15",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,126 @@
+# ADR-014 — Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS
+
+- **Estado:** Propuesta (pendiente de confirmación del profesor)
+- **Fecha:** 2026-12-10
+- **Requerimientos relacionados:** REQ-05, REQ-14, REQ-23
+
+## Contexto
+
+- **REQ-05** exige JWT RS256 con JWKS y RBAC por claims (`role`, `tenant_id`, `scope`).
+- **REQ-23** exige grupos emitidos como claims, MFA para `GLOBAL_ADMIN` y la federación con Active Directory documentada.
+- El profesor pidió Keycloak o Active Directory como proveedor de identidad.
+- Kong es la edición OSS (ADR-010). Su plugin `jwt` valida la firma contra una clave pública RSA fija cargada en un consumer, no contra una URL de JWKS. El plugin `openid-connect`, que sí consulta el JWKS, es de Kong Enterprise.
+- En QA quedan ≈ 1,4 GiB de memoria para microservicios (§13.4 y log de arquitectura de BM-22), y los 2 primeros servicios Java ya consumen la mayor parte.
+- QA y PROD son efímeros (ADR-013): todo lo que vive en el clúster se pierde en cada `down.sh`.
+- Los documentos anteriores daban por hecho que `auth-tenant-service` emitía los JWT y que Kong los validaba contra su JWKS. Con Kong OSS esa validación no es posible, y emitir tokens propios obliga a construir MFA y federación.
+
+**Verificación de disponibilidad (2026-12-10, Learner Lab `us-east-1`, consola web):** Cognito no figura en el Readme del laboratorio, pero se creó un user pool de prueba sin errores de permisos. Se creó el grupo `GLOBAL_ADMIN` y se activó MFA con app autenticadora (TOTP). El feature plan **Essentials** viene activo por defecto e incluye los Lambda triggers y la federación SAML/OIDC. El pool de prueba se borró.
+
+## Decisión
+
+**1. Emisor de identidad**
+
+- **Amazon Cognito User Pool** en la pila persistente (`infra/terraform/envs/academy-persistent`), creado por `bootstrap.sh`. No cuesta nada en reposo (sin usuarios activos) y su clave de firma es estable entre ciclos: los ciclos efímeros no cambian el emisor (`iss`) ni el JWKS.
+- Feature plan **Essentials**.
+- `auth-tenant-service` gestiona los tenants y la relación de cada usuario del pool con su tenant (alta, plan, suspensión, asignación de grupo y del atributo `custom:tenant_id`). **No emite tokens.**
+
+**2. Grupos y claims**
+
+- Grupos del pool, con los roles de la Visión (§1.6) y de §3.2.1: `GLOBAL_ADMIN`, `TENANT_OWNER`, `TENANT_STAFF`, `CUSTOMER` y `COURIER`.
+- Los grupos llegan como `cognito:groups` en el **access token**.
+- `tenant_id` llega al access token por una **Lambda Pre Token Generation v2** (disponible en Essentials) que corre con `LabRole` como rol de ejecución (como `bm-backup-manifest`, ADR-013) y copia el atributo `custom:tenant_id` del usuario.
+- Correspondencia con REQ-05: `role` ← `cognito:groups`; `scope` ← `scope` nativo del access token; `tenant_id` ← Lambda.
+
+**3. MFA**
+
+- En Cognito el MFA se configura por pool (OFF, OPTIONAL u ON), no por grupo. El pool queda en `OPTIONAL` y solo admite TOTP (app autenticadora).
+- Para que sea **obligatorio para `GLOBAL_ADMIN`**, las cuentas de ese grupo se crean con TOTP activado y preferido (`AdminSetUserMFAPreference`). Además, el app client no concede el scope `aws.cognito.signin.user.admin`, así que el usuario no puede desactivar su propio MFA. Para el resto de grupos el MFA es opcional.
+- Este mecanismo se verifica en vivo en la implementación.
+
+**4. Validación en Kong OSS (ADR-010)**
+
+- Un consumer de Kong con una credencial `jwt_secrets`:
+  - `algorithm: RS256`;
+  - `key`: la URL del emisor del pool (`https://cognito-idp.us-east-1.amazonaws.com/<user-pool-id>`);
+  - `rsa_public_key`: el PEM de la clave del JWKS del pool cuyo `kid` firma los **access tokens**.
+- El JWKS del pool publica 2 claves, una para los ID tokens y otra para los access tokens. **Solo se carga la del access token**, así que un ID token presentado en Kong falla la validación de la firma (401). Es el comportamiento buscado: las APIs solo aceptan access tokens.
+- Configuración del plugin `jwt`:
+
+  ```yaml
+  - name: jwt
+    config:
+      key_claim_name: iss
+      claims_to_verify: [exp]
+      header_names: [authorization]
+  ```
+
+- Kong no comprueba `token_use` ni `client_id`; esas comprobaciones se definen en el issue de implementación.
+- **Propagación de claims:** el plugin `jwt` de Kong OSS solo agrega `X-Consumer-*` y `X-Credential-Identifier`; no copia claims a cabeceras. Después de validar el token, el plugin OSS `post-function` (serverless functions) decodifica el payload y fija `X-Tenant-Id` (`tenant_id`), `X-User-Id` (`sub`), `X-User-Groups` (`cognito:groups`) y `X-User-Scope` (`scope`). También elimina esas cabeceras si llegan del cliente.
+- Esas cabeceras reemplazan a `X-Tenant-Id` y `X-Customer-Id` que hoy lee `order-command-service` en `RequestContextResolver` (`apps/order-command-service/src/main/java/ec/barriomarket/order/adapters/in/rest/RequestContextResolver.java`).
+- La clave pública se carga en el consumer en cada ciclo, desde una salida de la pila persistente. Al cambiar de laboratorio el pool es otro y su clave también.
+
+**5. Federación con Active Directory (documentada, no desplegada)**
+
+Un AD on-premise (o AWS Managed Microsoft AD) se conecta al user pool como proveedor de identidad externo, de una de dos formas:
+
+- **SAML 2.0** a través de AD FS, que emite la aserción con el atributo de grupos;
+- **OIDC**, si el AD se publica mediante un emisor OIDC (AD FS 2016+ o Microsoft Entra ID).
+
+Los grupos de AD se mapean a los grupos del pool (por ejemplo, `BM-Global-Admins` → `GLOBAL_ADMIN`) con el mapeo de atributos del proveedor y una regla de asignación de grupo al primer inicio de sesión. Esta federación **no se despliega en el laboratorio**.
+
+```text
+ Usuario del dominio                AD on-premise / AWS Managed Microsoft AD
+        │  1. login (Hosted UI)               │
+        ▼                                     │ LDAP / Kerberos
+ ┌──────────────────┐  2. redirige   ┌────────┴─────────┐
+ │ Cognito User Pool│ ─────────────▶ │ AD FS (SAML 2.0) │
+ │ (Essentials)     │ ◀───────────── │ u OIDC           │
+ └────────┬─────────┘  3. aserción   └──────────────────┘
+          │               con grupos de AD
+          │ 4. mapeo de grupos AD → grupos del pool
+          │ 5. Pre Token Generation v2 (LabRole): agrega tenant_id
+          ▼
+   access token RS256 (iss, sub, cognito:groups, scope, tenant_id)
+          │ 6. Authorization: Bearer <token>
+          ▼
+ ┌──────────────────┐  7. jwt (clave pública fija, exp)
+ │ Kong OSS         │  8. post-function: claims → X-Tenant-Id, X-User-Id,
+ └────────┬─────────┘     X-User-Groups, X-User-Scope
+          ▼
+   Microservicios (RBAC por cabeceras de Kong)
+```
+
+**6. Desarrollo local (decisión abierta)**
+
+No hay un emulador oficial gratuito de Cognito. Las opciones son:
+
+- usar el pool real de la pila persistente desde Docker Compose;
+- en los tests, usar un emisor de JWT de prueba (par de claves RSA generado en la prueba) sin depender de AWS.
+
+La elección queda para el issue de implementación; este ADR no la cierra.
+
+## Alternativas consideradas
+
+- **Keycloak in-cluster:** descartada. La guía oficial de *sizing* indica ≈ 1000 MB base por pod, y no cabe con margen en los ≈ 1,4 GiB que quedan en QA. Además, como los ciclos son efímeros, habría que importar el realm con una clave de firma fija en cada ciclo para que la clave cargada en Kong siga siendo válida.
+- **AD o AD FS en EC2 Windows:** descartada. AD no emite JWT sin AD FS, y promover un controlador de dominio y configurar AD FS no se automatiza dentro de un ciclo de menos de 45 min (REQ-13).
+- **AWS Managed Microsoft AD:** descartada. Tarda en aprovisionarse, cobra por hora y sigue necesitando un emisor OIDC delante para producir JWT.
+- **Auth propio que emita JWT en `auth-tenant-service`:** descartada. Obligaría a reinventar MFA, rotación de claves y federación (YAGNI y riesgo de seguridad).
+
+## Consecuencias
+
+**Positivas**
+
+- No consume memoria del clúster.
+- MFA TOTP y federación SAML/OIDC incluidos en el plan Essentials.
+- La clave de firma es la misma en todos los ciclos de un laboratorio, así que Kong OSS puede validar con una clave pública fija.
+- `auth-tenant-service` se centra en el dominio de tenants.
+
+**Negativas**
+
+- Depende de un servicio que no figura en el Readme del laboratorio, así que podría restringirse; antes de cada hito se revisa como el resto de restricciones (ADR-013).
+- Al cambiar de laboratorio hay que recrear el pool con `bootstrap.sh`, cargar de nuevo los usuarios semilla y actualizar la clave pública del consumer de Kong.
+- La paridad local es limitada (decisión abierta del punto 6).
+- La propagación de claims depende de un `post-function` con código Lua en la configuración de Kong, que hay que probar y mantener.
+- Las claims del access token (`cognito:groups`, `tenant_id` de la Lambda v2, `scope`) y el MFA obligatorio de `GLOBAL_ADMIN` se verifican en vivo como primer paso de la implementación. Si fallan, se vuelve a evaluar Keycloak.
+
+Relacionados: [ADR-010](ADR-010-kong-api-gateway-nlb.md) (Kong como API Gateway) y [ADR-013](ADR-013-perfil-aws-academy.md) (restricciones de AWS Academy y pila persistente).

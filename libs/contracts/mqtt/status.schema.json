@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://barriomarket.ec/contracts/mqtt/status.schema.json",
+  "title": "CourierStatus",
+  "description": "Availability published by the courier app on couriers/{courierId}/status (QoS 1). The app registers a Last Will with availability OFFLINE.",
+  "type": "object",
+  "required": ["availability"],
+  "additionalProperties": false,
+  "properties": {
+    "availability": {"type": "string", "enum": ["ONLINE", "OFFLINE", "BUSY"]},
+    "ts": {"type": "integer", "minimum": 0, "description": "Device time, epoch milliseconds"}
+  }
+}

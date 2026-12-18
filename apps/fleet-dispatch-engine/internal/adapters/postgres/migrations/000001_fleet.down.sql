@@ -1,0 +1,3 @@
+DROP TABLE IF EXISTS outbox_events;
+DROP TABLE IF EXISTS trip_offers;
+DROP TABLE IF EXISTS trips;

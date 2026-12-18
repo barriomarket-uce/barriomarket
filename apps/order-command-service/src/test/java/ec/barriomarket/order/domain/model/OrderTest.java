@@ -1,0 +1,170 @@
+package ec.barriomarket.order.domain.model;
+
+import ec.barriomarket.order.domain.event.DomainEvent;
+import ec.barriomarket.order.domain.event.OrderAccepted;
+import ec.barriomarket.order.domain.event.OrderCancelled;
+import ec.barriomarket.order.domain.event.OrderCreated;
+import ec.barriomarket.order.domain.event.OrderPaid;
+import ec.barriomarket.order.domain.event.OrderReadyForPickup;
+import ec.barriomarket.order.domain.exception.InvalidOrderException;
+import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
+import ec.barriomarket.order.domain.service.OrderPricingPolicy;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.util.List;
+
+import static ec.barriomarket.order.domain.model.OrderFixtures.ADDRESS;
+import static ec.barriomarket.order.domain.model.OrderFixtures.CUSTOMER;
+import static ec.barriomarket.order.domain.model.OrderFixtures.NOW;
+import static ec.barriomarket.order.domain.model.OrderFixtures.PICKUP;
+import static ec.barriomarket.order.domain.model.OrderFixtures.TENANT;
+import static ec.barriomarket.order.domain.model.OrderFixtures.newOrder;
+import static ec.barriomarket.order.domain.model.OrderFixtures.storedOrder;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class OrderTest {
+
+    @Test
+    void createsOrderWithTotalAndCreatedEvent() {
+        Order order = newOrder();
+
+        assertThat(order.status()).isEqualTo(OrderStatus.CREATED);
+        assertThat(order.version()).isZero();
+        // 4 x 1.50 + 2 x 2.25 = 10.50; + 1.00 delivery - 0.50 discount
+        assertThat(order.total()).isEqualTo(Money.of("11.00"));
+        assertThat(order.pullEvents()).singleElement().isInstanceOfSatisfying(OrderCreated.class, e -> {
+            assertThat(e.orderId()).isEqualTo(order.id());
+            assertThat(e.tenantId()).isEqualTo(TENANT);
+            assertThat(e.orderVersion()).isZero();
+            assertThat(e.total()).isEqualTo(Money.of("11.00"));
+            assertThat(e.lines()).hasSize(2);
+            assertThat(e.dropoff()).isEqualTo(ADDRESS.location());
+        });
+        assertThat(order.pullEvents()).isEmpty();
+    }
+
+    @Test
+    void rejectsOrderWithoutLines() {
+        assertThatThrownBy(() -> Order.create(OrderId.newId(), TENANT, CUSTOMER, List.of(), Money.ZERO, Money.ZERO,
+                PICKUP, ADDRESS, new OrderPricingPolicy(), NOW))
+                .isInstanceOf(InvalidOrderException.class)
+                .hasMessageContaining("at least one line");
+    }
+
+    @Test
+    void rejectsOrderWithoutTenant() {
+        assertThatThrownBy(() -> Order.create(OrderId.newId(), " ", CUSTOMER, OrderFixtures.lines(), Money.ZERO,
+                Money.ZERO, PICKUP, ADDRESS, new OrderPricingPolicy(), NOW))
+                .isInstanceOf(InvalidOrderException.class);
+    }
+
+    @Test
+    void lineQuantityMustBePositive() {
+        assertThatThrownBy(() -> new OrderLine("SKU-1", "Pan", Money.of("0.25"), 0))
+                .isInstanceOf(InvalidOrderException.class)
+                .hasMessageContaining("quantity");
+    }
+
+    @Test
+    void linePriceMustNotBeNegative() {
+        assertThatThrownBy(() -> new OrderLine("SKU-1", "Pan", Money.of("-0.01"), 1))
+                .isInstanceOf(InvalidOrderException.class)
+                .hasMessageContaining("price");
+    }
+
+    @Test
+    void freeLinesAreAllowed() {
+        assertThat(new OrderLine("SKU-9", "Gift", Money.ZERO, 1).subtotal()).isEqualTo(Money.ZERO);
+    }
+
+    @Test
+    void happyPathEmitsOneEventPerTransitionWithNextVersion() {
+        Order order = storedOrder(OrderStatus.CREATED, 3);
+
+        order.confirmPayment("PAY-1", NOW);
+        assertThat(order.status()).isEqualTo(OrderStatus.PAID);
+        assertThat(order.paymentReference()).isEqualTo("PAY-1");
+        List<DomainEvent> paid = order.pullEvents();
+        assertThat(paid).singleElement().isInstanceOfSatisfying(OrderPaid.class, e -> {
+            assertThat(e.orderVersion()).isEqualTo(4);
+            assertThat(e.paymentReference()).isEqualTo("PAY-1");
+        });
+
+        Order accepted = storedOrder(OrderStatus.PAID, 4);
+        accepted.accept(NOW);
+        assertThat(accepted.pullEvents()).singleElement().isInstanceOf(OrderAccepted.class);
+
+        Order ready = storedOrder(OrderStatus.ACCEPTED, 5);
+        ready.markReadyForPickup(NOW);
+        assertThat(ready.status()).isEqualTo(OrderStatus.READY_FOR_PICKUP);
+        assertThat(ready.pullEvents()).singleElement().isInstanceOfSatisfying(OrderReadyForPickup.class, e -> {
+            assertThat(e.orderVersion()).isEqualTo(6);
+            assertThat(e.pickup()).isEqualTo(PICKUP);
+            assertThat(e.dropoff()).isEqualTo(ADDRESS.location());
+        });
+    }
+
+    @Test
+    void readyForPickupFromPreparing() {
+        Order order = storedOrder(OrderStatus.PREPARING, 1);
+        order.markReadyForPickup(NOW);
+        assertThat(order.status()).isEqualTo(OrderStatus.READY_FOR_PICKUP);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"ACCEPTED", "PREPARING"}, mode = EnumSource.Mode.EXCLUDE)
+    void readyForPickupFailsFromOtherStatuses(OrderStatus status) {
+        Order order = storedOrder(status, 1);
+        assertThatThrownBy(() -> order.markReadyForPickup(NOW))
+                .isInstanceOfSatisfying(InvalidOrderTransitionException.class, e -> {
+                    assertThat(e.from()).isEqualTo(status);
+                    assertThat(e.to()).isEqualTo(OrderStatus.READY_FOR_PICKUP);
+                });
+        assertThat(order.status()).isEqualTo(status);
+        assertThat(order.pullEvents()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"CREATED", "PAID", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP", "ASSIGNED"})
+    void cancelsBeforeInTransit(OrderStatus status) {
+        Order order = storedOrder(status, 2);
+        order.cancel("  Customer changed their mind ", NOW);
+        assertThat(order.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(order.cancellationReason()).isEqualTo("Customer changed their mind");
+        assertThat(order.pullEvents()).singleElement().isInstanceOfSatisfying(OrderCancelled.class, e -> {
+            assertThat(e.previousStatus()).isEqualTo(status);
+            assertThat(e.orderVersion()).isEqualTo(3);
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"IN_TRANSIT", "DELIVERED", "CANCELLED", "REJECTED"})
+    void cannotCancelFromInTransitOnwards(OrderStatus status) {
+        Order order = storedOrder(status, 2);
+        assertThatThrownBy(() -> order.cancel("Too late", NOW)).isInstanceOf(InvalidOrderTransitionException.class);
+    }
+
+    @Test
+    void cancellationNeedsAReason() {
+        Order order = storedOrder(OrderStatus.CREATED, 0);
+        assertThatThrownBy(() -> order.cancel(" ", NOW)).isInstanceOf(InvalidOrderException.class);
+        assertThat(order.status()).isEqualTo(OrderStatus.CREATED);
+    }
+
+    @Test
+    void cannotPayTwice() {
+        Order order = storedOrder(OrderStatus.PAID, 1);
+        assertThatThrownBy(() -> order.confirmPayment(null, NOW)).isInstanceOf(InvalidOrderTransitionException.class);
+    }
+
+    @Test
+    void snapshotRoundTripKeepsState() {
+        Order order = storedOrder(OrderStatus.ACCEPTED, 7);
+        Order copy = Order.rehydrate(order.snapshot());
+        assertThat(copy.snapshot()).isEqualTo(order.snapshot());
+        assertThat(copy.pullEvents()).isEmpty();
+    }
+}

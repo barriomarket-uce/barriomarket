@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://barriomarket.ec/contracts/mqtt/telemetry.schema.json",
+  "title": "CourierTelemetry",
+  "description": "GPS position published by the courier app on couriers/{courierId}/telemetry (QoS 0).",
+  "type": "object",
+  "required": ["lat", "lon", "ts"],
+  "additionalProperties": false,
+  "properties": {
+    "lat": {"type": "number", "minimum": -90, "maximum": 90, "description": "Latitude (WGS84)"},
+    "lon": {"type": "number", "minimum": -180, "maximum": 180, "description": "Longitude (WGS84)"},
+    "ts": {"type": "integer", "minimum": 0, "description": "Device time, epoch milliseconds"},
+    "speed": {"type": "number", "minimum": 0, "description": "Speed in km/h"},
+    "heading": {"type": "number", "minimum": 0, "maximum": 360, "description": "Heading in degrees"},
+    "battery": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Battery level in percent"}
+  }
+}

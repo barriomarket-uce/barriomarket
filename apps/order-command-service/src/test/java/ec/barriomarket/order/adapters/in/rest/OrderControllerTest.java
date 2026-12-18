@@ -1,0 +1,209 @@
+package ec.barriomarket.order.adapters.in.rest;
+
+import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
+import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
+import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.model.Money;
+import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
+import ec.barriomarket.order.ports.in.CancelOrderCommand;
+import ec.barriomarket.order.ports.in.CancelOrderUseCase;
+import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
+import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
+import ec.barriomarket.order.ports.in.CreateOrderCommand;
+import ec.barriomarket.order.ports.in.CreateOrderUseCase;
+import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
+import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(OrderController.class)
+class OrderControllerTest {
+
+    private static final String VALID_ORDER = """
+            {
+              "lines": [{"productId": "SKU-1", "name": "Empanada", "unitPrice": 1.50, "quantity": 4}],
+              "deliveryFee": 1.00,
+              "discount": 0.00,
+              "pickup": {"lat": -0.2105, "lon": -78.4910},
+              "deliveryAddress": {"street": "Av. Amazonas N24-03", "reference": "Blue door", "lat": -0.1807, "lon": -78.4678}
+            }
+            """;
+
+    @Autowired
+    private MockMvc mvc;
+
+    @MockitoBean
+    private CreateOrderUseCase createOrder;
+    @MockitoBean
+    private ConfirmPaymentUseCase confirmPayment;
+    @MockitoBean
+    private AcceptOrderUseCase acceptOrder;
+    @MockitoBean
+    private MarkOrderReadyUseCase markOrderReady;
+    @MockitoBean
+    private CancelOrderUseCase cancelOrder;
+
+    @Test
+    void createReturns201WithLocationAndMapsTheCommand() throws Exception {
+        OrderId id = OrderId.newId();
+        when(createOrder.create(any())).thenReturn(id);
+
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
+                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1")
+                        .header("X-Correlation-Id", "corr-123"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "http://localhost/api/v1/orders/" + id.value()))
+                .andExpect(header().string("X-Correlation-Id", "corr-123"))
+                .andExpect(jsonPath("$.orderId").value(id.value().toString()))
+                .andExpect(jsonPath("$.status").value("CREATED"));
+
+        ArgumentCaptor<CreateOrderCommand> captor = ArgumentCaptor.forClass(CreateOrderCommand.class);
+        verify(createOrder).create(captor.capture());
+        CreateOrderCommand command = captor.getValue();
+        assertThat(command.tenantId()).isEqualTo("tenant-1");
+        assertThat(command.customerId()).isEqualTo("customer-1");
+        assertThat(command.lines()).singleElement()
+                .satisfies(l -> assertThat(l.unitPrice()).isEqualTo(Money.of("1.50")));
+        assertThat(command.deliveryAddress().location().lat()).isEqualTo(-0.1807);
+    }
+
+    @Test
+    void generatesACorrelationIdWhenAbsent() throws Exception {
+        when(createOrder.create(any())).thenReturn(OrderId.newId());
+
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
+                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1"))
+                .andExpect(status().isCreated())
+                .andExpect(header().exists("X-Correlation-Id"));
+    }
+
+    @Test
+    void invalidBodyReturns400ProblemWithFieldErrors() throws Exception {
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"lines": [{"productId": "", "name": "X", "unitPrice": -1, "quantity": 0}],
+                                 "deliveryFee": 1.00, "discount": 0,
+                                 "pickup": {"lat": 120, "lon": 0},
+                                 "deliveryAddress": {"street": "S", "lat": 0, "lon": 0}}
+                                """)
+                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Validation failed"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors.length()").value(4));
+        verifyNoInteractions(createOrder);
+    }
+
+    @Test
+    void emptyLinesReturn400() throws Exception {
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_ORDER.replaceFirst("\\[\\{.*}]", "[]"))
+                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void missingTenantReturns400() throws Exception {
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
+                        .header("X-Customer-Id", "customer-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Missing request context"));
+    }
+
+    @Test
+    void missingCustomerOnCreateReturns400() throws Exception {
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
+                        .header("X-Tenant-Id", "tenant-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("X-Customer-Id header is required"));
+        verifyNoInteractions(createOrder);
+    }
+
+    @Test
+    void transitionsReturn204AndPassTheTenant() throws Exception {
+        UUID id = UUID.randomUUID();
+        mvc.perform(post("/api/v1/orders/{id}/payment-confirmation", id).header("X-Tenant-Id", "tenant-1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"paymentReference\": \"PAY-1\"}"))
+                .andExpect(status().isNoContent());
+        verify(confirmPayment).confirmPayment(new ConfirmPaymentCommand(new OrderId(id), "tenant-1", "PAY-1"));
+
+        mvc.perform(post("/api/v1/orders/{id}/payment-confirmation", id).header("X-Tenant-Id", "tenant-1"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/v1/orders/{id}/ready", id).header("X-Tenant-Id", "tenant-1"))
+                .andExpect(status().isNoContent());
+        verify(markOrderReady).markReady(new MarkOrderReadyCommand(new OrderId(id), "tenant-1"));
+
+        mvc.perform(post("/api/v1/orders/{id}/cancellation", id).header("X-Tenant-Id", "tenant-1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"No stock\"}"))
+                .andExpect(status().isNoContent());
+        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), "tenant-1", "No stock"));
+    }
+
+    @Test
+    void cancellationWithoutReasonReturns400() throws Exception {
+        mvc.perform(post("/api/v1/orders/{id}/cancellation", UUID.randomUUID()).header("X-Tenant-Id", "tenant-1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \" \"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void unknownOrderReturns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new OrderNotFoundException(new OrderId(id))).when(acceptOrder).accept(any());
+
+        mvc.perform(post("/api/v1/orders/{id}/acceptance", id).header("X-Tenant-Id", "tenant-1"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Order not found"))
+                .andExpect(jsonPath("$.orderId").value(id.toString()));
+    }
+
+    @Test
+    void invalidTransitionReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new InvalidOrderTransitionException(new OrderId(id), OrderStatus.CREATED, OrderStatus.READY_FOR_PICKUP))
+                .when(markOrderReady).markReady(any());
+
+        mvc.perform(post("/api/v1/orders/{id}/ready", id).header("X-Tenant-Id", "tenant-1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.currentStatus").value("CREATED"))
+                .andExpect(jsonPath("$.requestedStatus").value("READY_FOR_PICKUP"));
+    }
+
+    @Test
+    void versionConflictReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new OrderConcurrencyException(new OrderId(id))).when(acceptOrder).accept(any());
+
+        mvc.perform(post("/api/v1/orders/{id}/acceptance", id).header("X-Tenant-Id", "tenant-1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Concurrent update"));
+    }
+
+    @Test
+    void malformedOrderIdReturns400() throws Exception {
+        mvc.perform(post("/api/v1/orders/{id}/acceptance", "not-a-uuid").header("X-Tenant-Id", "tenant-1"))
+                .andExpect(status().isBadRequest());
+    }
+}
