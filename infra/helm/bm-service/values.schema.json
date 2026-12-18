@@ -72,6 +72,42 @@
         "minAvailable": { "type": ["integer", "string"] }
       }
     },
+    "ingress": {
+      "type": "object",
+      "required": ["enabled", "className", "paths", "plugins", "cors"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string", "minLength": 1 },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "pathType"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string", "pattern": "^/" },
+              "pathType": { "type": "string", "enum": ["Prefix", "Exact", "ImplementationSpecific"] }
+            }
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
+        },
+        "cors": {
+          "type": "object",
+          "required": ["origins", "maxAge"],
+          "additionalProperties": false,
+          "properties": {
+            "origins": { "type": "array", "items": { "type": "string", "pattern": "^https?://" } },
+            "maxAge": { "type": "integer", "minimum": 0 }
+          }
+        }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": { "properties": { "paths": { "minItems": 1 } } }
+    },
     "podSecurityContext": { "type": "object" },
     "securityContext": { "type": "object" }
   }

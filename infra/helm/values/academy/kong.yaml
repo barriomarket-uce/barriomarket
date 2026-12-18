@@ -1,10 +1,16 @@
 # Kong Gateway in DB-less mode with the Kong Ingress Controller (ADR-010, Annex C.5.5).
 # Chart kong/kong, version pinned in scripts/academy/deploy-platform.sh.
 # PROD (--profile full): the proxy is published through one internet-facing NLB.
-# QA (--profile integration): deploy-platform.sh overrides proxy.type to ClusterIP and the
-# gateway is reached with kubectl port-forward.
+# QA (--profile integration): deploy-platform.sh overrides proxy.type to ClusterIP (and
+# clears externalTrafficPolicy, which only applies to external services) and the gateway is
+# reached with kubectl port-forward.
 env:
   database: "off"
+  # The post-function bm-claims (infra/kong/claims-to-headers.lua) runs in the default
+  # sandbox (untrusted_lua = sandbox), which already exposes kong and ngx
+  # (ngx.decode_base64). Decoding the token payload also needs JSON, so cjson.safe is the
+  # only module the sandbox may require (ADR-014).
+  untrusted_lua_sandbox_requires: cjson.safe
 
 ingressController:
   enabled: true
@@ -17,6 +23,10 @@ ingressController:
 
 proxy:
   type: LoadBalancer
+  # The NLB (instance targets) keeps the client source IP only when kube-proxy does not
+  # forward between nodes. With the default Cluster policy Kong would see a node IP and the
+  # rate-limiting plugin (limit_by ip) would count every client together (ADR-010).
+  externalTrafficPolicy: Local
   annotations:
     service.beta.kubernetes.io/aws-load-balancer-type: nlb
     service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing

@@ -110,3 +110,10 @@ docs/evidence/**/*.mp4
 apps/e2e-tests/reports/
 k6-summary.json
 dispatch-report.md
+
+# ---------------------------------------------------------------
+# Cognito seed user passwords (BM-32): written outside the repository
+# (~/.barriomarket/cognito-<account>.env) when SSM is not available;
+# ignored here too in case one is copied into the working tree.
+# ---------------------------------------------------------------
+cognito-*.env

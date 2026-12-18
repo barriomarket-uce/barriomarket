@@ -23,7 +23,6 @@ import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -43,7 +42,11 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
-/** Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints. */
+/**
+ * Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints.
+ * {@link AllowedGroups} on each endpoint is its RBAC rule (403); the tenant comes from the request
+ * context, so another tenant's order is a 404.
+ */
 @RestController
 @RequestMapping("/api/v1/orders")
 @Tag(name = "orders", description = "Order commands")
@@ -72,13 +75,12 @@ public class OrderController {
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "createOrder", summary = "Place an order",
             description = "Creates the order in CREATED and records OrderCreated (topic order-events).")
-    @Parameter(in = ParameterIn.HEADER, name = RequestContextResolver.CUSTOMER_HEADER, required = true,
-            description = "Customer placing the order. Will come from the JWT claims in REQ-05.",
-            schema = @Schema(type = "string", maxLength = 64))
+    @AllowedGroups(Group.CUSTOMER)
     @ApiResponse(responseCode = "201", description = "Order created; Location points to the order")
     public ResponseEntity<CreateOrderResponse> create(@Parameter(hidden = true) RequestContext context,
                                                       @Valid @RequestBody CreateOrderRequest request) {
-        String customerId = RequestContextResolver.requireCustomer(context);
+        // The customer is the caller (claim sub, X-User-Id): nobody places an order for someone else.
+        String customerId = context.userId();
         List<OrderLine> lines = request.lines().stream().map(OrderController::toLine).toList();
         OrderId id = createOrder.create(new CreateOrderCommand(
                 context.tenantId(),
@@ -99,6 +101,7 @@ public class OrderController {
             description = """
                     Interim endpoint: moves the order from CREATED to PAID and records OrderPaid. It will be \
                     replaced by a consumer of PaymentCaptured once payment-service publishes that event.""")
+    @AllowedGroups(Group.TENANT_OWNER)
     @ApiResponse(responseCode = "204", description = "Order is PAID")
     @ApiResponse(responseCode = "404", description = "No such order for the tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
@@ -115,6 +118,7 @@ public class OrderController {
     @PostMapping("/{orderId}/acceptance")
     @Operation(operationId = "acceptOrder", summary = "Merchant accepts the order",
             description = "Moves the order from PAID to ACCEPTED and records OrderAccepted.")
+    @AllowedGroups({Group.TENANT_OWNER, Group.TENANT_STAFF})
     @ApiResponse(responseCode = "204", description = "Order is ACCEPTED")
     @ApiResponse(responseCode = "404", description = "No such order for the tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
@@ -130,6 +134,7 @@ public class OrderController {
             description = """
                     Moves the order from ACCEPTED or PREPARING to READY_FOR_PICKUP and records \
                     OrderReadyForPickup (topic order-ready-topic, consumed by fleet-dispatch-engine).""")
+    @AllowedGroups({Group.TENANT_OWNER, Group.TENANT_STAFF})
     @ApiResponse(responseCode = "204", description = "Order is READY_FOR_PICKUP")
     @ApiResponse(responseCode = "404", description = "No such order for the tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
@@ -144,6 +149,7 @@ public class OrderController {
     @PostMapping("/{orderId}/cancellation")
     @Operation(operationId = "cancelOrder", summary = "Cancel the order",
             description = "Allowed in any status before IN_TRANSIT; records OrderCancelled.")
+    @AllowedGroups({Group.CUSTOMER, Group.TENANT_OWNER})
     @ApiResponse(responseCode = "204", description = "Order is CANCELLED")
     @ApiResponse(responseCode = "404", description = "No such order for the tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))

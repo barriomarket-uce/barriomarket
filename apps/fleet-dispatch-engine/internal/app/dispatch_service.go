@@ -109,21 +109,23 @@ func (s *DispatchService) HandleOrderReady(ctx context.Context, evt ports.OrderR
 	if err != nil {
 		return fmt.Errorf("%w: order %s: %v", ports.ErrInvalidEvent, evt.OrderID, err)
 	}
-	created, err := s.Trips.CreateIfAbsent(ctx, trip)
+	created, err := s.Trips.CreateIfAbsent(ctx, trip, evt.Trace())
 	if err != nil {
 		return fmt.Errorf("create trip for order %s: %w", evt.OrderID, err)
 	}
 	if !created {
 		s.Metrics.DuplicateEvent()
-		s.Log.Info("duplicate OrderReadyForPickup ignored", "orderId", evt.OrderID, "eventId", evt.EventID)
+		s.Log.Debug("duplicate OrderReadyForPickup ignored", "orderId", evt.OrderID, "eventId", evt.EventID,
+			"tenantId", evt.TenantID, "correlationId", evt.CorrelationID)
 		return nil
 	}
+	ref := newTripRef(trip, evt.Trace())
 
 	var res proposal
 	dctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
 	err = s.Trips.WithinTx(dctx, func(ctx context.Context) error {
-		current, err := s.Trips.Get(ctx, trip.ID)
+		current, _, err := s.Trips.Get(ctx, trip.ID)
 		if err != nil {
 			return err
 		}
@@ -135,14 +137,38 @@ func (s *DispatchService) HandleOrderReady(ctx context.Context, evt ports.OrderR
 	})
 	if err != nil {
 		s.releaseLock(ctx, res)
-		s.Log.Warn("dispatch deferred to the reaper", "tripId", trip.ID, "orderId", evt.OrderID, "error", err)
+		s.Log.Warn("dispatch deferred to the reaper", append(ref.attrs(""), "error", err)...)
 		return nil
 	}
 	if res.outcome == outcomeProposed {
 		s.Metrics.ObserveAssignment(s.Clock.Now().Sub(evt.ReceivedAt))
 	}
-	s.afterCommit(trip.ID, res)
+	s.afterCommit(ref, res)
 	return nil
+}
+
+// tripRef identifies a trip in the logs: the trip, its order and tenant, and the trace of the
+// OrderReadyForPickup that created it (BM-31).
+type tripRef struct {
+	tripID   string
+	orderID  string
+	tenantID string
+	trace    ports.Trace
+}
+
+func newTripRef(t *domain.Trip, trace ports.Trace) tripRef {
+	return tripRef{tripID: t.ID, orderID: t.OrderID, tenantID: t.TenantID, trace: trace}
+}
+
+// attrs returns the log attributes of the trip; courierID may be empty.
+func (r tripRef) attrs(courierID string) []any {
+	return []any{
+		"orderId", r.orderID,
+		"tripId", r.tripID,
+		"courierId", courierID,
+		"tenantId", r.tenantID,
+		"correlationId", r.trace.CorrelationID,
+	}
 }
 
 type outcome int
@@ -174,15 +200,15 @@ func (s *DispatchService) releaseLock(ctx context.Context, p proposal) {
 }
 
 // afterCommit records the metrics and logs of a committed proposal.
-func (s *DispatchService) afterCommit(tripID string, p proposal) {
+func (s *DispatchService) afterCommit(ref tripRef, p proposal) {
 	switch p.outcome {
 	case outcomeProposed:
-		s.Log.Debug("offer published", "tripId", tripID, "courierId", p.courierID)
+		s.Log.Info("offer published", ref.attrs(p.courierID)...)
 	case outcomeFailed:
 		s.Metrics.TripFailed()
-		s.Log.Info("dispatch failed: no courier available", "tripId", tripID)
+		s.Log.Info("trip failed: no courier available", ref.attrs("")...)
 	case outcomeDeferred:
-		s.Log.Info("no courier could be locked; dispatch retried by the reaper", "tripId", tripID)
+		s.Log.Debug("no courier could be locked; dispatch retried by the reaper", ref.attrs("")...)
 	}
 }
 
@@ -230,7 +256,8 @@ func (s *DispatchService) proposeNext(ctx context.Context, trip *domain.Trip) (p
 			if ctx.Err() != nil {
 				return proposal{}, ctx.Err()
 			}
-			s.Log.Warn("courier lock failed", "courierId", r.candidate.CourierID, "error", err)
+			s.Log.Warn("courier lock failed", "courierId", r.candidate.CourierID, "tripId", trip.ID,
+				"orderId", trip.OrderID, "error", err)
 			continue
 		}
 		if !locked {

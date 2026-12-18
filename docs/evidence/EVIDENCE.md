@@ -7,6 +7,8 @@ Registro de los videos que evidencian cada requerimiento `[REQ-XX]`. Un requerim
 | ID | Fecha | Hito | REQ | Entorno | Enlace | Commit | Duración ciclo | Costo estimado (USD) | Saldo Learner Lab (USD) |
 |---|---|---|---|---|---|---|---|---|---|
 | EV-H1-01 | 2026-12-01 | H1 | REQ-12, REQ-13, REQ-14, REQ-15, REQ-17, REQ-18, REQ-22 | QA | [video](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing) | `c94078b` (rama `infra/BM-22-first-qa-cycle`) | 1 h 27 min (`down.sh` 9 min 16 s) | 0.32 | 50.00 (sin reflejar aún la sesión; el Learner Lab actualiza el saldo con varias horas de retraso) |
+| EV-H2-02 | 2026-12-10 | H2 | REQ-02, REQ-04, REQ-15, REQ-16, REQ-22 | QA | [video](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing) | `5da7059` (rama `qa`; documentado en `docs/BM-30-qa-cycle-h2`) | 1 h 44 min (`up.sh` 32 min 56 s, `down.sh` 9 min 25 s) | 0.38 | 49.70 ("Used $0.3 of $50" al cerrar; sin reflejar aún la sesión) |
+| EV-H2-03 | 2026-12-10 | H2 | REQ-05, REQ-14, REQ-23 (solo checkpoints QA: NetworkPolicy, Ingress y plugins de Kong; smoke por Kong con 201, 401, 403 y 429; claims del access token) | QA | [video](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing) (`EV-H2-03_REQ-05_identidad-kong-qa_2026-12-10.mp4`) | `c5b4893` (rama `infra/BM-32-identity-cognito-kong`) | 1 h 04 min (`up.sh` 28 min 55 s, `down.sh` 10 min 0 s) | 0.24 | 49.70 ("Used $0.3 of $50" al cerrar; sin reflejar aún las sesiones 3 y 4; referencia: `cost-meter.sh`, USD 1.07 acumulado) |
 
 - **Entorno:** `Local` (Docker Compose), `QA` (`scripts/academy/up.sh --profile integration`) o `PROD` (`scripts/academy/up.sh --profile full`).
 - **Commit:** SHA corto del commit demostrado.

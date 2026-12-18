@@ -10,6 +10,8 @@ info:
 servers:
 - description: Behind the Kong gateway
   url: /
+security:
+- cognitoAccessToken: []
 tags:
 - description: Order commands
   name: orders
@@ -19,22 +21,30 @@ paths:
       description: Creates the order in CREATED and records OrderCreated (topic order-events).
       operationId: createOrder
       parameters:
-      - description: Customer placing the order. Will come from the JWT claims in
-          REQ-05.
-        in: header
-        name: X-Customer-Id
-        required: true
-        schema:
-          type: string
-          maxLength: 64
-      - description: Tenant (merchant) of the request. Will come from the JWT claims
-          in REQ-05.
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
         in: header
         name: X-Tenant-Id
         required: true
         schema:
           type: string
           maxLength: 64
+      - description: "Caller, from the claim sub; the customer of a new order. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
       - description: Correlation id propagated to the logs and the Kafka headers;
           generated when absent.
         in: header
@@ -62,6 +72,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The caller is in none of the groups CUSTOMER
       summary: Place an order
       tags:
       - orders
@@ -76,14 +92,30 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: Tenant (merchant) of the request. Will come from the JWT claims
-          in REQ-05.
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
         in: header
         name: X-Tenant-Id
         required: true
         schema:
           type: string
           maxLength: 64
+      - description: "Caller, from the claim sub; the customer of a new order. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
       - description: Correlation id propagated to the logs and the Kafka headers;
           generated when absent.
         in: header
@@ -101,6 +133,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups TENANT_OWNER, TENANT_STAFF"
         "404":
           content:
             application/problem+json:
@@ -127,14 +165,30 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: Tenant (merchant) of the request. Will come from the JWT claims
-          in REQ-05.
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
         in: header
         name: X-Tenant-Id
         required: true
         schema:
           type: string
           maxLength: 64
+      - description: "Caller, from the claim sub; the customer of a new order. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
       - description: Correlation id propagated to the logs and the Kafka headers;
           generated when absent.
         in: header
@@ -158,6 +212,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups CUSTOMER, TENANT_OWNER"
         "404":
           content:
             application/problem+json:
@@ -186,14 +246,30 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: Tenant (merchant) of the request. Will come from the JWT claims
-          in REQ-05.
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
         in: header
         name: X-Tenant-Id
         required: true
         schema:
           type: string
           maxLength: 64
+      - description: "Caller, from the claim sub; the customer of a new order. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
       - description: Correlation id propagated to the logs and the Kafka headers;
           generated when absent.
         in: header
@@ -216,6 +292,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The caller is in none of the groups TENANT_OWNER
         "404":
           content:
             application/problem+json:
@@ -243,14 +325,30 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: Tenant (merchant) of the request. Will come from the JWT claims
-          in REQ-05.
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
         in: header
         name: X-Tenant-Id
         required: true
         schema:
           type: string
           maxLength: 64
+      - description: "Caller, from the claim sub; the customer of a new order. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
       - description: Correlation id propagated to the logs and the Kafka headers;
           generated when absent.
         in: header
@@ -268,6 +366,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups TENANT_OWNER, TENANT_STAFF"
         "404":
           content:
             application/problem+json:
@@ -449,3 +553,10 @@ components:
         type:
           type: string
           format: uri
+  securitySchemes:
+    cognitoAccessToken:
+      bearerFormat: JWT
+      description: Cognito access token (RS256) validated by Kong (ADR-014). Kong
+        rejects ID tokens and sets the identity headers from the token claims.
+      scheme: bearer
+      type: http

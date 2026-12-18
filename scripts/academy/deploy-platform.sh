@@ -158,8 +158,9 @@ helm upgrade --install redis "${ROOT}/infra/helm/redis-standalone" -n bm-data --
 # --- 7. Edge and observability ------------------------------------------------------
 KONG_ARGS=()
 if [[ "$PROFILE" == "integration" ]]; then
-  # QA has no load balancer: the gateway is reached with kubectl port-forward.
-  KONG_ARGS+=(--set proxy.type=ClusterIP)
+  # QA has no load balancer: the gateway is reached with kubectl port-forward. The API
+  # rejects externalTrafficPolicy on a ClusterIP Service, so the PROD value is cleared.
+  KONG_ARGS+=(--set proxy.type=ClusterIP --set proxy.externalTrafficPolicy=)
 fi
 helm upgrade --install kong kong/kong --version "$KONG_CHART_VERSION" -n bm-edge \
   -f "${VALUES}/kong.yaml" "${KONG_ARGS[@]}" --wait --timeout 10m

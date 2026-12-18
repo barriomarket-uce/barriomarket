@@ -15,6 +15,11 @@ type OutboxRecord struct {
 	Topic       string
 	Payload     []byte
 	OccurredAt  time.Time
+	// OrderID, CorrelationID and CausationID are copied from the trip; empty for rows written
+	// before migration 2.
+	OrderID       string
+	CorrelationID string
+	CausationID   string
 }
 
 // OutboxStore gives the relay access to the outbox (ADR-003).

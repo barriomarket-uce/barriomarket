@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DISPATCH_AREA, loadConfig } from '../src/lib/config.js';
 import { EventCollector, type CollectedEvent } from '../src/lib/event-collector.js';
 import { randomPoint } from '../src/lib/geo.js';
-import { newOrderRequest, OrderClient, type OrderStep } from '../src/lib/order-client.js';
+import { customer, newOrderRequest, OrderClient, type OrderStep } from '../src/lib/order-client.js';
 
 // HU-01 end to end across order-command-service, Kafka + Apicurio and fleet-dispatch-engine, with
 // courier-sim answering the offers. Preconditions in README.md.
@@ -104,7 +104,16 @@ describe('HU-01 order to courier assignment', () => {
     for (const event of [...lifecycle, ready, assigned]) {
       expect(event.key, `${event.eventType} key`).toBe(tenantId);
       expect(event.value['tenantId']).toBe(tenantId);
+      // BM-31: orderId follows the life cycle of the order in every event of both services.
+      expect(event.headers['orderId'], `${event.eventType} orderId header`).toBe(orderId);
     }
+
+    // BM-31: CourierAssigned belongs to the request that marked the order ready and is caused by
+    // OrderReadyForPickup.
+    expect(ready.headers['correlationId'], 'OrderReadyForPickup correlationId').toBeTruthy();
+    expect(assigned.headers['correlationId']).toBe(ready.headers['correlationId']);
+    expect(assigned.headers['causationId']).toBe(ready.headers['eventId']);
+    expect(ready.headers['eventId']).toBe(ready.value['eventId']);
   });
 
   it('(b) cancels an order and rejects marking it ready with 409', async () => {
@@ -136,5 +145,19 @@ describe('HU-01 order to courier assignment', () => {
     const events = collector.eventsForOrder(orderId);
     expect(events.map((event) => event.eventType).sort()).toEqual(['OrderCreated', 'OrderPaid']);
     expect(ofType(events, 'OrderReadyForPickup')).toHaveLength(0);
+  });
+
+  it('(d) rejects a step outside the caller groups with 403 and keeps other tenants out with 404', async () => {
+    const orderId = await createOrder();
+
+    const byCustomer = await orders.step(orderId, 'payment-confirmation', customer());
+    expect(byCustomer.status, 'CUSTOMER on payment-confirmation').toBe(403);
+    expect(byCustomer.contentType).toContain('application/problem+json');
+
+    const otherTenant = new OrderClient(config.orderBaseUrl, randomUUID());
+    expect((await otherTenant.step(orderId, 'payment-confirmation')).status, 'owner of another tenant').toBe(404);
+
+    await new Promise((resolve) => setTimeout(resolve, QUIET_WINDOW_MS));
+    expect(collector.eventsForOrder(orderId).map((event) => event.eventType)).toEqual(['OrderCreated']);
   });
 });

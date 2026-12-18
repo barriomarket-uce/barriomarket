@@ -1,5 +1,6 @@
 package ec.barriomarket.order.adapters.out.messaging;
 
+import ec.barriomarket.order.adapters.common.Correlation;
 import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -7,6 +8,7 @@ import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -16,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +34,10 @@ import java.util.concurrent.TimeoutException;
  * stay pending for the next cycle. Sending stops at the first send() that throws or returns an
  * already failed future (for example metadata timeouts while Kafka is down), so a cycle waits at most
  * one max.block.ms.
+ *
+ * <p>The relay runs outside any request, so while it sends and checks a row it puts the trace of
+ * that row (correlation id, order id, tenant and event id) in the MDC, and every published event is
+ * logged at INFO with its topic, partition and offset.
  */
 public class OutboxRelay {
 
@@ -95,10 +102,10 @@ public class OutboxRelay {
         List<Future<RecordMetadata>> futures = new ArrayList<>(batch.size());
         Throwable sendError = null;
         for (OutboxRecord row : batch) {
-            try {
+            try (RowMdc ignored = new RowMdc(row)) {
                 Future<RecordMetadata> future = producer.send(toProducerRecord(row));
                 futures.add(future);
-                if (future.isDone() && failureOf(future) != null) {
+                if (future.isDone() && deliveryOf(future).error() != null) {
                     break;
                 }
             } catch (RuntimeException e) {
@@ -117,21 +124,28 @@ public class OutboxRelay {
         boolean failed = false;
         for (int i = 0; i < batch.size(); i++) {
             OutboxRecord row = batch.get(i);
-            Throwable error;
+            Delivery delivery;
             if (i < futures.size()) {
-                error = failureOf(futures.get(i));
+                delivery = deliveryOf(futures.get(i));
             } else if (sendError != null) {
-                error = sendError;
+                delivery = new Delivery(null, sendError);
             } else {
                 break;
             }
-            if (error != null) {
-                store.recordFailure(row.id(), error.toString());
-                failed = true;
-                break;
+            try (RowMdc ignored = new RowMdc(row)) {
+                if (delivery.error() != null) {
+                    log.warn("Outbox event not published: eventType={} eventId={} orderId={} topic={} error={}",
+                            row.eventType(), row.eventId(), row.aggregateId(), row.topic(), delivery.error().toString());
+                    store.recordFailure(row.id(), delivery.error().toString());
+                    failed = true;
+                    break;
+                }
+                published.add(row.id());
+                metrics.recordPublished(row.occurredAt(), now);
+                log.info("Outbox event published: eventType={} eventId={} orderId={} topic={} partition={} offset={}",
+                        row.eventType(), row.eventId(), row.aggregateId(), row.topic(),
+                        delivery.metadata().partition(), delivery.metadata().offset());
             }
-            published.add(row.id());
-            metrics.recordPublished(row.occurredAt(), now);
         }
         store.markPublished(published, now);
         return new RelayResult(true, futures.size(), published.size(), failed);
@@ -143,28 +157,63 @@ public class OutboxRelay {
         record.headers().add(header("eventId", row.eventId().toString()));
         record.headers().add(header("eventType", row.eventType()));
         record.headers().add(header("tenantId", row.tenantId()));
+        record.headers().add(header("orderId", row.aggregateId().toString()));
         if (row.correlationId() != null) {
             record.headers().add(header("correlationId", row.correlationId()));
         }
         return record;
     }
 
-    private Throwable failureOf(Future<RecordMetadata> future) {
+    private Delivery deliveryOf(Future<RecordMetadata> future) {
         try {
-            future.get(resultTimeout.toMillis(), TimeUnit.MILLISECONDS);
-            return null;
+            return new Delivery(future.get(resultTimeout.toMillis(), TimeUnit.MILLISECONDS), null);
         } catch (ExecutionException e) {
-            return e.getCause() == null ? e : e.getCause();
+            return new Delivery(null, e.getCause() == null ? e : e.getCause());
         } catch (TimeoutException e) {
-            return e;
+            return new Delivery(null, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return e;
+            return new Delivery(null, e);
         }
     }
 
     private static RecordHeader header(String key, String value) {
         return new RecordHeader(key, value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Result of one send: the metadata when it was written, otherwise the error. */
+    private record Delivery(RecordMetadata metadata, Throwable error) {
+    }
+
+    /** Puts the trace of an outbox row in the MDC and restores the previous MDC on close. */
+    private static final class RowMdc implements AutoCloseable {
+
+        private final Map<String, String> previous;
+
+        RowMdc(OutboxRecord row) {
+            previous = MDC.getCopyOfContextMap();
+            put(Correlation.MDC_KEY, row.correlationId());
+            put(Correlation.MDC_ORDER_ID, row.aggregateId().toString());
+            put(Correlation.MDC_TENANT_ID, row.tenantId());
+            put(Correlation.MDC_EVENT_ID, row.eventId().toString());
+        }
+
+        private static void put(String key, String value) {
+            if (value == null) {
+                MDC.remove(key);
+            } else {
+                MDC.put(key, value);
+            }
+        }
+
+        @Override
+        public void close() {
+            if (previous == null) {
+                MDC.clear();
+            } else {
+                MDC.setContextMap(previous);
+            }
+        }
     }
 
     /**

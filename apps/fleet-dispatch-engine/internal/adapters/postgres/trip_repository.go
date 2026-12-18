@@ -61,42 +61,43 @@ func (r *TripRepository) WithinTx(ctx context.Context, fn func(ctx context.Conte
 }
 
 const tripColumns = `id, order_id, tenant_id, status, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon,
-	courier_id, offer_expires_at, created_at, updated_at, version`
+	courier_id, offer_expires_at, created_at, updated_at, version, correlation_id, causation_id`
 
-// CreateIfAbsent inserts the trip unless its order already has one.
-func (r *TripRepository) CreateIfAbsent(ctx context.Context, t *domain.Trip) (bool, error) {
+// CreateIfAbsent inserts the trip and its trace unless its order already has one.
+func (r *TripRepository) CreateIfAbsent(ctx context.Context, t *domain.Trip, trace ports.Trace) (bool, error) {
 	tag, err := queryFor(ctx, r.pool).Exec(ctx, `
 		INSERT INTO trips (`+tripColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (order_id) DO NOTHING`,
 		t.ID, t.OrderID, t.TenantID, string(t.Status), t.Pickup.Lat, t.Pickup.Lon, t.Dropoff.Lat, t.Dropoff.Lon,
-		nullString(t.CourierID), nullTime(t.OfferExpiresAt), t.CreatedAt, t.UpdatedAt, t.Version)
+		nullString(t.CourierID), nullTime(t.OfferExpiresAt), t.CreatedAt, t.UpdatedAt, t.Version,
+		nullString(trace.CorrelationID), nullString(trace.CausationID))
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
 }
 
-// Get loads a trip and, inside a transaction, locks its row.
-func (r *TripRepository) Get(ctx context.Context, tripID string) (*domain.Trip, error) {
+// Get loads a trip with its trace and, inside a transaction, locks its row.
+func (r *TripRepository) Get(ctx context.Context, tripID string) (*domain.Trip, ports.Trace, error) {
 	sql := `SELECT ` + tripColumns + ` FROM trips WHERE id = $1`
 	if _, ok := txFrom(ctx); ok {
 		sql += ` FOR UPDATE`
 	}
-	t, err := scanTrip(queryFor(ctx, r.pool).QueryRow(ctx, sql, tripID))
+	t, trace, err := scanTrip(queryFor(ctx, r.pool).QueryRow(ctx, sql, tripID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ports.ErrTripNotFound
+		return nil, ports.Trace{}, ports.ErrTripNotFound
 	}
-	return t, err
+	return t, trace, err
 }
 
 // ClaimDue locks one trip whose offer expired, or that stayed in SEARCHING longer than
-// staleSearching, skipping rows that other replicas hold.
-func (r *TripRepository) ClaimDue(ctx context.Context, now time.Time, staleSearching time.Duration) (*domain.Trip, error) {
+// staleSearching, skipping rows that other replicas hold, with its trace.
+func (r *TripRepository) ClaimDue(ctx context.Context, now time.Time, staleSearching time.Duration) (*domain.Trip, ports.Trace, error) {
 	if _, ok := txFrom(ctx); !ok {
-		return nil, errors.New("ClaimDue needs a transaction")
+		return nil, ports.Trace{}, errors.New("ClaimDue needs a transaction")
 	}
-	t, err := scanTrip(queryFor(ctx, r.pool).QueryRow(ctx, `
+	t, trace, err := scanTrip(queryFor(ctx, r.pool).QueryRow(ctx, `
 		SELECT `+tripColumns+` FROM trips
 		WHERE (status = 'PROPOSED' AND offer_expires_at <= $1)
 		   OR (status = 'SEARCHING' AND updated_at < $2)
@@ -104,9 +105,9 @@ func (r *TripRepository) ClaimDue(ctx context.Context, now time.Time, staleSearc
 		LIMIT 1
 		FOR UPDATE SKIP LOCKED`, now, now.Add(-staleSearching)))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return nil, ports.Trace{}, nil
 	}
-	return t, err
+	return t, trace, err
 }
 
 // Update stores the trip if its stored version is trip.Version-1.
@@ -178,17 +179,19 @@ func (r *TripRepository) ActiveTrips(ctx context.Context, courierID string) (int
 	return n, err
 }
 
-func scanTrip(row pgx.Row) (*domain.Trip, error) {
+func scanTrip(row pgx.Row) (*domain.Trip, ports.Trace, error) {
 	var (
-		t         domain.Trip
-		status    string
-		courierID *string
-		expiresAt *time.Time
+		t             domain.Trip
+		status        string
+		courierID     *string
+		expiresAt     *time.Time
+		correlationID *string
+		causationID   *string
 	)
 	err := row.Scan(&t.ID, &t.OrderID, &t.TenantID, &status, &t.Pickup.Lat, &t.Pickup.Lon, &t.Dropoff.Lat,
-		&t.Dropoff.Lon, &courierID, &expiresAt, &t.CreatedAt, &t.UpdatedAt, &t.Version)
+		&t.Dropoff.Lon, &courierID, &expiresAt, &t.CreatedAt, &t.UpdatedAt, &t.Version, &correlationID, &causationID)
 	if err != nil {
-		return nil, err
+		return nil, ports.Trace{}, err
 	}
 	t.Status = domain.TripStatus(status)
 	if courierID != nil {
@@ -197,7 +200,7 @@ func scanTrip(row pgx.Row) (*domain.Trip, error) {
 	if expiresAt != nil {
 		t.OfferExpiresAt = *expiresAt
 	}
-	return &t, nil
+	return &t, ports.Trace{CorrelationID: deref(correlationID), CausationID: deref(causationID)}, nil
 }
 
 func nullString(s string) *string {
@@ -205,6 +208,13 @@ func nullString(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 func nullTime(t time.Time) *time.Time {
