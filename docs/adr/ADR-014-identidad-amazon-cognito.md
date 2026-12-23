@@ -99,6 +99,65 @@ No hay un emulador oficial gratuito de Cognito. Las opciones son:
 
 La elección queda para el issue de implementación; este ADR no la cierra.
 
+## Implementación (BM-32)
+
+Rama `infra/BM-32-identity-cognito-kong`. El estado del ADR sigue en **Propuesta** hasta que el profesor lo confirme.
+
+**Recursos**
+
+- `infra/terraform/envs/academy-persistent/cognito.tf`: pool `bm-academy-users` (Essentials, MFA `OPTIONAL` solo TOTP, nombres de usuario sin distinción de mayúsculas, alta solo por administrador, contraseñas de 12 caracteres con las 4 clases), atributo `custom:tenant_id`, los 5 grupos, dominio `bm-academy-<cuenta>` con managed login v2 y la Lambda `bm-pre-token-generation` (Python 3.12, arm64, `LabRole`, evento V2_0).
+- App clients sin secreto:
+
+  | Client | Flujos | Uso |
+  |---|---|---|
+  | `bm-api` | `USER_PASSWORD_AUTH`, SRP y refresh | Clientes y scripts (smoke, pruebas). Lee `custom:tenant_id` pero **no puede escribirlo**: `UpdateUserAttributes` responde `NotAuthorizedException` (comprobado en vivo) |
+  | `bm-admin` | Authorization code con PKCE en managed login, scopes `openid email profile` | Único client de `GLOBAL_ADMIN` |
+
+- Usuarios semilla (`bootstrap.sh`, idempotente): `demo-owner`, `demo-staff`, `demo-customer`, `demo-courier` (tenant demo `4c89b905-7152-43d5-b67d-faed95558432`) y `bm-global-admin` (sin tenant). Contraseñas aleatorias en SSM Parameter Store `SecureString` (`/barriomarket/cognito/<usuario>/password`); el respaldo en archivo local no fue necesario (ADR-013).
+
+**MFA de `GLOBAL_ADMIN` (ajuste al punto 3)**
+
+Un token obtenido con `USER_PASSWORD_AUTH` **siempre** lleva el scope `aws.cognito.signin.user.admin`, así que no basta con que el client no lo conceda. La regla queda así:
+
+- La Lambda falla la autenticación si el usuario está en `GLOBAL_ADMIN` y el `client_id` no es `bm-admin`. `bm-admin` usa managed login, cuyo access token no trae ese scope, así que el admin no puede llamar a `SetUserMFAPreference` para desactivar su TOTP.
+- El TOTP se registra **antes** de entrar al grupo: `bootstrap.sh` crea al admin sin grupo y `scripts/academy/Register-AdminTotp.ps1` hace InitiateAuth por `bm-api` → `AssociateSoftwareToken` → `VerifySoftwareToken` → `AdminSetUserMFAPreference` → `AdminAddUserToGroup GLOBAL_ADMIN` → `AdminUserGlobalSignOut`, que revoca el token usado. `bootstrap.sh` solo agrega el admin al grupo si ya tiene `SOFTWARE_TOKEN_MFA`.
+- La Lambda trata como opcionales todos los campos anidados del evento: Cognito envía `claimsAndScopeOverrideDetails: null` y `groupConfiguration` sin grupos para un usuario sin tenant ni grupo. La primera versión fallaba en ese caso (detectado al registrar el TOTP y corregido con pruebas del evento real).
+
+**Verificación en vivo (2026-12-10)**
+
+| Comprobación | Resultado |
+|---|---|
+| Access token de `demo-customer`, `demo-owner`, `demo-staff` y `demo-courier` por `bm-api` | `token_use=access`, `client_id` = `bm-api`, `iss` del pool, `cognito:groups` con su grupo, `tenant_id` = UUID demo, vigencia de 1 h |
+| ID token | `token_use=id`, sin la claim `tenant_id` y firmado con otro `kid` |
+| JWKS | 2 claves RS256; Kong carga solo la del access token |
+| `GLOBAL_ADMIN` sin MFA por `bm-api` (usuario temporal, borrado después) | `UserLambdaValidationException: … must sign in through the bm-admin client` |
+| `bm-global-admin` con TOTP por `bm-api` | Reto `SOFTWARE_TOKEN_MFA` y ningún token; si se completara, la Lambda lo rechaza |
+| `bm-global-admin` por `bm-admin` (managed login, PKCE y TOTP) | `cognito:groups=[GLOBAL_ADMIN]`, `client_id` = `bm-admin`, `scope` = `openid profile email` |
+| `SetUserMFAPreference` con ese access token para desactivar el TOTP | `NotAuthorizedException`; el TOTP sigue activo |
+
+Todas las claims y el MFA obligatorio cumplen la decisión, así que no hace falta volver a evaluar Keycloak.
+
+**Kong**
+
+- `scripts/academy/cognito-access-key.mjs` obtiene un access token, toma su `kid` y exporta en PEM la clave correspondiente del JWKS. `up.sh` (fase 7) crea con ella el Secret `bm-cognito-jwt` (credencial `jwt` con `key` = emisor) y el `KongConsumer bm-cognito`, y aplica los plugins de `infra/kong/gateway-plugins.mjs` (ver ADR-010).
+- Las comprobaciones de `token_use` y `client_id` que Kong no hace (punto 4) las hace el Lua de `infra/kong/claims-to-headers.lua`, en un solo archivo que usan el clúster y la prueba local.
+- El sandbox de Lua de Kong 3.9 solo permite `require` de los módulos listados: `kong.yaml` agrega `untrusted_lua_sandbox_requires: cjson.safe`; `ngx.decode_base64` ya está disponible.
+
+**RBAC en `order-command-service`**
+
+| Endpoint | Grupos |
+|---|---|
+| `POST /api/v1/orders` | `CUSTOMER` |
+| `payment-confirmation` (provisional) | `TENANT_OWNER` |
+| `acceptance`, `ready` | `TENANT_OWNER`, `TENANT_STAFF` |
+| `cancellation` | `CUSTOMER`, `TENANT_OWNER` |
+
+Un grupo no permitido recibe 403 (ProblemDetail). El cliente de la orden es siempre `X-User-Id`. Kong **siempre** sobrescribe `X-Tenant-Id` con la claim, sin excepciones.
+
+**Operaciones de `GLOBAL_ADMIN` entre tenants:** fuera de BM-32. El admin no tiene `tenant_id` y hoy no puede operar órdenes. Se diseñarán aparte, con auditoría, cuando exista un caso de uso real.
+
+**Desarrollo local (cierra el punto 6):** en Docker Compose no hay Kong ni Cognito. Los servicios reciben directamente las cabeceras `X-Tenant-Id`, `X-User-Id` y `X-User-Groups`, que envían las pruebas E2E y la prueba de carga. La validación JWT se prueba en local con `scripts/academy/test-kong-gateway.mjs` (`kong:3.9.5` y un par RSA de prueba, sin AWS) y en QA con `infra/k6/smoke.js` contra el pool real. Cómo obtener tokens: `docs/identidad-tokens-desarrollo.md`.
+
 ## Alternativas consideradas
 
 - **Keycloak in-cluster:** descartada. La guía oficial de *sizing* indica ≈ 1000 MB base por pod, y no cabe con margen en los ≈ 1,4 GiB que quedan en QA. Además, como los ciclos son efímeros, habría que importar el realm con una clave de firma fija en cada ciclo para que la clave cargada en Kong siga siendo válida.
@@ -119,7 +178,7 @@ La elección queda para el issue de implementación; este ADR no la cierra.
 
 - Depende de un servicio que no figura en el Readme del laboratorio, así que podría restringirse; antes de cada hito se revisa como el resto de restricciones (ADR-013).
 - Al cambiar de laboratorio hay que recrear el pool con `bootstrap.sh`, cargar de nuevo los usuarios semilla y actualizar la clave pública del consumer de Kong.
-- La paridad local es limitada (decisión abierta del punto 6).
+- La paridad local es limitada: en Docker Compose no se valida el JWT (ver "Implementación (BM-32)").
 - La propagación de claims depende de un `post-function` con código Lua en la configuración de Kong, que hay que probar y mantener.
 - Las claims del access token (`cognito:groups`, `tenant_id` de la Lambda v2, `scope`) y el MFA obligatorio de `GLOBAL_ADMIN` se verifican en vivo como primer paso de la implementación. Si fallan, se vuelve a evaluar Keycloak.
 

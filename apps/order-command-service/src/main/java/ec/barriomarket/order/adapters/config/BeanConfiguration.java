@@ -1,5 +1,6 @@
 package ec.barriomarket.order.adapters.config;
 
+import ec.barriomarket.order.adapters.out.logging.Slf4jOrderCommandLog;
 import ec.barriomarket.order.application.AcceptOrderService;
 import ec.barriomarket.order.application.CancelOrderService;
 import ec.barriomarket.order.application.ConfirmPaymentService;
@@ -12,6 +13,7 @@ import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
+import ec.barriomarket.order.ports.out.OrderCommandLog;
 import ec.barriomarket.order.ports.out.OrderRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,6 +41,11 @@ public class BeanConfiguration {
     }
 
     @Bean
+    OrderCommandLog orderCommandLog() {
+        return new Slf4jOrderCommandLog();
+    }
+
+    @Bean
     TransactionTemplate useCaseTransaction(PlatformTransactionManager transactionManager) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -47,37 +54,41 @@ public class BeanConfiguration {
 
     @Bean
     CreateOrderUseCase createOrderUseCase(OrderRepository repository, DomainEventPublisher publisher,
-                                          OrderPricingPolicy pricing, Clock clock,
+                                          OrderCommandLog commandLog, OrderPricingPolicy pricing, Clock clock,
                                           TransactionTemplate useCaseTransaction) {
         return new TransactionalCreateOrderUseCase(
-                new CreateOrderService(repository, publisher, pricing, clock), useCaseTransaction);
+                new CreateOrderService(repository, publisher, commandLog, pricing, clock), useCaseTransaction);
     }
 
     @Bean
     ConfirmPaymentUseCase confirmPaymentUseCase(OrderRepository repository, DomainEventPublisher publisher,
-                                                Clock clock, TransactionTemplate useCaseTransaction) {
+                                                OrderCommandLog commandLog, Clock clock,
+                                                TransactionTemplate useCaseTransaction) {
         return new TransactionalConfirmPaymentUseCase(
-                new ConfirmPaymentService(repository, publisher, clock), useCaseTransaction);
+                new ConfirmPaymentService(repository, publisher, commandLog, clock), useCaseTransaction);
     }
 
     @Bean
-    AcceptOrderUseCase acceptOrderUseCase(OrderRepository repository, DomainEventPublisher publisher, Clock clock,
+    AcceptOrderUseCase acceptOrderUseCase(OrderRepository repository, DomainEventPublisher publisher,
+                                          OrderCommandLog commandLog, Clock clock,
                                           TransactionTemplate useCaseTransaction) {
         return new TransactionalAcceptOrderUseCase(
-                new AcceptOrderService(repository, publisher, clock), useCaseTransaction);
+                new AcceptOrderService(repository, publisher, commandLog, clock), useCaseTransaction);
     }
 
     @Bean
     MarkOrderReadyUseCase markOrderReadyUseCase(OrderRepository repository, DomainEventPublisher publisher,
-                                                Clock clock, TransactionTemplate useCaseTransaction) {
+                                                OrderCommandLog commandLog, Clock clock,
+                                                TransactionTemplate useCaseTransaction) {
         return new TransactionalMarkOrderReadyUseCase(
-                new MarkOrderReadyService(repository, publisher, clock), useCaseTransaction);
+                new MarkOrderReadyService(repository, publisher, commandLog, clock), useCaseTransaction);
     }
 
     @Bean
-    CancelOrderUseCase cancelOrderUseCase(OrderRepository repository, DomainEventPublisher publisher, Clock clock,
+    CancelOrderUseCase cancelOrderUseCase(OrderRepository repository, DomainEventPublisher publisher,
+                                          OrderCommandLog commandLog, Clock clock,
                                           TransactionTemplate useCaseTransaction) {
         return new TransactionalCancelOrderUseCase(
-                new CancelOrderService(repository, publisher, clock), useCaseTransaction);
+                new CancelOrderService(repository, publisher, commandLog, clock), useCaseTransaction);
     }
 }

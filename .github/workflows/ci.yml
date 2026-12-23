@@ -157,12 +157,15 @@ jobs:
         with:
           python-version-file: .python-version
 
-      - name: Lambda unit tests (backup-manifest)
+      - name: Lambda unit tests
         if: steps.filter.outputs.terraform == 'true'
-        working-directory: infra/lambda/backup-manifest
         run: |
-          python -m pip install -r requirements-dev.txt
-          python -m pytest
+          for lambda in infra/lambda/*/; do
+            echo "::group::${lambda}"
+            python -m pip install --quiet -r "${lambda}requirements-dev.txt"
+            (cd "$lambda" && python -m pytest)
+            echo "::endgroup::"
+          done
 
       - name: checkov
         if: steps.filter.outputs.terraform == 'true'

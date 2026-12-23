@@ -21,7 +21,9 @@ const RelayLockKey int64 = 0x424D464C454554
 type EventSerializer func(domain.Event) (eventType, topic string, payload []byte, err error)
 
 // OutboxPublisher implements ports.EventPublisher: it appends events to fleet.outbox_events in the
-// transaction of the context.
+// transaction of the context. Each row copies the order id and the trace (correlation and causation
+// ids) of its trip, so events published by the reaper or by an offer response, which run outside
+// the OrderReadyForPickup that created the trip, keep the trace of that event.
 type OutboxPublisher struct {
 	pool      *pgxpool.Pool
 	serialize EventSerializer
@@ -46,8 +48,12 @@ func (p *OutboxPublisher) Publish(ctx context.Context, events ...domain.Event) e
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO outbox_events (event_id, aggregate_id, tenant_id, event_type, topic, payload, occurred_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			INSERT INTO outbox_events (event_id, aggregate_id, tenant_id, event_type, topic, payload, occurred_at,
+			                           order_id, correlation_id, causation_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7,
+			        (SELECT order_id FROM trips WHERE id = $2),
+			        (SELECT correlation_id FROM trips WHERE id = $2),
+			        (SELECT causation_id FROM trips WHERE id = $2))`,
 			e.ID(), e.AggregateID(), e.Tenant(), eventType, topic, string(payload), e.OccurredOn()); err != nil {
 			return fmt.Errorf("insert outbox event %s: %w", e.ID(), err)
 		}
@@ -88,7 +94,8 @@ func (s *OutboxStore) WithRelayLock(ctx context.Context, fn func(ctx context.Con
 // LockPending locks the oldest unpublished rows, in id order.
 func (s *OutboxStore) LockPending(ctx context.Context, limit int) ([]ports.OutboxRecord, error) {
 	rows, err := queryFor(ctx, s.pool).Query(ctx, `
-		SELECT id, event_id::text, aggregate_id::text, tenant_id, event_type, topic, payload, occurred_at
+		SELECT id, event_id::text, aggregate_id::text, tenant_id, event_type, topic, payload, occurred_at,
+		       coalesce(order_id, ''), coalesce(correlation_id, ''), coalesce(causation_id, '')
 		FROM outbox_events
 		WHERE published_at IS NULL
 		ORDER BY id
@@ -102,7 +109,8 @@ func (s *OutboxStore) LockPending(ctx context.Context, limit int) ([]ports.Outbo
 			r       ports.OutboxRecord
 			payload string
 		)
-		err := row.Scan(&r.ID, &r.EventID, &r.AggregateID, &r.TenantID, &r.EventType, &r.Topic, &payload, &r.OccurredAt)
+		err := row.Scan(&r.ID, &r.EventID, &r.AggregateID, &r.TenantID, &r.EventType, &r.Topic, &payload, &r.OccurredAt,
+			&r.OrderID, &r.CorrelationID, &r.CausationID)
 		r.Payload = []byte(payload)
 		return r, err
 	})

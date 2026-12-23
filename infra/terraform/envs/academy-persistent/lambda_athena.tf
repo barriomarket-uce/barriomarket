@@ -6,11 +6,6 @@
 # catalog/backups/. Athena queries those manifests through the Glue table
 # bm_backups.backup_manifests. None of these resources is billed while idle.
 
-# The Learner Lab forbids creating IAM roles: the Lambda runs with LabRole (ADR-013).
-data "aws_iam_role" "lab" {
-  name = "LabRole"
-}
-
 locals {
   artifacts_bucket_arn = "arn:aws:s3:::${local.artifacts_bucket}"
   manifest_prefix      = "catalog/backups/"

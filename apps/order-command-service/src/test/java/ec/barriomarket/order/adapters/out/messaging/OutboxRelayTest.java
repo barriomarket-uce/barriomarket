@@ -1,5 +1,10 @@
 package ec.barriomarket.order.adapters.out.messaging;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import ec.barriomarket.order.adapters.common.Correlation;
 import ec.barriomarket.order.domain.event.OrderAccepted;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.model.OrderFixtures;
@@ -12,8 +17,11 @@ import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.header.Header;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -47,6 +55,8 @@ class OutboxRelayTest {
     private ScriptedProducer producer;
     private OutboxRelay relay;
     private CountingTransactionManager transactionManager;
+    private ListAppender<ILoggingEvent> logs;
+    private Logger relayLogger;
 
     @BeforeEach
     void setUp() {
@@ -59,6 +69,59 @@ class OutboxRelayTest {
         for (int i = 0; i < 4; i++) {
             store.add(i == 3 ? readyEvent() : acceptedEvent());
         }
+        relayLogger = (Logger) LoggerFactory.getLogger(OutboxRelay.class);
+        logs = new ListAppender<>();
+        logs.start();
+        relayLogger.addAppender(logs);
+    }
+
+    @AfterEach
+    void tearDown() {
+        relayLogger.detachAppender(logs);
+        MDC.clear();
+    }
+
+    @Test
+    void putsTheTraceOfEachRowInTheMdcWhileSendingAndClearsItAfterwards() {
+        relay.relayOnce();
+
+        assertThat(producer.mdcAtSend).hasSize(4);
+        for (int i = 0; i < 4; i++) {
+            OutboxRecord row = store.row(i + 1);
+            assertThat(producer.mdcAtSend.get(i))
+                    .containsEntry(Correlation.MDC_KEY, row.correlationId())
+                    .containsEntry(Correlation.MDC_ORDER_ID, row.aggregateId().toString())
+                    .containsEntry(Correlation.MDC_TENANT_ID, row.tenantId())
+                    .containsEntry(Correlation.MDC_EVENT_ID, row.eventId().toString());
+        }
+        assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
+    }
+
+    @Test
+    void logsEachPublishedEventAtInfoWithItsTrace() {
+        relay.relayOnce();
+
+        List<ILoggingEvent> published = logs.list.stream()
+                .filter(e -> e.getLevel() == Level.INFO && e.getFormattedMessage().startsWith("Outbox event published"))
+                .toList();
+        assertThat(published).hasSize(4);
+        OutboxRecord ready = store.row(4);
+        ILoggingEvent last = published.getLast();
+        assertThat(last.getFormattedMessage()).isEqualTo(
+                "Outbox event published: eventType=OrderReadyForPickup eventId=" + ready.eventId()
+                        + " orderId=" + ready.aggregateId() + " topic=order-ready-topic partition=0 offset=3");
+        assertThat(last.getMDCPropertyMap())
+                .containsEntry(Correlation.MDC_KEY, "corr-4")
+                .containsEntry(Correlation.MDC_ORDER_ID, ready.aggregateId().toString());
+    }
+
+    @Test
+    void keepsTheMdcOfTheCallerWhenRelayingOnItsThread() {
+        MDC.put(Correlation.MDC_KEY, "caller");
+
+        relay.relayOnce();
+
+        assertThat(MDC.getCopyOfContextMap()).containsExactlyEntriesOf(Map.of(Correlation.MDC_KEY, "caller"));
     }
 
     @Test
@@ -76,6 +139,7 @@ class OutboxRelayTest {
         assertThat(headers(first)).containsEntry("eventType", "OrderAccepted")
                 .containsEntry("tenantId", OrderFixtures.TENANT)
                 .containsEntry("eventId", store.row(1).eventId().toString())
+                .containsEntry("orderId", store.row(1).aggregateId().toString())
                 .containsEntry("correlationId", "corr-1");
         assertThat(transactionManager.commits).isEqualTo(1);
     }
@@ -168,6 +232,7 @@ class OutboxRelayTest {
     private static final class ScriptedProducer extends MockProducer<String, Object> {
 
         final List<ProducerRecord<String, Object>> sent = new ArrayList<>();
+        final List<Map<String, String>> mdcAtSend = new ArrayList<>();
         private final Deque<Outcome> script = new ArrayDeque<>();
         private final List<CompletableFuture<RecordMetadata>> failOnFlush = new ArrayList<>();
         int sendCalls;
@@ -185,6 +250,8 @@ class OutboxRelayTest {
         @Override
         public synchronized Future<RecordMetadata> send(ProducerRecord<String, Object> record, Callback callback) {
             sendCalls++;
+            Map<String, String> mdc = MDC.getCopyOfContextMap();
+            mdcAtSend.add(mdc == null ? Map.of() : mdc);
             Outcome outcome = script.isEmpty() ? Outcome.OK : script.poll();
             CompletableFuture<RecordMetadata> future = new CompletableFuture<>();
             switch (outcome) {
@@ -192,7 +259,7 @@ class OutboxRelayTest {
                 case FAILED_FUTURE -> future.completeExceptionally(
                         new TimeoutException("Topic not present in metadata after 5000 ms"));
                 case FAIL_ON_FLUSH -> failOnFlush.add(future);
-                case OK -> future.complete(metadata(record));
+                case OK -> future.complete(metadata(record, sendCalls - 1));
             }
             sent.add(record);
             return future;
@@ -205,8 +272,8 @@ class OutboxRelayTest {
             failOnFlush.clear();
         }
 
-        private static RecordMetadata metadata(ProducerRecord<String, Object> record) {
-            return new RecordMetadata(new TopicPartition(record.topic(), 0), 0, 0, 0L, 0, 0);
+        private static RecordMetadata metadata(ProducerRecord<String, Object> record, long offset) {
+            return new RecordMetadata(new TopicPartition(record.topic(), 0), offset, 0, 0L, 0, 0);
         }
     }
 

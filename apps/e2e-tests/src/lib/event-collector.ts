@@ -16,6 +16,8 @@ export interface CollectedEvent {
   offset: number;
   key: string | undefined;
   eventType: string | undefined;
+  /** Every header of the record as text (eventId, eventType, tenantId, orderId, correlationId, causationId...). */
+  headers: Record<string, string>;
   value: Record<string, unknown>;
   receivedAt: number;
 }
@@ -34,6 +36,16 @@ export function headerText(headers: IHeaders | undefined, name: string): string 
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (value === undefined || value === null) return undefined;
   return typeof value === 'string' ? value : value.toString('utf8');
+}
+
+/** Reads every header of a record as text. */
+export function headersText(headers: IHeaders | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of Object.keys(headers ?? {})) {
+    const value = headerText(headers, name);
+    if (value !== undefined) out[name] = value;
+  }
+  return out;
 }
 
 /**
@@ -84,6 +96,7 @@ export class EventCollector {
             offset,
             key: message.key?.toString('utf8'),
             eventType: headerText(message.headers, 'eventType'),
+            headers: headersText(message.headers),
             value,
             receivedAt: Date.now(),
           });

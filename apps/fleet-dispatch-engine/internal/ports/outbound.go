@@ -64,14 +64,15 @@ type OfferNotifier interface {
 type TripRepository interface {
 	// WithinTx runs fn in one database transaction; EventPublisher writes join it.
 	WithinTx(ctx context.Context, fn func(ctx context.Context) error) error
-	// CreateIfAbsent inserts the trip unless its order already has one; it reports whether it
-	// inserted.
-	CreateIfAbsent(ctx context.Context, trip *domain.Trip) (bool, error)
-	// Get loads a trip; inside a transaction it locks the row.
-	Get(ctx context.Context, tripID string) (*domain.Trip, error)
+	// CreateIfAbsent inserts the trip with the trace of the event that created it, unless its
+	// order already has one; it reports whether it inserted.
+	CreateIfAbsent(ctx context.Context, trip *domain.Trip, trace Trace) (bool, error)
+	// Get loads a trip and its trace; inside a transaction it locks the row.
+	Get(ctx context.Context, tripID string) (*domain.Trip, Trace, error)
 	// ClaimDue locks one trip whose offer expired at now, or that stayed in SEARCHING longer than
-	// staleSearching, skipping rows locked by other replicas. It returns nil when none is due.
-	ClaimDue(ctx context.Context, now time.Time, staleSearching time.Duration) (*domain.Trip, error)
+	// staleSearching, skipping rows locked by other replicas, with its trace. It returns a nil trip
+	// when none is due.
+	ClaimDue(ctx context.Context, now time.Time, staleSearching time.Duration) (*domain.Trip, Trace, error)
 	// Update stores the trip if its stored version is trip.Version-1 (optimistic locking), so it is
 	// called once after every state transition.
 	Update(ctx context.Context, trip *domain.Trip) error
@@ -85,7 +86,8 @@ type TripRepository interface {
 	ActiveTrips(ctx context.Context, courierID string) (int, error)
 }
 
-// EventPublisher appends domain events to the transactional outbox, in the transaction of ctx.
+// EventPublisher appends domain events to the transactional outbox, in the transaction of ctx. Each
+// row takes the order id and the trace of the trip it belongs to.
 type EventPublisher interface {
 	Publish(ctx context.Context, events ...domain.Event) error
 }

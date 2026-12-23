@@ -10,6 +10,12 @@
 #      artifacts bucket's versioning, public access block and lifecycle rules.
 #   3. Initializes infra/terraform/envs/academy-persistent with the S3 backend
 #      (native S3 locking via use_lockfile) and applies it.
+#   4. Creates the Cognito seed users (idempotent, ADR-014): owner, staff, customer and
+#      courier of the demo tenant, plus one GLOBAL_ADMIN. Random passwords are stored in
+#      SSM Parameter Store (SecureString) or, if the lab denies it, in
+#      ~/.barriomarket/cognito-<account>.env (lib/seed-credentials.sh). They are never printed.
+#      The GLOBAL_ADMIN joins its group only after TOTP is set up with
+#      scripts/academy/Register-AdminTotp.ps1.
 # Usage: bash scripts/academy/bootstrap.sh
 set -euo pipefail
 
@@ -17,6 +23,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 REGION="${AWS_REGION:-us-east-1}"
 TF_DIR="${ROOT}/infra/terraform/envs/academy-persistent"
 STATE_KEY="academy-persistent/terraform.tfstate"
+# shellcheck source=scripts/academy/lib/seed-credentials.sh
+source "${ROOT}/scripts/academy/lib/seed-credentials.sh"
 
 log() { printf '[bootstrap] %s\n' "$*"; }
 fail() {
@@ -42,7 +50,7 @@ ensure_bucket() {
   aws s3api wait bucket-exists --bucket "$bucket" --region "$REGION"
 }
 
-for cmd in aws terraform; do
+for cmd in aws terraform openssl; do
   command -v "$cmd" >/dev/null 2>&1 || fail "'$cmd' is not installed or not on PATH."
 done
 
@@ -83,7 +91,86 @@ terraform init -input=false -reconfigure \
 log "terraform apply..."
 terraform apply -input=false -auto-approve -var="region=${REGION}"
 
+USER_POOL_ID="$(terraform output -raw user_pool_id | tr -d '\r')"
+DEMO_TENANT_ID="$(terraform output -raw demo_tenant_id | tr -d '\r')"
+
 log "Persistent stack ready:"
 printf '  ecr_registry     = %s\n' "$(terraform output -raw ecr_registry)"
 printf '  artifacts_bucket = %s\n' "$(terraform output -raw artifacts_bucket)"
 printf '  tracking_table   = %s\n' "$(terraform output -raw tracking_table)"
+printf '  user_pool_id     = %s\n' "$USER_POOL_ID"
+printf '  managed_login    = %s\n' "$(terraform output -raw managed_login_domain)"
+cd "$ROOT"
+
+# --- 4. Cognito seed users -----------------------------------------------------
+declare -A SEED_GROUP=(
+  [demo-owner]=TENANT_OWNER
+  [demo-staff]=TENANT_STAFF
+  [demo-customer]=CUSTOMER
+  [demo-courier]=COURIER
+  [bm-global-admin]=GLOBAL_ADMIN
+)
+ADMIN_USER="bm-global-admin"
+
+SEED_BACKEND="$(seed_store_backend)"
+if [[ "$SEED_BACKEND" == "ssm" ]]; then
+  log "Seed passwords stored in SSM Parameter Store (${SEED_PARAM_PREFIX}/<user>/password)."
+else
+  log "SSM Parameter Store is not available in this session; seed passwords stored in $(seed_file)."
+fi
+
+cognito() { aws cognito-idp --region "$REGION" "$@"; }
+
+user_exists() {
+  cognito admin-get-user --user-pool-id "$USER_POOL_ID" --username "$1" >/dev/null 2>&1
+}
+
+user_in_group() {
+  cognito admin-list-groups-for-user --user-pool-id "$USER_POOL_ID" --username "$1" \
+    --query "length(Groups[?GroupName=='$2'])" --output text | tr -d '\r' | grep -qx 1
+}
+
+admin_has_totp() {
+  cognito admin-get-user --user-pool-id "$USER_POOL_ID" --username "$ADMIN_USER" \
+    --query 'UserMFASettingList' --output text 2>/dev/null | tr -d '\r' | grep -q SOFTWARE_TOKEN_MFA
+}
+
+for user in "${SEED_USERS[@]}"; do
+  group="${SEED_GROUP[$user]}"
+  attributes=("Name=email,Value=${user}@example.com" "Name=email_verified,Value=true")
+  [[ "$user" == "$ADMIN_USER" ]] || attributes+=("Name=custom:tenant_id,Value=${DEMO_TENANT_ID}")
+
+  if user_exists "$user"; then
+    cognito admin-update-user-attributes --user-pool-id "$USER_POOL_ID" --username "$user" \
+      --user-attributes "${attributes[@]}" >/dev/null
+  else
+    cognito admin-create-user --user-pool-id "$USER_POOL_ID" --username "$user" \
+      --user-attributes "${attributes[@]}" --message-action SUPPRESS >/dev/null
+    log "Created seed user ${user}."
+  fi
+
+  # A new password only when none is stored yet (new user, new lab account or lost file).
+  if [[ -z "$(seed_store_get "$user")" ]]; then
+    password="$(seed_new_password)"
+    cognito admin-set-user-password --user-pool-id "$USER_POOL_ID" --username "$user" \
+      --password "$password" --permanent >/dev/null
+    seed_store_put "$SEED_BACKEND" "$user" "$password"
+    unset password
+    log "Password of ${user} set and stored."
+  fi
+
+  if [[ "$user" == "$ADMIN_USER" ]]; then
+    # TOTP first, group second: until then the account is an ordinary user without privileges.
+    if admin_has_totp; then
+      user_in_group "$user" "$group" ||
+        cognito admin-add-user-to-group --user-pool-id "$USER_POOL_ID" --username "$user" --group-name "$group"
+      log "${user}: TOTP configured, member of ${group}."
+    else
+      log "${user}: TOTP not configured yet. It joins ${group} after running, in PowerShell:"
+      log "  powershell -ExecutionPolicy Bypass -File scripts/academy/Register-AdminTotp.ps1"
+    fi
+  elif ! user_in_group "$user" "$group"; then
+    cognito admin-add-user-to-group --user-pool-id "$USER_POOL_ID" --username "$user" --group-name "$group"
+  fi
+done
+log "Seed users ready in tenant ${DEMO_TENANT_ID}: ${SEED_USERS[*]}."

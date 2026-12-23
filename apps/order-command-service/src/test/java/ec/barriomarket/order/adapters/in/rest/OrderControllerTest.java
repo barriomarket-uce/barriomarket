@@ -16,14 +16,21 @@ import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,8 +56,16 @@ class OrderControllerTest {
             }
             """;
 
+    private static final String TENANT = "tenant-1";
+    private static final String USER = "user-1";
+
     @Autowired
     private MockMvc mvc;
+
+    /** Identity headers as Kong sets them from the access token claims. */
+    private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String groups) {
+        return request.header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", groups);
+    }
 
     @MockitoBean
     private CreateOrderUseCase createOrder;
@@ -69,7 +84,7 @@ class OrderControllerTest {
         when(createOrder.create(any())).thenReturn(id);
 
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
-                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1")
+                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER")
                         .header("X-Correlation-Id", "corr-123"))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/api/v1/orders/" + id.value()))
@@ -81,7 +96,7 @@ class OrderControllerTest {
         verify(createOrder).create(captor.capture());
         CreateOrderCommand command = captor.getValue();
         assertThat(command.tenantId()).isEqualTo("tenant-1");
-        assertThat(command.customerId()).isEqualTo("customer-1");
+        assertThat(command.customerId()).as("the customer is the caller").isEqualTo(USER);
         assertThat(command.lines()).singleElement()
                 .satisfies(l -> assertThat(l.unitPrice()).isEqualTo(Money.of("1.50")));
         assertThat(command.deliveryAddress().location().lat()).isEqualTo(-0.1807);
@@ -92,7 +107,7 @@ class OrderControllerTest {
         when(createOrder.create(any())).thenReturn(OrderId.newId());
 
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
-                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1"))
+                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER"))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists("X-Correlation-Id"));
     }
@@ -106,7 +121,7 @@ class OrderControllerTest {
                                  "pickup": {"lat": 120, "lon": 0},
                                  "deliveryAddress": {"street": "S", "lat": 0, "lon": 0}}
                                 """)
-                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1"))
+                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER"))
                 .andExpect(status().isBadRequest())
                 .andExpect(header().string("Content-Type", "application/problem+json"))
                 .andExpect(jsonPath("$.title").value("Validation failed"))
@@ -119,43 +134,127 @@ class OrderControllerTest {
     void emptyLinesReturn400() throws Exception {
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_ORDER.replaceFirst("\\[\\{.*}]", "[]"))
-                        .header("X-Tenant-Id", "tenant-1").header("X-Customer-Id", "customer-1"))
+                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void missingTenantReturns400() throws Exception {
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
-                        .header("X-Customer-Id", "customer-1"))
+                        .header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Missing request context"));
     }
 
     @Test
-    void missingCustomerOnCreateReturns400() throws Exception {
+    void missingUserReturns400() throws Exception {
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
-                        .header("X-Tenant-Id", "tenant-1"))
+                        .header("X-Tenant-Id", TENANT).header("X-User-Groups", "CUSTOMER"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("X-Customer-Id header is required"));
+                .andExpect(jsonPath("$.detail").value("X-User-Id header is missing or invalid"));
         verifyNoInteractions(createOrder);
+    }
+
+    @Test
+    void customerHeaderIsNoLongerTrusted() throws Exception {
+        when(createOrder.create(any())).thenReturn(OrderId.newId());
+
+        mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").header("X-Customer-Id", "someone-else")
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<CreateOrderCommand> captor = ArgumentCaptor.forClass(CreateOrderCommand.class);
+        verify(createOrder).create(captor.capture());
+        assertThat(captor.getValue().customerId()).isEqualTo(USER);
+    }
+
+    /** RBAC matrix (BM-32): endpoint, body and the groups that may call it. */
+    static Stream<Arguments> rbacMatrix() {
+        return Stream.of(
+                Arguments.of("", VALID_ORDER, List.of("CUSTOMER")),
+                Arguments.of("/{id}/payment-confirmation", null, List.of("TENANT_OWNER")),
+                Arguments.of("/{id}/acceptance", null, List.of("TENANT_OWNER", "TENANT_STAFF")),
+                Arguments.of("/{id}/ready", null, List.of("TENANT_OWNER", "TENANT_STAFF")),
+                Arguments.of("/{id}/cancellation", "{\"reason\": \"No stock\"}", List.of("CUSTOMER", "TENANT_OWNER")));
+    }
+
+    @ParameterizedTest(name = "{0} allows {2}")
+    @MethodSource("rbacMatrix")
+    void rbacAllowsOnlyTheListedGroups(String path, String body, List<String> allowed) throws Exception {
+        when(createOrder.create(any())).thenReturn(OrderId.newId());
+        UUID id = UUID.randomUUID();
+        for (Group group : Group.values()) {
+            MockHttpServletRequestBuilder request = as(post("/api/v1/orders" + path, id), group.name());
+            if (body != null) {
+                request = request.contentType(MediaType.APPLICATION_JSON).content(body);
+            }
+            int expected = allowed.contains(group.name()) ? (path.isEmpty() ? 201 : 204) : 403;
+            mvc.perform(request).andExpect(status().is(expected));
+        }
+    }
+
+    @Test
+    void forbiddenIsAProblemDetailWithTheAllowedGroups() throws Exception {
+        mvc.perform(as(post("/api/v1/orders/{id}/acceptance", UUID.randomUUID()), "CUSTOMER"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Forbidden"))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.allowedGroups[0]").value("TENANT_OWNER"))
+                .andExpect(jsonPath("$.allowedGroups[1]").value("TENANT_STAFF"));
+        verifyNoInteractions(acceptOrder);
+    }
+
+    @Test
+    void globalAdminCannotConfirmPayments() throws Exception {
+        mvc.perform(as(post("/api/v1/orders/{id}/payment-confirmation", UUID.randomUUID()), "GLOBAL_ADMIN"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(confirmPayment);
+    }
+
+    @Test
+    void rbacIsCheckedBeforeTheBody() throws Exception {
+        mvc.perform(as(post("/api/v1/orders"), "TENANT_OWNER").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void anyAllowedGroupIsEnough() throws Exception {
+        mvc.perform(as(post("/api/v1/orders/{id}/ready", UUID.randomUUID()), "COURIER, TENANT_STAFF,UNKNOWN_GROUP"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void missingGroupsReturn403() throws Exception {
+        mvc.perform(post("/api/v1/orders/{id}/ready", UUID.randomUUID())
+                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(markOrderReady);
+    }
+
+    @Test
+    void malformedGroupsReturn400() throws Exception {
+        mvc.perform(as(post("/api/v1/orders/{id}/ready", UUID.randomUUID()), "TENANT_OWNER,,"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(markOrderReady);
     }
 
     @Test
     void transitionsReturn204AndPassTheTenant() throws Exception {
         UUID id = UUID.randomUUID();
-        mvc.perform(post("/api/v1/orders/{id}/payment-confirmation", id).header("X-Tenant-Id", "tenant-1")
+        mvc.perform(as(post("/api/v1/orders/{id}/payment-confirmation", id), "TENANT_OWNER")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"paymentReference\": \"PAY-1\"}"))
                 .andExpect(status().isNoContent());
         verify(confirmPayment).confirmPayment(new ConfirmPaymentCommand(new OrderId(id), "tenant-1", "PAY-1"));
 
-        mvc.perform(post("/api/v1/orders/{id}/payment-confirmation", id).header("X-Tenant-Id", "tenant-1"))
+        mvc.perform(as(post("/api/v1/orders/{id}/payment-confirmation", id), "TENANT_OWNER"))
                 .andExpect(status().isNoContent());
 
-        mvc.perform(post("/api/v1/orders/{id}/ready", id).header("X-Tenant-Id", "tenant-1"))
+        mvc.perform(as(post("/api/v1/orders/{id}/ready", id), "TENANT_STAFF"))
                 .andExpect(status().isNoContent());
         verify(markOrderReady).markReady(new MarkOrderReadyCommand(new OrderId(id), "tenant-1"));
 
-        mvc.perform(post("/api/v1/orders/{id}/cancellation", id).header("X-Tenant-Id", "tenant-1")
+        mvc.perform(as(post("/api/v1/orders/{id}/cancellation", id), "CUSTOMER")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"No stock\"}"))
                 .andExpect(status().isNoContent());
         verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), "tenant-1", "No stock"));
@@ -163,7 +262,7 @@ class OrderControllerTest {
 
     @Test
     void cancellationWithoutReasonReturns400() throws Exception {
-        mvc.perform(post("/api/v1/orders/{id}/cancellation", UUID.randomUUID()).header("X-Tenant-Id", "tenant-1")
+        mvc.perform(as(post("/api/v1/orders/{id}/cancellation", UUID.randomUUID()), "CUSTOMER")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \" \"}"))
                 .andExpect(status().isBadRequest());
     }
@@ -173,7 +272,7 @@ class OrderControllerTest {
         UUID id = UUID.randomUUID();
         doThrow(new OrderNotFoundException(new OrderId(id))).when(acceptOrder).accept(any());
 
-        mvc.perform(post("/api/v1/orders/{id}/acceptance", id).header("X-Tenant-Id", "tenant-1"))
+        mvc.perform(as(post("/api/v1/orders/{id}/acceptance", id), "TENANT_OWNER"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Order not found"))
                 .andExpect(jsonPath("$.orderId").value(id.toString()));
@@ -185,7 +284,7 @@ class OrderControllerTest {
         doThrow(new InvalidOrderTransitionException(new OrderId(id), OrderStatus.CREATED, OrderStatus.READY_FOR_PICKUP))
                 .when(markOrderReady).markReady(any());
 
-        mvc.perform(post("/api/v1/orders/{id}/ready", id).header("X-Tenant-Id", "tenant-1"))
+        mvc.perform(as(post("/api/v1/orders/{id}/ready", id), "TENANT_OWNER"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.currentStatus").value("CREATED"))
                 .andExpect(jsonPath("$.requestedStatus").value("READY_FOR_PICKUP"));
@@ -196,14 +295,14 @@ class OrderControllerTest {
         UUID id = UUID.randomUUID();
         doThrow(new OrderConcurrencyException(new OrderId(id))).when(acceptOrder).accept(any());
 
-        mvc.perform(post("/api/v1/orders/{id}/acceptance", id).header("X-Tenant-Id", "tenant-1"))
+        mvc.perform(as(post("/api/v1/orders/{id}/acceptance", id), "TENANT_OWNER"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Concurrent update"));
     }
 
     @Test
     void malformedOrderIdReturns400() throws Exception {
-        mvc.perform(post("/api/v1/orders/{id}/acceptance", "not-a-uuid").header("X-Tenant-Id", "tenant-1"))
+        mvc.perform(as(post("/api/v1/orders/{id}/acceptance", "not-a-uuid"), "TENANT_OWNER"))
                 .andExpect(status().isBadRequest());
     }
 }

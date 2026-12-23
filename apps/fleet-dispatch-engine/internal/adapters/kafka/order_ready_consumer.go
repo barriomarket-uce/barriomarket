@@ -300,14 +300,22 @@ func (c *OrderReadyConsumer) process(rec *kgo.Record) error {
 	if err := c.serde.Decode(c.base, rec.Value, &evt); err != nil {
 		return err
 	}
-	return c.useCase.HandleOrderReady(c.base, ports.OrderReady{
-		EventID:    evt.EventID,
-		OrderID:    evt.OrderID,
-		TenantID:   evt.TenantID,
-		Pickup:     domain.GeoPoint{Lat: evt.PickupLat, Lon: evt.PickupLon},
-		Dropoff:    domain.GeoPoint{Lat: evt.DropoffLat, Lon: evt.DropoffLon},
-		ReceivedAt: rec.Timestamp,
-	})
+	return c.useCase.HandleOrderReady(c.base, toOrderReady(rec, &evt))
+}
+
+// toOrderReady maps a decoded record to the use case input, with the trace read from the headers.
+func toOrderReady(rec *kgo.Record, evt *events.OrderReadyForPickup) ports.OrderReady {
+	trace := traceFromHeaders(rec.Headers, evt.EventID)
+	return ports.OrderReady{
+		EventID:       evt.EventID,
+		OrderID:       evt.OrderID,
+		TenantID:      evt.TenantID,
+		Pickup:        domain.GeoPoint{Lat: evt.PickupLat, Lon: evt.PickupLon},
+		Dropoff:       domain.GeoPoint{Lat: evt.DropoffLat, Lon: evt.DropoffLon},
+		CorrelationID: trace.CorrelationID,
+		CausationID:   trace.CausationID,
+		ReceivedAt:    rec.Timestamp,
+	}
 }
 
 func (c *OrderReadyConsumer) commit(records []*kgo.Record) {
