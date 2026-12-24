@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H2 — Núcleo Transaccional
-- **Rama activa:** `infra/BM-36-ci-visible-tests` (PR hacia `qa`)
+- **Rama activa:** `infra/BM-36-separate-test-workflows` (PR hacia `qa`)
 - **Requerimiento en curso:** H2 — BM-36 (pruebas visibles en el pipeline de CI). Antes: BM-35 (perfil de PROD listo y ciclo QA con los 4 servicios de H2: tamaño del node group por perfil, Cluster Autoscaler, `behavior` del HPA, Kong y servicios en HA para PROD, OWASP ZAP, carga de PROD y CI de Maven). REQ-05, REQ-08, REQ-13, REQ-18 y REQ-22 en curso; ningún `[REQ-XX]` se marca.
 - **Microservicio en construcción:** ninguno nuevo en BM-35; se despliegan en QA los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`).
 - **Consumo AWS Academy acumulado:** USD 1.46 (5 ciclos QA, 6.30 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -470,11 +470,21 @@
     - REQ-08: carga de PROD lista.
     - REQ-13: `up.sh` < 45 min y `down.sh` sin huérfanos, sin video.
     - REQ-18 y REQ-22: overlays de HA y Cluster Autoscaler verificado.
-- 2026-12-23: H2 (`infra/BM-36-ci-visible-tests`) — **BM-36, pruebas visibles en el pipeline.**
-  - `.github/workflows/ci.yml`: el job `affected` se divide en tres jobs en paralelo con el mismo setup: `lint-build` («Lint and build»), `unit-tests` («Unit tests») y `functional-tests` («Functional tests (Testcontainers)»).
+- 2026-12-23: H2 (`infra/BM-36-ci-visible-tests`, PR #28; `infra/BM-36-separate-test-workflows`) — **BM-36, pruebas visibles en el pipeline.**
+  - **PR #28:** el job `affected` de `ci.yml` se dividió en tres jobs en paralelo con el mismo setup: `lint-build` («Lint and build»), `unit-tests` («Unit tests») y `functional-tests` («Functional tests (Testcontainers)»).
   - Los jobs de pruebas publican los reportes JUnit de Surefire y Failsafe en el resumen del job y como check (`mikepenz/action-junit-report` v6.7.1, fijada por SHA). Go y Vitest no generan JUnit hoy.
-  - Se conserva un job agregador `affected` que falla si alguno de los tres no termina en `success` o `skipped`. La protección de rama de `qa` y `main` no cambia.
   - En los PR hacia `main` los tres comandos corren con `--skip-nx-cache`.
+  - **Workflows separados por tipo de prueba** (segundo PR, a pedido del profesor). Cada tipo de prueba es su propio workflow en GitHub Actions, con el mismo setup y los mismos nombres de check:
+    - `Lint and Build` (`lint-build.yml`);
+    - `Unit Tests` (`unit-tests.yml`);
+    - `Functional Tests` (`functional-tests.yml`);
+    - `E2E Tests` (`e2e-tests.yml`, job `e2e`);
+    - `Load Tests` (`load-tests.yml`, job `load`);
+    - `ci` queda solo con `commitlint` y `terraform`.
+  - `release-gate.yml` se dividió en `e2e-tests.yml` y `load-tests.yml`, con sus mismos triggers (PR hacia `main`, push a `qa`, `workflow_dispatch`).
+  - Cada workflow usa `concurrency.group: ${{ github.workflow }}-${{ github.ref }}`, así que los workflows de una misma rama no se cancelan entre sí.
+  - Se eliminó el agregador `affected`. La protección de `qa` y `main` ahora exige los checks por nombre de job: «Lint and build», «Unit tests» y «Functional tests (Testcontainers)» (más `e2e` y `load` en `main`).
+  - **Corrección del reporte JUnit:** `report_paths` tenía dos líneas (`apps` y `libs/java`) y un solo `check_name`. La acción creaba dos checks con el mismo nombre y el de `libs` salía vacío; además, `*.xml` tomaba `failsafe-summary.xml`. Ahora hay un solo glob por reporte (`**/target/surefire-reports/TEST-*.xml` y `**/target/failsafe-reports/TEST-*.xml`), que crea un único check con los resultados reales.
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---
