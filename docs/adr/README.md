@@ -20,6 +20,7 @@ Cada ADR registra una decisión **tal como se implementa en AWS Academy Learner 
 | [ADR-012](ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
 | [ADR-013](ADR-013-perfil-aws-academy.md) | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero | Aceptada | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
 | [ADR-014](ADR-014-identidad-amazon-cognito.md) | Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS | Aceptada | REQ-05, REQ-14, REQ-23 |
+| [ADR-015](ADR-015-apps-cliente-y-dominio.md) | Apps cliente que crecen con el backend, configuración en ejecución y dominio | Aceptada | REQ-03, REQ-05, REQ-14, REQ-15 |
 
 ## Convenciones
 

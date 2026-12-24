@@ -7,6 +7,8 @@ Proyecto final de Programación Distribuida (UCE). Plataforma multi-tenant de de
 - `docs/PROGRESS.md` — estado real del avance. **Leerlo al iniciar cada sesión** para saber qué hito, requerimiento y rama están en curso.
 - `docs/requirements.md` — matriz de los 25 requerimientos (REQ-01 … REQ-25) con su verificación en QA y PROD.
 - `docs/architecture-proposal.md` (BM-ARCH-PROP-001) — diseño técnico. Los Capítulos 1–12 son diseño de referencia; lo que se construye y despliega es el **Capítulo 13 y el Anexo C**. Consultar solo la sección necesaria, no el documento completo.
+- `docs/planning/sprint-3.md` — plan del sprint activo: orden, dependencias y decisiones técnicas de H3.
+- `docs/ux/README.md` — diseño de las apps cliente: cobertura de cada pantalla y decisiones. Leerlo antes de construir una pantalla y actualizar su fila en el mismo PR (ADR-015).
 
 ## Entornos: QA y PROD viven en AWS Academy Learner Lab
 

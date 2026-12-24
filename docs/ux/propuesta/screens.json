@@ -1,0 +1,2667 @@
+{
+ "version": "0.1",
+ "generated_from": "src/spec_*.py",
+ "frames": {
+  "mobile": {
+   "w": 390,
+   "h": 844
+  },
+  "desktop": {
+   "w": 1440,
+   "h": 900
+  }
+ },
+ "figma_pages": {
+  "shared": "01 · Compartidas",
+  "cliente": "02 · Cliente",
+  "repartidor": "03 · Repartidor",
+  "comercio": "04 · Comercio",
+  "admin": "05 · Admin"
+ },
+ "screens": [
+  {
+   "id": "SHR-01",
+   "name": "Arranque",
+   "figma_name": "SHR-01 · Arranque",
+   "app": "shared",
+   "priority": "P0",
+   "role": "Todos",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-01",
+   "links": [
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol CUSTOMER",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol CUSTOMER",
+     "to": "CUS-02"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol COURIER",
+     "to": "CUR-03"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol COURIER",
+     "to": "CUR-02"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol MERCHANT_*",
+     "to": "MER-02"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol MERCHANT_*",
+     "to": "MER-01"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol GLOBAL_ADMIN",
+     "to": "SHR-06"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sesión válida + rol GLOBAL_ADMIN",
+     "to": "ADM-01"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sin sesión o token vencido",
+     "to": "SHR-02"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Sin red",
+     "to": "SHR-07"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "Primer arranque de la app cliente",
+     "to": "CUS-01"
+    },
+    {
+     "from_element": "Pantalla completa",
+     "trigger": "El rol no corresponde a esta app (p. ej. repartidor en la app cliente)",
+     "to": "SHR-08"
+    }
+   ]
+  },
+  {
+   "id": "SHR-02",
+   "name": "Iniciar sesión",
+   "figma_name": "SHR-02 · Iniciar sesión",
+   "app": "shared",
+   "priority": "P0",
+   "role": "Todos",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-02",
+   "links": [
+    {
+     "from_element": "¿Olvidaste tu contraseña?",
+     "trigger": "Tocar",
+     "to": "SHR-05"
+    },
+    {
+     "from_element": "Iniciar sesión",
+     "trigger": "Tocar / Enter",
+     "to": "SHR-01"
+    },
+    {
+     "from_element": "Crear cuenta",
+     "trigger": "Tocar",
+     "to": "SHR-03"
+    }
+   ]
+  },
+  {
+   "id": "SHR-03",
+   "name": "Crear cuenta",
+   "figma_name": "SHR-03 · Crear cuenta",
+   "app": "shared",
+   "priority": "P1",
+   "role": "CUSTOMER, COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-03",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    },
+    {
+     "from_element": "Crear cuenta",
+     "trigger": "Tocar",
+     "to": "SHR-04"
+    }
+   ]
+  },
+  {
+   "id": "SHR-04",
+   "name": "Verificar código",
+   "figma_name": "SHR-04 · Verificar código",
+   "app": "shared",
+   "priority": "P1",
+   "role": "CUSTOMER, COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-04",
+   "links": [
+    {
+     "from_element": "Verificar",
+     "trigger": "Tocar",
+     "to": "CUS-02"
+    },
+    {
+     "from_element": "Verificar",
+     "trigger": "Tocar",
+     "to": "CUR-01"
+    },
+    {
+     "from_element": "Verificar",
+     "trigger": "Tocar",
+     "to": "SHR-05"
+    }
+   ]
+  },
+  {
+   "id": "SHR-05",
+   "name": "Recuperar contraseña",
+   "figma_name": "SHR-05 · Recuperar contraseña",
+   "app": "shared",
+   "priority": "P1",
+   "role": "Todos",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-05",
+   "links": [
+    {
+     "from_element": "Enviar código",
+     "trigger": "Tocar",
+     "to": "SHR-04"
+    },
+    {
+     "from_element": "Guardar",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    },
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    }
+   ]
+  },
+  {
+   "id": "SHR-06",
+   "name": "Segundo factor (MFA)",
+   "figma_name": "SHR-06 · Segundo factor (MFA)",
+   "app": "shared",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-06",
+   "links": [
+    {
+     "from_element": "Verificar",
+     "trigger": "Clic / Enter",
+     "to": "ADM-01"
+    },
+    {
+     "from_element": "Cancelar",
+     "trigger": "Clic",
+     "to": "SHR-02"
+    }
+   ]
+  },
+  {
+   "id": "SHR-07",
+   "name": "Sin conexión / error global",
+   "figma_name": "SHR-07 · Sin conexión / error global",
+   "app": "shared",
+   "priority": "P1",
+   "role": "Todos",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-07",
+   "links": []
+  },
+  {
+   "id": "SHR-08",
+   "name": "Acceso denegado",
+   "figma_name": "SHR-08 · Acceso denegado",
+   "app": "shared",
+   "priority": "P1",
+   "role": "Todos",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=SHR-08",
+   "links": [
+    {
+     "from_element": "Ir al inicio",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Ir al inicio",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    },
+    {
+     "from_element": "Ir al inicio",
+     "trigger": "Tocar",
+     "to": "MER-02"
+    },
+    {
+     "from_element": "Ir al inicio",
+     "trigger": "Tocar",
+     "to": "ADM-01"
+    },
+    {
+     "from_element": "Cerrar sesión",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    }
+   ]
+  },
+  {
+   "id": "CUS-01",
+   "name": "Bienvenida",
+   "figma_name": "CUS-01 · Bienvenida",
+   "app": "cliente",
+   "priority": "P2",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-01",
+   "links": [
+    {
+     "from_element": "Empezar",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    },
+    {
+     "from_element": "Saltar",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    }
+   ]
+  },
+  {
+   "id": "CUS-02",
+   "name": "Elegir dirección",
+   "figma_name": "CUS-02 · Elegir dirección",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-02",
+   "links": [
+    {
+     "from_element": "Confirmar dirección",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Confirmar dirección",
+     "trigger": "Tocar",
+     "to": "CUS-09"
+    }
+   ]
+  },
+  {
+   "id": "CUS-03.m1",
+   "name": "Mis direcciones (sheet)",
+   "figma_name": "CUS-03.m1 · Mis direcciones (sheet)",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": true,
+   "parent": "CUS-03",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-03.m1",
+   "links": [
+    {
+     "from_element": "Dirección guardada",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Agregar dirección",
+     "trigger": "Tocar",
+     "to": "CUS-02"
+    },
+    {
+     "from_element": "Cerrar",
+     "trigger": "Deslizar abajo",
+     "to": "CUS-03"
+    }
+   ]
+  },
+  {
+   "id": "CUS-03",
+   "name": "Inicio",
+   "figma_name": "CUS-03 · Inicio",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-03",
+   "links": [
+    {
+     "from_element": "Dirección",
+     "trigger": "Tocar",
+     "to": "CUS-03.m1"
+    },
+    {
+     "from_element": "Campana",
+     "trigger": "Tocar",
+     "to": "CUS-23"
+    },
+    {
+     "from_element": "Buscador",
+     "trigger": "Tocar",
+     "to": "CUS-04"
+    },
+    {
+     "from_element": "Pedido en curso",
+     "trigger": "Tocar",
+     "to": "CUS-12"
+    },
+    {
+     "from_element": "Pedido en curso",
+     "trigger": "Tocar",
+     "to": "CUS-11"
+    },
+    {
+     "from_element": "Tus favoritos",
+     "trigger": "Tocar",
+     "to": "CUS-17"
+    },
+    {
+     "from_element": "Promos del barrio",
+     "trigger": "Tocar",
+     "to": "CUS-18"
+    },
+    {
+     "from_element": "Categoría",
+     "trigger": "Tocar \"Todo\"/otra",
+     "to": "CUS-05"
+    },
+    {
+     "from_element": "Tienda",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Barra del carrito",
+     "trigger": "Tocar",
+     "to": "CUS-08"
+    },
+    {
+     "from_element": "Nav Inicio/Buscar/Pedidos/Perfil",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Nav Inicio/Buscar/Pedidos/Perfil",
+     "trigger": "Tocar",
+     "to": "CUS-04"
+    },
+    {
+     "from_element": "Nav Inicio/Buscar/Pedidos/Perfil",
+     "trigger": "Tocar",
+     "to": "CUS-14"
+    },
+    {
+     "from_element": "Nav Inicio/Buscar/Pedidos/Perfil",
+     "trigger": "Tocar",
+     "to": "CUS-19"
+    }
+   ]
+  },
+  {
+   "id": "CUS-04",
+   "name": "Búsqueda",
+   "figma_name": "CUS-04 · Búsqueda",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-04",
+   "links": [
+    {
+     "from_element": "Cancelar",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Resultado tienda",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Resultado producto",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Resultado producto",
+     "trigger": "Tocar",
+     "to": "CUS-07"
+    }
+   ]
+  },
+  {
+   "id": "CUS-05",
+   "name": "Listado por categoría",
+   "figma_name": "CUS-05 · Listado por categoría",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-05",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Tienda",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    }
+   ]
+  },
+  {
+   "id": "CUS-06",
+   "name": "Tienda",
+   "figma_name": "CUS-06 · Tienda",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-06",
+   "links": [
+    {
+     "from_element": "Favorito",
+     "trigger": "Tocar",
+     "to": "CUS-17"
+    },
+    {
+     "from_element": "Producto",
+     "trigger": "Tocar",
+     "to": "CUS-07"
+    },
+    {
+     "from_element": "Agregar rápido (+)",
+     "trigger": "Tocar",
+     "to": "CUS-07"
+    },
+    {
+     "from_element": "Barra del carrito",
+     "trigger": "Tocar",
+     "to": "CUS-08"
+    },
+    {
+     "from_element": "Agregar con carrito de otra tienda",
+     "trigger": "Tocar + o Agregar",
+     "to": "CUS-08.m1"
+    }
+   ]
+  },
+  {
+   "id": "CUS-07",
+   "name": "Detalle de producto (sheet)",
+   "figma_name": "CUS-07 · Detalle de producto (sheet)",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": true,
+   "parent": "CUS-06",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-07",
+   "links": [
+    {
+     "from_element": "Cerrar",
+     "trigger": "Tocar / deslizar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Agregar",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    }
+   ]
+  },
+  {
+   "id": "CUS-08",
+   "name": "Carrito",
+   "figma_name": "CUS-08 · Carrito",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-08",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Ítem",
+     "trigger": "Tocar",
+     "to": "CUS-07"
+    },
+    {
+     "from_element": "Ir a pagar",
+     "trigger": "Tocar",
+     "to": "CUS-09"
+    }
+   ]
+  },
+  {
+   "id": "CUS-08.m1",
+   "name": "Cambiar de tienda (diálogo)",
+   "figma_name": "CUS-08.m1 · Cambiar de tienda (diálogo)",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": true,
+   "parent": "CUS-06",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-08.m1",
+   "links": [
+    {
+     "from_element": "Cancelar",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Vaciar y agregar",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    }
+   ]
+  },
+  {
+   "id": "CUS-09",
+   "name": "Checkout",
+   "figma_name": "CUS-09 · Checkout",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-09",
+   "links": [
+    {
+     "from_element": "Cambiar dirección",
+     "trigger": "Tocar",
+     "to": "CUS-02"
+    },
+    {
+     "from_element": "Método de pago",
+     "trigger": "Tocar",
+     "to": "CUS-21"
+    },
+    {
+     "from_element": "Datos de factura",
+     "trigger": "Tocar",
+     "to": "CUS-22"
+    },
+    {
+     "from_element": "Hacer pedido (tarjeta)",
+     "trigger": "Tocar",
+     "to": "CUS-10"
+    },
+    {
+     "from_element": "Hacer pedido (efectivo)",
+     "trigger": "Tocar",
+     "to": "CUS-11"
+    }
+   ]
+  },
+  {
+   "id": "CUS-10",
+   "name": "Pago",
+   "figma_name": "CUS-10 · Pago",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-10",
+   "links": [
+    {
+     "from_element": "Automático (aprobado)",
+     "trigger": "Respuesta OK",
+     "to": "CUS-11"
+    },
+    {
+     "from_element": "Probar otro método",
+     "trigger": "Tocar",
+     "to": "CUS-09"
+    },
+    {
+     "from_element": "Cripto (P2)",
+     "trigger": "Pago detectado",
+     "to": "CUS-11"
+    }
+   ]
+  },
+  {
+   "id": "CUS-11",
+   "name": "Pedido enviado",
+   "figma_name": "CUS-11 · Pedido enviado",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-11",
+   "links": [
+    {
+     "from_element": "Cancelar pedido",
+     "trigger": "Tocar",
+     "to": "CUS-12.m1"
+    },
+    {
+     "from_element": "Automático (aceptado)",
+     "trigger": "WS",
+     "to": "CUS-12"
+    },
+    {
+     "from_element": "Automático (rechazado o expirado)",
+     "trigger": "WS",
+     "to": "CUS-15"
+    }
+   ]
+  },
+  {
+   "id": "CUS-12.m1",
+   "name": "Cancelar pedido (diálogo)",
+   "figma_name": "CUS-12.m1 · Cancelar pedido (diálogo)",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": true,
+   "parent": "CUS-12",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-12.m1",
+   "links": [
+    {
+     "from_element": "Cancelar pedido",
+     "trigger": "Tocar",
+     "to": "CUS-15"
+    }
+   ]
+  },
+  {
+   "id": "CUS-12",
+   "name": "Seguimiento en vivo",
+   "figma_name": "CUS-12 · Seguimiento en vivo",
+   "app": "cliente",
+   "priority": "P0",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-12",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Ver detalle",
+     "trigger": "Tocar",
+     "to": "CUS-15"
+    },
+    {
+     "from_element": "Cancelar",
+     "trigger": "Tocar",
+     "to": "CUS-12.m1"
+    },
+    {
+     "from_element": "Ayuda",
+     "trigger": "Tocar",
+     "to": "CUS-16"
+    },
+    {
+     "from_element": "Automático (entregado)",
+     "trigger": "WS",
+     "to": "CUS-13"
+    }
+   ]
+  },
+  {
+   "id": "CUS-13",
+   "name": "Pedido entregado",
+   "figma_name": "CUS-13 · Pedido entregado",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-13",
+   "links": [
+    {
+     "from_element": "Listo",
+     "trigger": "Tocar",
+     "to": "CUS-03"
+    },
+    {
+     "from_element": "Algo salió mal",
+     "trigger": "Tocar",
+     "to": "CUS-16"
+    }
+   ]
+  },
+  {
+   "id": "CUS-14",
+   "name": "Mis pedidos",
+   "figma_name": "CUS-14 · Mis pedidos",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-14",
+   "links": [
+    {
+     "from_element": "Pedido en curso",
+     "trigger": "Tocar",
+     "to": "CUS-12"
+    },
+    {
+     "from_element": "Pedido anterior",
+     "trigger": "Tocar",
+     "to": "CUS-15"
+    },
+    {
+     "from_element": "Repetir",
+     "trigger": "Tocar",
+     "to": "CUS-08"
+    }
+   ]
+  },
+  {
+   "id": "CUS-15",
+   "name": "Detalle de pedido",
+   "figma_name": "CUS-15 · Detalle de pedido",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-15",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUS-14"
+    },
+    {
+     "from_element": "Tienda",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Repetir pedido",
+     "trigger": "Tocar",
+     "to": "CUS-08"
+    },
+    {
+     "from_element": "Reportar un problema",
+     "trigger": "Tocar",
+     "to": "CUS-16"
+    }
+   ]
+  },
+  {
+   "id": "CUS-16",
+   "name": "Reportar un problema",
+   "figma_name": "CUS-16 · Reportar un problema",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-16",
+   "links": [
+    {
+     "from_element": "Enviar reporte",
+     "trigger": "Tocar",
+     "to": "CUS-15"
+    }
+   ]
+  },
+  {
+   "id": "CUS-17",
+   "name": "Favoritos",
+   "figma_name": "CUS-17 · Favoritos",
+   "app": "cliente",
+   "priority": "P2",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-17",
+   "links": [
+    {
+     "from_element": "Tienda",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Repetir",
+     "trigger": "Tocar",
+     "to": "CUS-08"
+    }
+   ]
+  },
+  {
+   "id": "CUS-18",
+   "name": "Promos y puntos",
+   "figma_name": "CUS-18 · Promos y puntos",
+   "app": "cliente",
+   "priority": "P2",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-18",
+   "links": [
+    {
+     "from_element": "Promo",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    },
+    {
+     "from_element": "Puntos de tienda",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    }
+   ]
+  },
+  {
+   "id": "CUS-19",
+   "name": "Perfil",
+   "figma_name": "CUS-19 · Perfil",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-19",
+   "links": [
+    {
+     "from_element": "Mis direcciones",
+     "trigger": "Tocar",
+     "to": "CUS-20"
+    },
+    {
+     "from_element": "Métodos de pago",
+     "trigger": "Tocar",
+     "to": "CUS-21"
+    },
+    {
+     "from_element": "Datos de facturación",
+     "trigger": "Tocar",
+     "to": "CUS-22"
+    },
+    {
+     "from_element": "Notificaciones",
+     "trigger": "Tocar",
+     "to": "CUS-23"
+    },
+    {
+     "from_element": "Ajustes",
+     "trigger": "Tocar",
+     "to": "CUS-24"
+    },
+    {
+     "from_element": "Cerrar sesión",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    }
+   ]
+  },
+  {
+   "id": "CUS-20",
+   "name": "Mis direcciones",
+   "figma_name": "CUS-20 · Mis direcciones",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-20",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUS-19"
+    },
+    {
+     "from_element": "Dirección",
+     "trigger": "Tocar ⋯",
+     "to": "CUS-02"
+    },
+    {
+     "from_element": "Agregar dirección",
+     "trigger": "Tocar",
+     "to": "CUS-02"
+    }
+   ]
+  },
+  {
+   "id": "CUS-21",
+   "name": "Métodos de pago",
+   "figma_name": "CUS-21 · Métodos de pago",
+   "app": "cliente",
+   "priority": "P2",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-21",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUS-19"
+    }
+   ]
+  },
+  {
+   "id": "CUS-22",
+   "name": "Datos de facturación",
+   "figma_name": "CUS-22 · Datos de facturación",
+   "app": "cliente",
+   "priority": "P1",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-22",
+   "links": []
+  },
+  {
+   "id": "CUS-23",
+   "name": "Notificaciones",
+   "figma_name": "CUS-23 · Notificaciones",
+   "app": "cliente",
+   "priority": "P2",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-23",
+   "links": [
+    {
+     "from_element": "Aviso de pedido",
+     "trigger": "Tocar",
+     "to": "CUS-12"
+    },
+    {
+     "from_element": "Aviso de promo",
+     "trigger": "Tocar",
+     "to": "CUS-06"
+    }
+   ]
+  },
+  {
+   "id": "CUS-24",
+   "name": "Ajustes",
+   "figma_name": "CUS-24 · Ajustes",
+   "app": "cliente",
+   "priority": "P2",
+   "role": "CUSTOMER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUS-24",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUS-19"
+    }
+   ]
+  },
+  {
+   "id": "CUR-01",
+   "name": "Alta y documentos",
+   "figma_name": "CUR-01 · Alta y documentos",
+   "app": "repartidor",
+   "priority": "P1",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-01",
+   "links": [
+    {
+     "from_element": "Automático (aprobado)",
+     "trigger": "Push",
+     "to": "CUR-02"
+    }
+   ]
+  },
+  {
+   "id": "CUR-02",
+   "name": "Permisos",
+   "figma_name": "CUR-02 · Permisos",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-02",
+   "links": [
+    {
+     "from_element": "Continuar",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    }
+   ]
+  },
+  {
+   "id": "CUR-03",
+   "name": "Inicio (mapa)",
+   "figma_name": "CUR-03 · Inicio (mapa)",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-03",
+   "links": [
+    {
+     "from_element": "Menú",
+     "trigger": "Tocar",
+     "to": "CUR-11"
+    },
+    {
+     "from_element": "Menú",
+     "trigger": "Tocar",
+     "to": "CUR-12"
+    },
+    {
+     "from_element": "Menú",
+     "trigger": "Tocar",
+     "to": "CUR-13"
+    },
+    {
+     "from_element": "Ganancias de hoy",
+     "trigger": "Tocar",
+     "to": "CUR-11"
+    },
+    {
+     "from_element": "Automático (oferta)",
+     "trigger": "MQTT",
+     "to": "CUR-04"
+    }
+   ]
+  },
+  {
+   "id": "CUR-04",
+   "name": "Nueva oferta",
+   "figma_name": "CUR-04 · Nueva oferta",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-04",
+   "links": [
+    {
+     "from_element": "Aceptar viaje",
+     "trigger": "Tocar",
+     "to": "CUR-05"
+    },
+    {
+     "from_element": "Rechazar",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    },
+    {
+     "from_element": "Automático (expira)",
+     "trigger": "Fin del tiempo",
+     "to": "CUR-03"
+    },
+    {
+     "from_element": "Automático (tomada por otro)",
+     "trigger": "MQTT",
+     "to": "CUR-03"
+    }
+   ]
+  },
+  {
+   "id": "CUR-05",
+   "name": "Rumbo al comercio",
+   "figma_name": "CUR-05 · Rumbo al comercio",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-05",
+   "links": [
+    {
+     "from_element": "Llegué al comercio",
+     "trigger": "Tocar (activo a < 150 m)",
+     "to": "CUR-06"
+    },
+    {
+     "from_element": "Incidencia",
+     "trigger": "Tocar",
+     "to": "CUR-10"
+    }
+   ]
+  },
+  {
+   "id": "CUR-06",
+   "name": "Retiro en el comercio",
+   "figma_name": "CUR-06 · Retiro en el comercio",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-06",
+   "links": [
+    {
+     "from_element": "Confirmar retiro",
+     "trigger": "Tocar",
+     "to": "CUR-07"
+    },
+    {
+     "from_element": "Incidencia",
+     "trigger": "Tocar",
+     "to": "CUR-10"
+    }
+   ]
+  },
+  {
+   "id": "CUR-07",
+   "name": "Rumbo al cliente",
+   "figma_name": "CUR-07 · Rumbo al cliente",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-07",
+   "links": [
+    {
+     "from_element": "Llegué",
+     "trigger": "Tocar (activo a < 100 m)",
+     "to": "CUR-08"
+    },
+    {
+     "from_element": "Incidencia",
+     "trigger": "Tocar",
+     "to": "CUR-10"
+    },
+    {
+     "from_element": "Automático (sin señal)",
+     "trigger": "Sistema",
+     "to": "CUR-14"
+    }
+   ]
+  },
+  {
+   "id": "CUR-08",
+   "name": "Entrega con foto",
+   "figma_name": "CUR-08 · Entrega con foto",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-08",
+   "links": [
+    {
+     "from_element": "Automático (verificada)",
+     "trigger": "ai-vision",
+     "to": "CUR-09"
+    },
+    {
+     "from_element": "Automático (en revisión)",
+     "trigger": "ai-vision",
+     "to": "CUR-09"
+    }
+   ]
+  },
+  {
+   "id": "CUR-09",
+   "name": "Entrega completada",
+   "figma_name": "CUR-09 · Entrega completada",
+   "app": "repartidor",
+   "priority": "P0",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-09",
+   "links": [
+    {
+     "from_element": "Seguir en línea",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    },
+    {
+     "from_element": "Desconectarme",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    }
+   ]
+  },
+  {
+   "id": "CUR-10",
+   "name": "Reportar incidencia",
+   "figma_name": "CUR-10 · Reportar incidencia",
+   "app": "repartidor",
+   "priority": "P1",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-10",
+   "links": [
+    {
+     "from_element": "Cerrar",
+     "trigger": "Tocar",
+     "to": "CUR-05"
+    }
+   ]
+  },
+  {
+   "id": "CUR-11",
+   "name": "Ganancias",
+   "figma_name": "CUR-11 · Ganancias",
+   "app": "repartidor",
+   "priority": "P1",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-11",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    },
+    {
+     "from_element": "Viaje",
+     "trigger": "Tocar",
+     "to": "CUR-12"
+    }
+   ]
+  },
+  {
+   "id": "CUR-12",
+   "name": "Historial de viajes",
+   "figma_name": "CUR-12 · Historial de viajes",
+   "app": "repartidor",
+   "priority": "P2",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-12",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    }
+   ]
+  },
+  {
+   "id": "CUR-13",
+   "name": "Perfil y vehículo",
+   "figma_name": "CUR-13 · Perfil y vehículo",
+   "app": "repartidor",
+   "priority": "P2",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-13",
+   "links": [
+    {
+     "from_element": "Atrás",
+     "trigger": "Tocar",
+     "to": "CUR-03"
+    },
+    {
+     "from_element": "Editar vehículo",
+     "trigger": "Tocar",
+     "to": "CUR-01"
+    },
+    {
+     "from_element": "Cerrar sesión",
+     "trigger": "Tocar",
+     "to": "SHR-02"
+    }
+   ]
+  },
+  {
+   "id": "CUR-14",
+   "name": "Sin señal",
+   "figma_name": "CUR-14 · Sin señal",
+   "app": "repartidor",
+   "priority": "P1",
+   "role": "COURIER",
+   "frame": "mobile",
+   "size": {
+    "w": 390,
+    "h": 844
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "dark",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=CUR-14",
+   "links": []
+  },
+  {
+   "id": "MER-01",
+   "name": "Alta del comercio (asistente)",
+   "figma_name": "MER-01 · Alta del comercio (asistente)",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-01",
+   "links": [
+    {
+     "from_element": "Importar menú con IA",
+     "trigger": "Clic",
+     "to": "MER-10"
+    },
+    {
+     "from_element": "Terminar",
+     "trigger": "Clic",
+     "to": "MER-02"
+    }
+   ]
+  },
+  {
+   "id": "MER-02",
+   "name": "Pedidos en vivo",
+   "figma_name": "MER-02 · Pedidos en vivo",
+   "app": "comercio",
+   "priority": "P0",
+   "role": "MERCHANT_OWNER (MERCHANT_STAFF donde se indica)",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-02",
+   "links": [
+    {
+     "from_element": "Pedido nuevo (tarjeta)",
+     "trigger": "Clic",
+     "to": "MER-03"
+    },
+    {
+     "from_element": "Rechazar",
+     "trigger": "Clic / tecla R",
+     "to": "MER-04"
+    },
+    {
+     "from_element": "Imprimir ticket",
+     "trigger": "Clic / tecla P",
+     "to": "MER-06"
+    },
+    {
+     "from_element": "Pedido en Preparando",
+     "trigger": "Clic",
+     "to": "MER-03"
+    },
+    {
+     "from_element": "Pedido en Listos",
+     "trigger": "Clic",
+     "to": "MER-03"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-02"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-07"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-08"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-11"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-12"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-13"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-19"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-14"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "MER-20"
+    }
+   ]
+  },
+  {
+   "id": "MER-03",
+   "name": "Detalle de pedido (panel)",
+   "figma_name": "MER-03 · Detalle de pedido (panel)",
+   "app": "comercio",
+   "priority": "P0",
+   "role": "MERCHANT_OWNER (MERCHANT_STAFF donde se indica)",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-03",
+   "links": [
+    {
+     "from_element": "Cerrar",
+     "trigger": "Clic / Esc",
+     "to": "MER-02"
+    },
+    {
+     "from_element": "Aceptar (PENDING)",
+     "trigger": "Clic / A",
+     "to": "MER-02"
+    },
+    {
+     "from_element": "Rechazar (PENDING)",
+     "trigger": "Clic / R",
+     "to": "MER-04"
+    },
+    {
+     "from_element": "Ajustar tiempo (PREPARING)",
+     "trigger": "Clic",
+     "to": "MER-05"
+    },
+    {
+     "from_element": "Listo para retiro (PREPARING)",
+     "trigger": "Clic / L",
+     "to": "MER-02"
+    },
+    {
+     "from_element": "Imprimir",
+     "trigger": "Clic / P",
+     "to": "MER-06"
+    },
+    {
+     "from_element": "Cancelar (después de aceptar)",
+     "trigger": "Clic",
+     "to": "MER-04"
+    }
+   ]
+  },
+  {
+   "id": "MER-04",
+   "name": "Rechazar pedido (modal)",
+   "figma_name": "MER-04 · Rechazar pedido (modal)",
+   "app": "comercio",
+   "priority": "P0",
+   "role": "MERCHANT_OWNER (MERCHANT_STAFF donde se indica)",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": true,
+   "parent": "MER-02",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-04",
+   "links": [
+    {
+     "from_element": "Rechazar pedido",
+     "trigger": "Clic",
+     "to": "MER-02"
+    }
+   ]
+  },
+  {
+   "id": "MER-05",
+   "name": "Ajustar tiempo de preparación (modal)",
+   "figma_name": "MER-05 · Ajustar tiempo de preparación (modal)",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER (MERCHANT_STAFF donde se indica)",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": true,
+   "parent": "MER-03",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-05",
+   "links": [
+    {
+     "from_element": "Confirmar",
+     "trigger": "Clic",
+     "to": "MER-03"
+    }
+   ]
+  },
+  {
+   "id": "MER-06",
+   "name": "Ticket e impresora",
+   "figma_name": "MER-06 · Ticket e impresora",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER (MERCHANT_STAFF donde se indica)",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": true,
+   "parent": "MER-03",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-06",
+   "links": [
+    {
+     "from_element": "Configurar impresora",
+     "trigger": "Clic",
+     "to": "MER-20"
+    }
+   ]
+  },
+  {
+   "id": "MER-07",
+   "name": "Historial de pedidos",
+   "figma_name": "MER-07 · Historial de pedidos",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER (MERCHANT_STAFF donde se indica)",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-07",
+   "links": [
+    {
+     "from_element": "Fila",
+     "trigger": "Clic",
+     "to": "MER-03"
+    }
+   ]
+  },
+  {
+   "id": "MER-08",
+   "name": "Catálogo",
+   "figma_name": "MER-08 · Catálogo",
+   "app": "comercio",
+   "priority": "P0",
+   "role": "MERCHANT_OWNER (MERCHANT_STAFF donde se indica); STAFF solo disponible/agotado",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-08",
+   "links": [
+    {
+     "from_element": "Producto",
+     "trigger": "Clic",
+     "to": "MER-09"
+    },
+    {
+     "from_element": "Nuevo producto",
+     "trigger": "Clic",
+     "to": "MER-09"
+    },
+    {
+     "from_element": "Importar con IA",
+     "trigger": "Clic",
+     "to": "MER-10"
+    }
+   ]
+  },
+  {
+   "id": "MER-09",
+   "name": "Editor de producto",
+   "figma_name": "MER-09 · Editor de producto",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-09",
+   "links": [
+    {
+     "from_element": "Guardar",
+     "trigger": "Clic / Ctrl+S",
+     "to": "MER-08"
+    },
+    {
+     "from_element": "Cancelar",
+     "trigger": "Clic / Esc",
+     "to": "MER-08"
+    }
+   ]
+  },
+  {
+   "id": "MER-10",
+   "name": "Importar menú con IA",
+   "figma_name": "MER-10 · Importar menú con IA",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-10",
+   "links": [
+    {
+     "from_element": "Crear borradores",
+     "trigger": "Clic",
+     "to": "MER-08"
+    },
+    {
+     "from_element": "Descartar",
+     "trigger": "Clic",
+     "to": "MER-08"
+    }
+   ]
+  },
+  {
+   "id": "MER-11",
+   "name": "Inventario",
+   "figma_name": "MER-11 · Inventario",
+   "app": "comercio",
+   "priority": "P2",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-11",
+   "links": []
+  },
+  {
+   "id": "MER-12",
+   "name": "Reportes",
+   "figma_name": "MER-12 · Reportes",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-12",
+   "links": []
+  },
+  {
+   "id": "MER-13",
+   "name": "Facturación SRI",
+   "figma_name": "MER-13 · Facturación SRI",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-13",
+   "links": []
+  },
+  {
+   "id": "MER-14",
+   "name": "Marca",
+   "figma_name": "MER-14 · Marca",
+   "app": "comercio",
+   "priority": "P1",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-14",
+   "links": []
+  },
+  {
+   "id": "MER-15",
+   "name": "Horario y cobertura",
+   "figma_name": "MER-15 · Horario y cobertura",
+   "app": "comercio",
+   "priority": "P2",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-15",
+   "links": []
+  },
+  {
+   "id": "MER-16",
+   "name": "Repartidores propios",
+   "figma_name": "MER-16 · Repartidores propios",
+   "app": "comercio",
+   "priority": "P2",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-16",
+   "links": []
+  },
+  {
+   "id": "MER-17",
+   "name": "Personal",
+   "figma_name": "MER-17 · Personal",
+   "app": "comercio",
+   "priority": "P2",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-17",
+   "links": []
+  },
+  {
+   "id": "MER-18",
+   "name": "Automatizaciones",
+   "figma_name": "MER-18 · Automatizaciones",
+   "app": "comercio",
+   "priority": "P2",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-18",
+   "links": []
+  },
+  {
+   "id": "MER-19",
+   "name": "Disputas",
+   "figma_name": "MER-19 · Disputas",
+   "app": "comercio",
+   "priority": "P2",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-19",
+   "links": []
+  },
+  {
+   "id": "MER-20",
+   "name": "Configuración",
+   "figma_name": "MER-20 · Configuración",
+   "app": "comercio",
+   "priority": "P2",
+   "role": "MERCHANT_OWNER",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=MER-20",
+   "links": [
+    {
+     "from_element": "Horario y cobertura",
+     "trigger": "Clic",
+     "to": "MER-15"
+    },
+    {
+     "from_element": "Impresora",
+     "trigger": "Clic",
+     "to": "MER-06"
+    },
+    {
+     "from_element": "Repartidores propios",
+     "trigger": "Clic",
+     "to": "MER-16"
+    },
+    {
+     "from_element": "Personal",
+     "trigger": "Clic",
+     "to": "MER-17"
+    },
+    {
+     "from_element": "Automatizaciones",
+     "trigger": "Clic",
+     "to": "MER-18"
+    },
+    {
+     "from_element": "Cerrar sesión",
+     "trigger": "Clic",
+     "to": "SHR-02"
+    }
+   ]
+  },
+  {
+   "id": "ADM-01",
+   "name": "Panel global",
+   "figma_name": "ADM-01 · Panel global",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-01",
+   "links": [
+    {
+     "from_element": "Disputas abiertas",
+     "trigger": "Clic",
+     "to": "ADM-08"
+    },
+    {
+     "from_element": "Solicitudes",
+     "trigger": "Clic",
+     "to": "ADM-04"
+    },
+    {
+     "from_element": "Fotos en revisión",
+     "trigger": "Clic",
+     "to": "ADM-10"
+    },
+    {
+     "from_element": "Salud",
+     "trigger": "Clic",
+     "to": "ADM-12"
+    },
+    {
+     "from_element": "Top comercio",
+     "trigger": "Clic",
+     "to": "ADM-03"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "ADM-02"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "ADM-05"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "ADM-06"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "ADM-08"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "ADM-07"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "ADM-11"
+    },
+    {
+     "from_element": "Barra lateral",
+     "trigger": "Clic",
+     "to": "ADM-13"
+    }
+   ]
+  },
+  {
+   "id": "ADM-02",
+   "name": "Comercios",
+   "figma_name": "ADM-02 · Comercios",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-02",
+   "links": [
+    {
+     "from_element": "Fila",
+     "trigger": "Clic",
+     "to": "ADM-03"
+    },
+    {
+     "from_element": "Nuevo comercio",
+     "trigger": "Clic",
+     "to": "MER-01"
+    }
+   ]
+  },
+  {
+   "id": "ADM-03",
+   "name": "Detalle de comercio",
+   "figma_name": "ADM-03 · Detalle de comercio",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-03",
+   "links": [
+    {
+     "from_element": "Suspender",
+     "trigger": "Clic",
+     "to": "ADM-03.m1"
+    },
+    {
+     "from_element": "Pestaña Pedidos → fila",
+     "trigger": "Clic",
+     "to": "ADM-06"
+    },
+    {
+     "from_element": "Volver",
+     "trigger": "Clic",
+     "to": "ADM-02"
+    }
+   ]
+  },
+  {
+   "id": "ADM-03.m1",
+   "name": "Suspender comercio (diálogo)",
+   "figma_name": "ADM-03.m1 · Suspender comercio (diálogo)",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": true,
+   "parent": "ADM-03",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-03.m1",
+   "links": [
+    {
+     "from_element": "Cancelar",
+     "trigger": "Clic",
+     "to": "ADM-03"
+    },
+    {
+     "from_element": "Suspender",
+     "trigger": "Clic",
+     "to": "ADM-03"
+    },
+    {
+     "from_element": "Suspender",
+     "trigger": "Clic",
+     "to": "ADM-13"
+    }
+   ]
+  },
+  {
+   "id": "ADM-04",
+   "name": "Solicitudes de alta",
+   "figma_name": "ADM-04 · Solicitudes de alta",
+   "app": "admin",
+   "priority": "P2",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-04",
+   "links": [
+    {
+     "from_element": "Aprobar",
+     "trigger": "Clic",
+     "to": "CUR-01"
+    },
+    {
+     "from_element": "Aprobar",
+     "trigger": "Clic",
+     "to": "CUR-02"
+    }
+   ]
+  },
+  {
+   "id": "ADM-05",
+   "name": "Repartidores",
+   "figma_name": "ADM-05 · Repartidores",
+   "app": "admin",
+   "priority": "P2",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-05",
+   "links": []
+  },
+  {
+   "id": "ADM-06",
+   "name": "Pedidos y auditoría",
+   "figma_name": "ADM-06 · Pedidos y auditoría",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-06",
+   "links": [
+    {
+     "from_element": "Ver disputa",
+     "trigger": "Clic",
+     "to": "ADM-09"
+    }
+   ]
+  },
+  {
+   "id": "ADM-07",
+   "name": "Comisiones y liquidaciones",
+   "figma_name": "ADM-07 · Comisiones y liquidaciones",
+   "app": "admin",
+   "priority": "P2",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-07",
+   "links": []
+  },
+  {
+   "id": "ADM-08",
+   "name": "Disputas",
+   "figma_name": "ADM-08 · Disputas",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-08",
+   "links": [
+    {
+     "from_element": "Caso",
+     "trigger": "Clic",
+     "to": "ADM-09"
+    }
+   ]
+  },
+  {
+   "id": "ADM-09",
+   "name": "Detalle de disputa",
+   "figma_name": "ADM-09 · Detalle de disputa",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-09",
+   "links": [
+    {
+     "from_element": "Ver pedido",
+     "trigger": "Clic",
+     "to": "ADM-06"
+    },
+    {
+     "from_element": "Reembolso parcial",
+     "trigger": "Clic",
+     "to": "ADM-09.m1"
+    },
+    {
+     "from_element": "Reembolso total",
+     "trigger": "Clic",
+     "to": "ADM-09.m1"
+    },
+    {
+     "from_element": "Rechazar reclamo",
+     "trigger": "Clic",
+     "to": "ADM-09.m1"
+    }
+   ]
+  },
+  {
+   "id": "ADM-09.m1",
+   "name": "Confirmar resolución (diálogo)",
+   "figma_name": "ADM-09.m1 · Confirmar resolución (diálogo)",
+   "app": "admin",
+   "priority": "P1",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": true,
+   "parent": "ADM-09",
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-09.m1",
+   "links": [
+    {
+     "from_element": "Confirmar",
+     "trigger": "Clic",
+     "to": "ADM-08"
+    },
+    {
+     "from_element": "Cancelar",
+     "trigger": "Clic",
+     "to": "ADM-09"
+    }
+   ]
+  },
+  {
+   "id": "ADM-10",
+   "name": "Revisión de fotos IA",
+   "figma_name": "ADM-10 · Revisión de fotos IA",
+   "app": "admin",
+   "priority": "P2",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-10",
+   "links": []
+  },
+  {
+   "id": "ADM-11",
+   "name": "Usuarios y roles",
+   "figma_name": "ADM-11 · Usuarios y roles",
+   "app": "admin",
+   "priority": "P2",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-11",
+   "links": [
+    {
+     "from_element": "Bloquear",
+     "trigger": "Clic",
+     "to": "ADM-13"
+    }
+   ]
+  },
+  {
+   "id": "ADM-12",
+   "name": "Salud de la plataforma",
+   "figma_name": "ADM-12 · Salud de la plataforma",
+   "app": "admin",
+   "priority": "P2",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-12",
+   "links": []
+  },
+  {
+   "id": "ADM-13",
+   "name": "Registro de acciones",
+   "figma_name": "ADM-13 · Registro de acciones",
+   "app": "admin",
+   "priority": "P2",
+   "role": "GLOBAL_ADMIN",
+   "frame": "desktop",
+   "size": {
+    "w": 1440,
+    "h": 900
+   },
+   "modal": false,
+   "parent": null,
+   "theme_default": "light",
+   "prototype_url": "BarrioMarket-Prototipo.html?screen=ADM-13",
+   "links": []
+  }
+ ]
+}

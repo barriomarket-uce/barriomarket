@@ -1,0 +1,73 @@
+# Sprint 3 — H3 Logística en vivo + web
+
+- **Fechas:** 24 al 31 de diciembre de 2026.
+- **Objetivo:** seguir un pedido en vivo hasta la entrega (HU-02), tener la web inicial de cliente y comercio con lo de H2, y probar H3 en QA y PROD con evidencia.
+- **Alcance detallado de cada tarea:** su issue en Jira (proyecto BM).
+- **Diseño y cobertura de pantallas:** [`docs/ux/README.md`](../ux/README.md). **Reglas de las apps:** [ADR-015](../adr/ADR-015-apps-cliente-y-dominio.md).
+
+## Tareas, en orden de trabajo
+
+| Issue | Tarea | Épico | Depende de |
+|---|---|---|---|
+| BM-39 | Planificación del Sprint 3 y ADR-015 | H5 | — |
+| BM-37 | Cancelación: el cliente solo cancela sus pedidos y hasta que la tienda acepte | H3 | — |
+| BM-38 | Rechazo de pedidos con motivo (REJECTED) | H3 | BM-37 |
+| BM-40 | Ocultar el ID de cuenta en los logs y quitar la cabecera `Server` de Kong | H3 | — |
+| BM-41 | Base web: Next.js, login con Cognito, configuración pública y publicación por Kong | H5 | BM-39 |
+| BM-42 | Web del cliente con lo de H2 | H5 | BM-37, BM-41 |
+| BM-43 | Web del comercio con lo de H2 | H5 | BM-38, BM-41 |
+| BM-44 | Viaje hasta la entrega: IN_TRANSIT, DELIVERED y repartidor libre al terminar | H3 | — |
+| BM-45 | gRPC `DispatchService`: consultar y cancelar viajes | H3 | BM-44 |
+| BM-46 | `tracking-service`: MQTT, Redis y WebSocket por Kong | H3 | BM-44 |
+| BM-47 | Historial del recorrido en DynamoDB y `GET /api/v1/orders/{id}/track` | H3 | BM-46 |
+| BM-48 | Mapa en vivo y estados de entrega en la web del cliente | H5 | BM-42, BM-46 |
+| BM-49 | Pendientes de H2: latencia de Kong, Swagger por Kong, HPA y recuperación de pods | H3 | — |
+| BM-50 | Pruebas de HU-02 y ciclo de QA, con EV-H3-01 y EV-H3-02 | H3 | BM-45, BM-47 |
+| BM-51 | Ciclo de PROD de H3, corte de los `release/NN-*` y cierre del hito | H3 | BM-49, BM-50 |
+
+Si falta tiempo, pasan al Sprint 4 primero BM-43 y después BM-48. El cierre de H3 no depende de ellas: el tracking se demuestra con las pruebas y el simulador.
+
+Fuera del sprint: apps móviles, escritorio, web de administrador, varias tiendas, pago real y app del repartidor.
+
+## Decisiones técnicas para H3
+
+- **Estados de entrega:** `order-command-service` es dueño de IN_TRANSIT y DELIVERED. `fleet-dispatch-engine` registra el retiro y la entrega que informa el repartidor y publica los eventos.
+- **Cancelación con viaje activo:** `order-command-service` cancela el viaje por gRPC (`GetTrip`, `CancelTrip`) y el repartidor queda libre.
+- **`tracking-service`:** Go 1.27 (ADR-004). Consume la telemetría con su propio grupo de suscripción compartida, guarda la última posición en Redis y la envía por WebSocket.
+- **Historial:** tabla `bm-tracking-history`, que ya está en la pila persistente (clave `tripId` y `ts`, con TTL).
+- **Acceso al recorrido:** solo el cliente del pedido y el personal de su tienda.
+- **Contratos:** los esquemas Avro y MQTT que ya existen solo reciben campos opcionales. Los eventos y tópicos nuevos, como el retiro y la entrega de BM-44, se agregan aparte.
+- **Metas:** asignación p99 < 1 s (HU-01) y tracking p95 < 300 ms (HU-02).
+
+## Datos del sistema actual que condicionan H3
+
+- Un repartidor tiene un solo viaje activo y hoy no hay forma de terminarlo: después de una asignación queda ocupado.
+- La oferta vence a los 20 s y se busca en un radio de 3 km. El motor no filtra por tienda.
+- El rol `COURIER` no puede leer pedidos en `order-query-service` (403).
+- La oferta incluye la ubicación exacta de entrega; `fee` es opcional porque la tarifa aún no se calcula.
+- La telemetría es un punto por mensaje, con QoS 0. No hay envío por lotes.
+- Mosquitto solo es accesible dentro del clúster, con un usuario compartido.
+- Kong lee el token solo de la cabecera `Authorization` (ver ADR-015, seguimiento en vivo).
+- `POST /api/v1/orders` acepta el precio, el envío y el descuento que manda el cliente. Se corrige con el catálogo, en H4.
+- En el ciclo de PROD de H2 el HPA no escaló a 3 réplicas ni a 75 solicitudes por segundo (BM-49).
+
+## Servicios sin hito
+
+`payment-service`, `inventory-service` y `merchant-ops-service` no figuraban en los entregables pendientes. Quedan así:
+
+| Servicio | Hito |
+|---|---|
+| `payment-service` | H4 |
+| `inventory-service` | H4, junto al catálogo |
+| `merchant-ops-service` | H5 |
+
+## Corte de H3 (propuesta)
+
+Se confirma al cerrar el hito, según el flujo temporal de releases de `CLAUDE.md`:
+
+1. `release/02-h3-trip-lifecycle`: BM-37, BM-38, BM-39, BM-40 y BM-44.
+2. `release/03-h3-grpc`: BM-45.
+3. `release/04-h3-tracking`: BM-46 y BM-47.
+4. `release/05-h3-closing`: web, pendientes de H2 y evidencia, con el tag `prod-rc/05`.
+
+Los slices se cortan sobre commits de `qa` en orden, así que la web entra en el que corresponda a su fecha de merge.
