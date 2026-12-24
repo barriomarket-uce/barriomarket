@@ -25,6 +25,9 @@ public enum OrderStatus {
     public static final Set<OrderStatus> CANCELLABLE =
             EnumSet.of(CREATED, PAID, ACCEPTED, PREPARING, READY_FOR_PICKUP, ASSIGNED);
 
+    /** Statuses in which the customer can still cancel: until the merchant accepts the order. */
+    public static final Set<OrderStatus> CANCELLABLE_BY_CUSTOMER = EnumSet.of(CREATED, PAID);
+
     public Set<OrderStatus> allowedTargets() {
         Set<OrderStatus> targets = switch (this) {
             case CREATED -> EnumSet.of(PAID);

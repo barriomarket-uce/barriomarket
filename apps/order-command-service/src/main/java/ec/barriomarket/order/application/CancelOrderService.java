@@ -25,6 +25,7 @@ public final class CancelOrderService implements CancelOrderUseCase {
     @Override
     public void cancel(CancelOrderCommand command) {
         Instant now = Instant.now(clock);
-        handler.change(COMMAND, command.orderId(), command.tenantId(), order -> order.cancel(command.reason(), now));
+        handler.change(COMMAND, command.orderId(), command.tenantId(),
+                order -> order.cancel(command.canceller(), command.reason(), now));
     }
 }

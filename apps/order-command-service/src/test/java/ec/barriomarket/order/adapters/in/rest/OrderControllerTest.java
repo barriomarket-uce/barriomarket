@@ -4,6 +4,7 @@ import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
+import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
@@ -284,7 +285,62 @@ class OrderControllerTest {
         mvc.perform(as(post("/api/v1/orders/{id}/cancellation", id), "CUSTOMER")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"No stock\"}"))
                 .andExpect(status().isNoContent());
-        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), "tenant-1", "No stock"));
+        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), "tenant-1",
+                new Canceller.Customer(USER), "No stock"));
+    }
+
+    static Stream<Arguments> cancellers() {
+        return Stream.of(
+                Arguments.of("CUSTOMER", new Canceller.Customer(USER)),
+                Arguments.of("TENANT_OWNER", new Canceller.Merchant()),
+                Arguments.of("CUSTOMER,TENANT_OWNER", new Canceller.Merchant()),
+                Arguments.of("CUSTOMER,TENANT_STAFF", new Canceller.Customer(USER)));
+    }
+
+    @ParameterizedTest(name = "{0} cancels as {1}")
+    @MethodSource("cancellers")
+    void cancellationTranslatesTheGroupsToWhoCancels(String groups, Canceller canceller) throws Exception {
+        UUID id = UUID.randomUUID();
+        mvc.perform(cancellation(id, groups)).andExpect(status().isNoContent());
+        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), TENANT, canceller, "No stock"));
+    }
+
+    @Test
+    void staffCannotCancel() throws Exception {
+        mvc.perform(cancellation(UUID.randomUUID(), "TENANT_STAFF"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Forbidden"));
+        verifyNoInteractions(cancelOrder);
+    }
+
+    @Test
+    void cancellationOfAnOrderNotFoundForTheCallerReturns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new OrderNotFoundException(new OrderId(id))).when(cancelOrder).cancel(any());
+
+        mvc.perform(cancellation(id, "CUSTOMER"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Order not found"))
+                .andExpect(jsonPath("$.orderId").value(id.toString()));
+    }
+
+    @Test
+    void cancellationInAStatusNotAllowedReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new InvalidOrderTransitionException(new OrderId(id), OrderStatus.ACCEPTED, OrderStatus.CANCELLED))
+                .when(cancelOrder).cancel(any());
+
+        mvc.perform(cancellation(id, "CUSTOMER"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Invalid order transition"))
+                .andExpect(jsonPath("$.currentStatus").value("ACCEPTED"))
+                .andExpect(jsonPath("$.requestedStatus").value("CANCELLED"));
+    }
+
+    private static MockHttpServletRequestBuilder cancellation(UUID id, String groups) {
+        return as(post("/api/v1/orders/{id}/cancellation", id), groups)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"No stock\"}");
     }
 
     @Test

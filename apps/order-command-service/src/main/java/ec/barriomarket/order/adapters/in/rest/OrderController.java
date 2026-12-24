@@ -5,6 +5,7 @@ import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderResponse;
 import ec.barriomarket.order.adapters.in.rest.dto.OrderLineRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.PaymentConfirmationRequest;
+import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.DeliveryAddress;
 import ec.barriomarket.order.domain.model.GeoPoint;
 import ec.barriomarket.order.domain.model.Money;
@@ -47,7 +48,8 @@ import java.util.UUID;
 /**
  * Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints.
  * {@link AllowedGroups} on each endpoint is its RBAC rule (403); the tenant comes from the request
- * context, so another tenant's order is a 404.
+ * context, so another tenant's order is a 404. A cancellation also carries who asks for it, because
+ * customers and merchants follow different rules.
  */
 @RestController
 @RequestMapping("/api/v1/orders")
@@ -152,17 +154,32 @@ public class OrderController {
 
     @PostMapping("/{orderId}/cancellation")
     @Operation(operationId = "cancelOrder", summary = "Cancel the order",
-            description = "Allowed in any status before IN_TRANSIT; records OrderCancelled.")
+            description = """
+                    Records OrderCancelled. A CUSTOMER may cancel only their own orders, and only in CREATED or \
+                    PAID (until the merchant accepts the order). A TENANT_OWNER may cancel any order of the tenant \
+                    in any status before IN_TRANSIT. A caller with both groups follows the TENANT_OWNER rule.""")
     @AllowedGroups({Group.CUSTOMER, Group.TENANT_OWNER})
     @ApiResponse(responseCode = "204", description = "Order is CANCELLED")
-    @ApiResponse(responseCode = "404", description = "No such order for the tenant",
+    @ApiResponse(responseCode = "404", description = """
+            No such order for the tenant, or a CUSTOMER asked for the order of another customer (same answer, \
+            whatever its status)""",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
+    @ApiResponse(responseCode = "409", description = """
+            The caller can no longer cancel the order in its current status (a CUSTOMER from ACCEPTED, a \
+            TENANT_OWNER from IN_TRANSIT), or concurrent update""",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> cancel(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId,
                                        @Valid @RequestBody CancellationRequest request) {
-        cancelOrder.cancel(new CancelOrderCommand(new OrderId(orderId), context.tenantId(), request.reason()));
+        cancelOrder.cancel(new CancelOrderCommand(new OrderId(orderId), context.tenantId(), cancellerOf(context),
+                request.reason()));
         return ResponseEntity.noContent().build();
+    }
+
+    /** TENANT_OWNER wins over CUSTOMER; any other caller that passed the RBAC gets the stricter customer rule. */
+    private static Canceller cancellerOf(RequestContext context) {
+        return context.groups().contains(Group.TENANT_OWNER)
+                ? new Canceller.Merchant()
+                : new Canceller.Customer(context.userId());
     }
 
     private static OrderLine toLine(OrderLineRequest line) {

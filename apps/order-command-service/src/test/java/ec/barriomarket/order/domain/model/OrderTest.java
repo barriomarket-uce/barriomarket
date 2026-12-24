@@ -8,6 +8,7 @@ import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
+import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +27,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OrderTest {
+
+    private static final Canceller MERCHANT = new Canceller.Merchant();
+    private static final Canceller OWN_CUSTOMER = new Canceller.Customer(CUSTOMER);
+    private static final Canceller OTHER_CUSTOMER = new Canceller.Customer("customer-2");
 
     @Test
     void createsOrderWithTotalAndCreatedEvent() {
@@ -129,9 +134,9 @@ class OrderTest {
 
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"CREATED", "PAID", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP", "ASSIGNED"})
-    void cancelsBeforeInTransit(OrderStatus status) {
+    void merchantCancelsBeforeInTransit(OrderStatus status) {
         Order order = storedOrder(status, 2);
-        order.cancel("  Customer changed their mind ", NOW);
+        order.cancel(MERCHANT, "  Customer changed their mind ", NOW);
         assertThat(order.status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(order.cancellationReason()).isEqualTo("Customer changed their mind");
         assertThat(order.pullEvents()).singleElement().isInstanceOfSatisfying(OrderCancelled.class, e -> {
@@ -142,15 +147,58 @@ class OrderTest {
 
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"IN_TRANSIT", "DELIVERED", "CANCELLED", "REJECTED"})
-    void cannotCancelFromInTransitOnwards(OrderStatus status) {
+    void merchantCannotCancelFromInTransitOnwards(OrderStatus status) {
+        assertCancellationIsAnInvalidTransition(MERCHANT, status);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"CREATED", "PAID"})
+    void customerCancelsTheirOwnOrderUntilItIsAccepted(OrderStatus status) {
         Order order = storedOrder(status, 2);
-        assertThatThrownBy(() -> order.cancel("Too late", NOW)).isInstanceOf(InvalidOrderTransitionException.class);
+        order.cancel(OWN_CUSTOMER, "Changed my mind", NOW);
+        assertThat(order.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(order.cancellationReason()).isEqualTo("Changed my mind");
+        assertThat(order.pullEvents()).singleElement().isInstanceOfSatisfying(OrderCancelled.class, e -> {
+            assertThat(e.previousStatus()).isEqualTo(status);
+            assertThat(e.orderVersion()).isEqualTo(3);
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"CREATED", "PAID"}, mode = EnumSource.Mode.EXCLUDE)
+    void customerCannotCancelTheirOwnOrderOnceAccepted(OrderStatus status) {
+        assertCancellationIsAnInvalidTransition(OWN_CUSTOMER, status);
+    }
+
+    /** Ownership comes before the status: never an InvalidOrderTransitionException. */
+    @ParameterizedTest
+    @EnumSource(OrderStatus.class)
+    void theOrderOfAnotherCustomerIsNotFoundInAnyStatus(OrderStatus status) {
+        Order order = storedOrder(status, 2);
+        Order.Snapshot before = order.snapshot();
+        assertThatThrownBy(() -> order.cancel(OTHER_CUSTOMER, "Not mine", NOW))
+                .isInstanceOfSatisfying(OrderNotFoundException.class,
+                        e -> assertThat(e.orderId()).isEqualTo(order.id()));
+        assertThat(order.snapshot()).isEqualTo(before);
+        assertThat(order.pullEvents()).isEmpty();
+    }
+
+    private static void assertCancellationIsAnInvalidTransition(Canceller canceller, OrderStatus status) {
+        Order order = storedOrder(status, 2);
+        Order.Snapshot before = order.snapshot();
+        assertThatThrownBy(() -> order.cancel(canceller, "Too late", NOW))
+                .isInstanceOfSatisfying(InvalidOrderTransitionException.class, e -> {
+                    assertThat(e.from()).isEqualTo(status);
+                    assertThat(e.to()).isEqualTo(OrderStatus.CANCELLED);
+                });
+        assertThat(order.snapshot()).isEqualTo(before);
+        assertThat(order.pullEvents()).isEmpty();
     }
 
     @Test
     void cancellationNeedsAReason() {
         Order order = storedOrder(OrderStatus.CREATED, 0);
-        assertThatThrownBy(() -> order.cancel(" ", NOW)).isInstanceOf(InvalidOrderException.class);
+        assertThatThrownBy(() -> order.cancel(OWN_CUSTOMER, " ", NOW)).isInstanceOf(InvalidOrderException.class);
         assertThat(order.status()).isEqualTo(OrderStatus.CREATED);
     }
 

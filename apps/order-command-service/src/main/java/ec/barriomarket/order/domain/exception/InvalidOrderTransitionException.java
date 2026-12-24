@@ -3,7 +3,7 @@ package ec.barriomarket.order.domain.exception;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
 
-/** The state machine does not allow moving the order from its current status to the target one. */
+/** The order cannot move from its current status to the target one, for anyone or for this caller. */
 public final class InvalidOrderTransitionException extends OrderDomainException {
 
     private final OrderId orderId;

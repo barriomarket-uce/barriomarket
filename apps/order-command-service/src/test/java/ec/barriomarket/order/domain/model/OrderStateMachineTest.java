@@ -1,5 +1,6 @@
 package ec.barriomarket.order.domain.model;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -57,6 +58,12 @@ class OrderStateMachineTest {
     static Stream<Arguments> cancellable() {
         Set<OrderStatus> beforeInTransit = EnumSet.of(CREATED, PAID, ACCEPTED, PREPARING, READY_FOR_PICKUP, ASSIGNED);
         return Arrays.stream(OrderStatus.values()).map(s -> Arguments.of(s, beforeInTransit.contains(s)));
+    }
+
+    @Test
+    void customersCancelOnlyUntilTheMerchantAccepts() {
+        assertThat(OrderStatus.CANCELLABLE_BY_CUSTOMER).containsExactlyInAnyOrder(CREATED, PAID);
+        assertThat(OrderStatus.CANCELLABLE).containsAll(OrderStatus.CANCELLABLE_BY_CUSTOMER);
     }
 
     @ParameterizedTest(name = "READY_FOR_PICKUP from {0}")

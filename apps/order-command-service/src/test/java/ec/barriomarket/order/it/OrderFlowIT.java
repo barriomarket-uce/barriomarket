@@ -3,21 +3,25 @@ package ec.barriomarket.order.it;
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * (d) REST create -> payment-confirmation -> acceptance -> ready ends with the event in Kafka, with the
  * identity headers that Kong sets from the access token: RBAC (403) and tenant isolation (404).
+ * Cancellation has its own test: ownership (404) and status (409) for customers and the owner.
  */
 class OrderFlowIT extends AbstractIntegrationTest {
 
@@ -27,6 +31,8 @@ class OrderFlowIT extends AbstractIntegrationTest {
 
     @Value("${local.server.port}")
     private int port;
+    @Autowired
+    private JdbcClient jdbc;
 
     @Test
     void restFlowEndsWithOrderReadyForPickupInKafka() {
@@ -96,6 +102,80 @@ class OrderFlowIT extends AbstractIntegrationTest {
                 .orElseThrow(() -> new AssertionError("OrderReadyForPickup not received"));
         assertThat(record.key()).isEqualTo(TENANT);
         assertThat(KafkaTestConsumer.header(record, "correlationId")).isNotBlank();
+    }
+
+    @Test
+    void customersCancelOnlyTheirOwnOrdersUntilTheMerchantAccepts() {
+        RestClient customerA = clientAs("customer-a", "CUSTOMER");
+        RestClient customerB = clientAs("customer-b", "CUSTOMER");
+        RestClient owner = clientAs(OWNER, "TENANT_OWNER");
+        String orderOfB = (String) customerB.post().contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {
+                          "lines": [{"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 1}],
+                          "deliveryFee": 1.50,
+                          "discount": 0.00,
+                          "pickup": {"lat": -0.2105, "lon": -78.4910},
+                          "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "lat": -0.1765, "lon": -78.4790}
+                        }
+                        """)
+                .retrieve().toEntity(Map.class).getBody().get("orderId");
+
+        // (a) The order of B and an order that does not exist answer A the same, except for the id
+        String unknownOrder = UUID.randomUUID().toString();
+        ResponseEntity<String> notMine = cancel(customerA, orderOfB);
+        ResponseEntity<String> unknown = cancel(customerA, unknownOrder);
+        assertThat(notMine.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(notMine.getHeaders().getContentType()).hasToString("application/problem+json")
+                .isEqualTo(unknown.getHeaders().getContentType());
+        assertThat(notMine.getBody()).contains(orderOfB);
+        assertThat(notMine.getBody().replace(orderOfB, "{id}"))
+                .isEqualTo(unknown.getBody().replace(unknownOrder, "{id}"));
+
+        // (b) Nothing changed in the database
+        assertStored(orderOfB, "CREATED", 0, 0);
+
+        // (c) Once accepted, A still gets 404 (ownership before status) and B gets 409
+        assertThat(post(owner, orderOfB, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(post(owner, orderOfB, "acceptance", null)).isEqualTo(HttpStatus.NO_CONTENT);
+        ResponseEntity<String> acceptedNotMine = cancel(customerA, orderOfB);
+        assertThat(acceptedNotMine.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(acceptedNotMine.getBody()).isEqualTo(notMine.getBody());
+        ResponseEntity<String> tooLate = cancel(customerB, orderOfB);
+        assertThat(tooLate.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(tooLate.getBody()).contains("\"currentStatus\":\"ACCEPTED\"");
+        assertStored(orderOfB, "ACCEPTED", 2, 0);
+
+        // (d) The owner can still cancel it
+        assertThat(cancel(owner, orderOfB).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertStored(orderOfB, "CANCELLED", 3, 1);
+    }
+
+    private RestClient clientAs(String userId, String groups) {
+        return RestClient.builder()
+                .baseUrl("http://localhost:" + port + "/api/v1/orders")
+                .defaultHeader("X-Tenant-Id", TENANT)
+                .defaultHeader("X-User-Id", userId)
+                .defaultHeader("X-User-Groups", groups)
+                .defaultStatusHandler(status -> true, (request, response) -> { })
+                .build();
+    }
+
+    private static ResponseEntity<String> cancel(RestClient client, String orderId) {
+        return client.post().uri("/{id}/cancellation", orderId)
+                .contentType(MediaType.APPLICATION_JSON).body("{\"reason\": \"Changed my mind\"}")
+                .retrieve().toEntity(String.class);
+    }
+
+    private void assertStored(String orderId, String status, long version, long cancelledEvents) {
+        UUID id = UUID.fromString(orderId);
+        assertThat(jdbc.sql("SELECT status FROM orders WHERE id = :id").param("id", id)
+                .query(String.class).single()).isEqualTo(status);
+        assertThat(jdbc.sql("SELECT version FROM orders WHERE id = :id").param("id", id)
+                .query(Long.class).single()).isEqualTo(version);
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox_events WHERE aggregate_id = :id AND event_type = 'OrderCancelled'")
+                .param("id", id).query(Long.class).single()).isEqualTo(cancelledEvents);
     }
 
     private static HttpStatus post(RestClient client, String orderId, String action, String body) {
