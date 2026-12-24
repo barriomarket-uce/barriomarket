@@ -13,11 +13,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H2 — Núcleo Transaccional
-- **Rama activa:** `infra/BM-35-prod-readiness` (PR hacia `qa`)
-- **Requerimiento en curso:** H2 — BM-35 (perfil de PROD listo y ciclo QA con los 4 servicios de H2: tamaño del node group por perfil, Cluster Autoscaler, `behavior` del HPA, Kong y servicios en HA para PROD, OWASP ZAP, carga de PROD y CI de Maven). REQ-05, REQ-08, REQ-13, REQ-18 y REQ-22 en curso; ningún `[REQ-XX]` se marca.
+- **Rama activa:** `infra/BM-36-ci-visible-tests` (PR hacia `qa`)
+- **Requerimiento en curso:** H2 — BM-36 (pruebas visibles en el pipeline de CI). Antes: BM-35 (perfil de PROD listo y ciclo QA con los 4 servicios de H2: tamaño del node group por perfil, Cluster Autoscaler, `behavior` del HPA, Kong y servicios en HA para PROD, OWASP ZAP, carga de PROD y CI de Maven). REQ-05, REQ-08, REQ-13, REQ-18 y REQ-22 en curso; ningún `[REQ-XX]` se marca.
 - **Microservicio en construcción:** ninguno nuevo en BM-35; se despliegan en QA los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`).
 - **Consumo AWS Academy acumulado:** USD 1.46 (5 ciclos QA, 6.30 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-11
+- **Última Actualización:** 2026-12-23
 
 ### Decisiones pendientes
 
@@ -470,6 +470,12 @@
     - REQ-08: carga de PROD lista.
     - REQ-13: `up.sh` < 45 min y `down.sh` sin huérfanos, sin video.
     - REQ-18 y REQ-22: overlays de HA y Cluster Autoscaler verificado.
+- 2026-12-23: H2 (`infra/BM-36-ci-visible-tests`) — **BM-36, pruebas visibles en el pipeline.**
+  - `.github/workflows/ci.yml`: el job `affected` se divide en tres jobs en paralelo con el mismo setup: `lint-build` («Lint and build»), `unit-tests` («Unit tests») y `functional-tests` («Functional tests (Testcontainers)»).
+  - Los jobs de pruebas publican los reportes JUnit de Surefire y Failsafe en el resumen del job y como check (`mikepenz/action-junit-report` v6.7.1, fijada por SHA). Go y Vitest no generan JUnit hoy.
+  - Se conserva un job agregador `affected` que falla si alguno de los tres no termina en `success` o `skipped`. La protección de rama de `qa` y `main` no cambia.
+  - En los PR hacia `main` los tres comandos corren con `--skip-nx-cache`.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---
 
