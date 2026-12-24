@@ -1,0 +1,76 @@
+# Linters, architecture rules (ArchUnit, go-arch-lint) and build of every affected Nx project (BM-36).
+name: Lint and Build
+
+on:
+  pull_request:
+    branches: [qa, main]
+  push:
+    branches: [qa, main]
+
+permissions:
+  contents: read
+  # nrwl/nx-set-shas queries workflow runs to find the last successful SHA on push
+  actions: read
+
+# One group per workflow, so the test workflows of the same branch never cancel each other
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pull requests to main run every target without cache, so their results are visible in the run.
+  NX_SKIP_CACHE_FLAG: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && '--skip-nx-cache' || '' }}
+
+jobs:
+  lint-build:
+    name: Lint and build
+    runs-on: ubuntu-latest
+    env:
+      # Nx Cloud remote cache: read-write token only on pushes to protected branches (qa/main);
+      # pull requests use a read-only token, so their writes stay in a branch-isolated cache.
+      # Fork PRs receive no secrets and fall back to the workspace's unauthenticated access (read-only).
+      NX_CLOUD_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CLOUD_ACCESS_TOKEN || secrets.NX_CLOUD_ACCESS_TOKEN_READ_ONLY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Java for the Maven projects (the nx-maven plugin reads the pom files to build the graph; with
+      # localRepoRelativePath it no longer runs mvnw for it, BM-35)
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      # Maven distribution of the wrapper and the workspace-local repository (nx.json
+      # localRepoRelativePath, also used by every Maven target). Our own artifacts are left out:
+      # the library builds install them again in every run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/wrapper
+            .m2/repository
+            !.m2/repository/ec/barriomarket
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
+
+      # Go for fleet-dispatch-engine (the nx-go plugin runs go list while computing the project graph)
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: apps/*/go.sum
+
+      - run: npm ci
+
+      - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
+        with:
+          main-branch-name: ${{ github.base_ref || github.ref_name }}
+
+      - run: npx nx affected -t lint build --parallel=3 --configuration=ci $NX_SKIP_CACHE_FLAG
