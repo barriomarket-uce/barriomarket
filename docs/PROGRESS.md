@@ -13,11 +13,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H2 — Núcleo Transaccional
-- **Rama activa:** `infra/BM-36-separate-test-workflows` (PR hacia `qa`)
-- **Requerimiento en curso:** H2 — BM-36 (pruebas visibles en el pipeline de CI). Antes: BM-35 (perfil de PROD listo y ciclo QA con los 4 servicios de H2: tamaño del node group por perfil, Cluster Autoscaler, `behavior` del HPA, Kong y servicios en HA para PROD, OWASP ZAP, carga de PROD y CI de Maven). REQ-05, REQ-08, REQ-13, REQ-18 y REQ-22 en curso; ningún `[REQ-XX]` se marca.
+- **Rama activa:** `docs/BM-25-temporary-release-flow` (PR hacia `qa`)
+- **Requerimiento en curso:** H2 — BM-25 (ciclo de PROD con los servicios de H2; primero, el flujo temporal de releases). Antes: BM-36 (pruebas visibles en el pipeline de CI) y BM-35 (perfil de PROD listo y ciclo QA con los 4 servicios de H2: tamaño del node group por perfil, Cluster Autoscaler, `behavior` del HPA, Kong y servicios en HA para PROD, OWASP ZAP, carga de PROD y CI de Maven). REQ-05, REQ-08, REQ-13, REQ-18 y REQ-22 en curso; ningún `[REQ-XX]` se marca.
 - **Microservicio en construcción:** ninguno nuevo en BM-35; se despliegan en QA los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`).
 - **Consumo AWS Academy acumulado:** USD 1.46 (5 ciclos QA, 6.30 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-23
+- **Última Actualización:** 2026-12-24
 
 ### Decisiones pendientes
 
@@ -36,6 +36,20 @@
     3. La línea de diseño de las apps cliente, que se define antes de la primera pantalla.
   - **Mientras tanto:** el roadmap actual no cambia.
 
+- **Apps cliente conectadas al backend efímero (registrada el 2026-12-24, BM-25).**
+  - **Cuándo se decide:** en la planificación del Sprint 3.
+  - **Qué hay que decidir:**
+    - URL del backend configurable en las apps (nunca fija en el código), con pantalla "Servidor" en las builds de desarrollo;
+    - `GET /api/v1/config` público con la configuración de Cognito, que las apps leen al iniciar;
+    - app web servida desde el clúster por Kong, en la misma dirección que la API;
+    - perfiles de build de desarrollo (HTTP y URL editable) y de producción (solo HTTPS y dominio fijo);
+    - en enero, dominio fijo: CNAME del profesor en Cloudflare hacia un nombre de DNS dinámico (deSEC u otro con CNAME) que `up.sh` actualiza en cada ciclo;
+    - workflows de build de las apps (web, móvil, escritorio) que adjunten los artefactos a cada release.
+
+### Flujo temporal de releases (2026-12-24)
+
+El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez en PROD desde `qa`, la evidencia entra a `qa` y luego se cortan sus slices `release/NN-*`, congelados; el último lleva el tag `prod-rc/NN`. En enero se promueven a `main` en orden, un PR por slice. El PR #29 (H2, abierto el 2026-12-23) se cerró sin mergear; H2 se promoverá desde `release/01-h2-core` (un solo slice). Detalle en CLAUDE.md.
+
 ### Gestión del trabajo (Jira)
 
 - **Tablero:** proyecto **BM** en https://carloz88813.atlassian.net
@@ -48,15 +62,21 @@
 
 ### Resumen por hito
 
-| Hito | Nombre | Requerimientos | Completados | Estado |
-|---|---|---|---|---|
-| H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado (sin video propio; evidencia en `EV-H1-01` y `EV-H2-01`) |
-| H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | Cerrado en infraestructura; checkpoints de PROD en BM-25 |
-| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | En curso (BM-35: los 4 servicios de H2 validados en QA y perfil de PROD listo; falta el ciclo de PROD, BM-25) |
-| H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | Pendiente |
-| H4 | SRI / n8n / IA | REQ-06, REQ-20, REQ-25 | 0/3 | Pendiente |
-| H5 | Operación / Pruebas | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 | 0/5 | Pendiente |
-| **Total** | | | **0/25** | |
+| Hito | Nombre | Requerimientos | Completados | Cerrado (prod-rc/NN) | Promovido a main (PR) |
+|---|---|---|---|---|---|
+| H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado (sin video propio; evidencia en `EV-H1-01` y `EV-H2-01`) | #14 |
+| H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | Cerrado en infraestructura; checkpoints de PROD en BM-25 | #14 |
+| H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | En curso (BM-35: los 4 servicios de H2 validados en QA y perfil de PROD listo; falta el ciclo de PROD, BM-25; `prod-rc/01` pendiente) | Parcial: #26 y #27; resto pendiente (enero) |
+| H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | Pendiente | Pendiente |
+| H4 | SRI / n8n / IA | REQ-06, REQ-20, REQ-25 | 0/3 | Pendiente | Pendiente |
+| H5 | Operación / Pruebas | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 | 0/5 | Pendiente | Pendiente |
+| **Total** | | | **0/25** | | |
+
+### Releases a PROD
+
+| NN | Hito | Rama | Commit | Prueba PROD (commit X) | Evidencia | Tag | PR a main |
+|----|------|------|--------|------------------------|-----------|-----|-----------|
+| 01 | H2 | release/01-h2-core | pendiente (commit de la evidencia de BM-25) | pendiente (BM-25) | EV-H2-01 | prod-rc/01 | pendiente (enero) |
 
 ### Log de arquitectura
 
@@ -496,7 +516,7 @@ Ambos entornos son **efímeros** (`apply → validar → grabar evidencia → de
 | Dimensión | QA | PROD |
 |---|---|---|
 | Propósito | Integración y validación de cada hito | Ensayos generales y presentación final |
-| Rama Git que se despliega | `qa` (recibe PRs de `feat/*`, `infra/*`, …) | `main` (recibe PRs desde `qa`, con aprobación) |
+| Rama Git que se despliega | `qa` (recibe PRs de `feat/*`, `infra/*`, …) | `main` (recibe PRs desde `qa`, con aprobación) (ver Flujo temporal de releases en CLAUDE.md mientras esté vigente) |
 | Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
 | Nodos EKS (Managed Node Group, LabRole) | 3 × t3.medium fijos (BM-35) | 3 × t3.medium (min 3 / max 4, Cluster Autoscaler) |
 | Red | 1 VPC, 2 AZ, nodos en subredes públicas, sin NAT | 1 VPC, 2 AZ, nodos en subredes privadas, 1 NAT Gateway |

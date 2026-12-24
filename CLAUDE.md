@@ -14,7 +14,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 
 | | QA | PROD |
 |---|---|---|
-| Rama | `qa` | `main` |
+| Rama | `qa` | `main` (ver Flujo temporal de releases mientras esté vigente) |
 | Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
 | Nodos EKS | 2 × t3.medium, subredes públicas, sin NAT ni NLB (acceso por `kubectl port-forward`) | 3–4 × t3.medium, subredes privadas, 1 NAT, NLB público delante de Kong |
 | Servicios | Subconjunto del hito | Los 16 microservicios |
@@ -51,6 +51,30 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - Nunca hacer commit directo a `qa` ni a `main`.
 - Idioma: commits, títulos y descripciones de PR, nombres de ramas, código, comentarios (incluidos YAML, Terraform y Dockerfiles), mensajes de log y README en inglés. La documentación en `docs/`, CLAUDE.md y los ADRs va en español. Responder al desarrollador en español.
 - Sin atribución de IA: no agregar Co-Authored-By, "Generated with Claude Code", enlaces de sesión ni ninguna mención a Claude o a IA en commits, descripciones de PR, código, comentarios ni documentación.
+
+## Flujo temporal de releases (vacaciones dic 2026 – ene 2027)
+
+Vigente mientras el profesor no aprueba PRs (vacaciones de Navidad y Año Nuevo). Autorizado por el profesor. Mientras esté vigente, reemplaza la regla "PROD despliega `main`".
+
+1. **Desarrollo:** sin cambios. Ramas `feat/*`, `infra/*`, `fix/*`, `docs/*` → PR a `qa` → Squash and merge. Cada PR a `qa` es un bloque coherente.
+2. **Prueba de PROD, una por hito:** cuando el hito está completo en `qa` (commit X):
+   - `academy-publish` sobre `qa` (tag = SHA corto de X);
+   - `git switch qa` en X y `up.sh --profile full`;
+   - validación y evidencia `EV-<hito>-<nn>`: smoke por el NLB, salud de los destinos del NLB por AZ, carga con HPA, Cluster Autoscaler, drenado con PDB y ZAP contra el NLB;
+   - `down.sh` sin recursos huérfanos.
+   Hasta enero las pruebas van por HTTP contra el DNS del NLB del ciclo. Si la prueba encuentra un bug, el arreglo entra a `qa` por una rama `fix/*` y la prueba se repite en el nuevo commit.
+3. **Evidencia a `qa`:** rama `docs/*` → PR a `qa` → squash (commit Y). Solo documentación: PROGRESS, evidencia y REQ marcados.
+4. **Corte de slices del hito, todos después de la evidencia:**
+   - verificación: `git diff X Y -- . ':!docs'` debe salir vacío; si no, no se corta y se repite la prueba en el commit actual;
+   - el hito se divide en slices `release/NN-<hito>-<bloque>`. NN es el orden global de promoción a `main`, con dos dígitos y contando todos los slices. Los slices intermedios se cortan en los commits de `qa` donde termina cada bloque (ya pasaron CI, E2E y carga en `qa`); el último se corta en Y;
+   - tamaño de referencia: unos 150 archivos por slice. Prima la coherencia del bloque, y un bloque grande puede ir solo en su slice, con la organización explicada en la descripción del PR;
+   - tag anotado `prod-rc/NN` solo en el último slice del hito (mensaje: hito, commit probado X, fecha del ciclo, evidencia y REQ cubiertos);
+   - las ramas `release/*` y los tags `prod-rc/*` quedan congelados por rulesets de GitHub (actualizaciones, borrados y force push bloqueados). Ningún slice cambia después de cortado; `qa` sigue avanzando.
+5. **Jira:** el hito se cierra cuando se corta su último slice con el tag `prod-rc/NN`. La promoción a `main` es un paso posterior.
+6. **REQ:** se marcan como cumplidos cuando su checkpoint de QA y el de PROD tienen evidencia; PROGRESS indica el tag `prod-rc/NN`.
+7. **AWS Academy:** un ciclo de PROD por hito. Se cambia de cuenta (nuevo `bootstrap.sh`) cuando el crédito restante baja de unos USD 10.
+8. **Promoción en enero:** un PR por slice, en orden de NN, `main` ← `release/NN-…`, con "Create a merge commit". El siguiente se abre después de mergear el anterior. Tras mergear el último slice de cada hito: `git diff origin/main prod-rc/NN -- . ':!docs'` debe salir vacío. Las ramas ya promovidas pueden borrarse; los tags quedan como registro. Para borrarlas hay que desactivar un momento el ruleset `Freeze release branches`.
+9. **Fin del período:** cuando se promueva el último slice, se borra esta sección y PROD vuelve a desplegar `main`.
 
 ## Al cerrar cada paso
 
