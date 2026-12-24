@@ -24,7 +24,7 @@ Cuando el material y este documento se contradicen, vale este documento. Cuando 
 | 3 | Seguimiento por WebSocket | Kong solo lee el token de la cabecera `Authorization`, y un navegador no puede enviarla al abrir un WebSocket. | Mapa en vivo en la web. | Ticket de un solo uso y corta duración (BM-46). | Acordado |
 | 4 | Registro | Altas y recuperación de contraseña solo por administrador. | Registro libre de clientes, repartidores y comercios. | Usuarios de demostración ahora; más adelante, abierto solo a clientes. CUR-01, MER-01 y ADM-04 pasan a P2. | Acordado; el cambio a P2 está propuesto |
 | 5 | Efectivo | Un pedido se acepta solo si ya está pagado. | Pago contra entrega en P0. | "Próximamente", hasta que exista payment-service. | Acordado |
-| 6 | Cancelación | Cliente o dueño, hasta antes de IN_TRANSIT. | ZIP: antes de preparar. Figma: también "En camino". | Cliente: solo sus pedidos y hasta que la tienda acepte. Dueño: hasta antes de IN_TRANSIT (BM-37). Reembolso completo cuando haya pagos. | Acordado; el reembolso está propuesto |
+| 6 | Cancelación | Cliente: solo sus pedidos, en CREATED o PAID. Dueño: cualquier pedido de su tienda hasta antes de IN_TRANSIT. Sin reembolso. | ZIP: antes de preparar. Figma: también "En camino". | Cliente: solo sus pedidos y hasta que la tienda acepte. Dueño: hasta antes de IN_TRANSIT (BM-37). Reembolso completo cuando haya pagos. | Acordado; el reembolso está propuesto |
 | 7 | Rechazo por el cajero | TENANT_STAFF acepta, pero no puede cancelar. | El cajero rechaza pedidos. | Puede rechazar pedidos nuevos, no cancelar los aceptados (BM-38). | Acordado |
 | 8 | Oferta al repartidor | 20 s y ubicación exacta del cliente. | 15 s en el ZIP y solo el barrio hasta aceptar. | Mantener 20 s. Agregar tienda, barrio y tarifa; enviar la ubicación exacta después de aceptar. Quitar `dropoff` de la oferta rompe el contrato actual, donde es obligatorio: exige un tópico versionado (`v2/…`). | Propuesto |
 | 9 | App del repartidor | MQTT solo dentro del clúster, con un usuario compartido. | Teléfonos conectados desde la calle. | Exponerlo con credenciales por repartidor. Hasta entonces, el simulador. | Propuesto |
@@ -47,18 +47,18 @@ Las piezas que no aparecen se ubican cuando se construya su servicio.
 
 ## Cobertura por app
 
-La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
+La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
 
 | App | Cubierto | Incompleto | Conflicto | Total |
 |---|---|---|---|---|
 | Compartidas | 2 | 0 | 6 | 8 |
-| Cliente | 2 | 20 | 5 | 27 |
+| Cliente | 2 | 21 | 4 | 27 |
 | Repartidor | 1 | 10 | 3 | 14 |
 | Comercio | 1 | 15 | 4 | 20 |
 | Administrador | 0 | 14 | 1 | 15 |
-| **Total** | **6** | **59** | **19** | **84** |
+| **Total** | **6** | **60** | **18** | **84** |
 
-De las 59 incompletas, 41 no tienen hoy ningún endpoint. De las 26 piezas P0, 2 están cubiertas, 17 incompletas y 7 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
+De las 60 incompletas, 41 no tienen hoy ningún endpoint. De las 26 piezas P0, 2 están cubiertas, 18 incompletas y 6 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
 
 Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mismo PR.
 
@@ -93,7 +93,7 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 | CUS-10 · Pago · P0 | payment | `POST /orders/{id}/payment-confirmation` (interino, solo TENANT_OWNER) | Incompleto | No existe payment-service: el cliente no puede pagar. |
 | CUS-11 · Pedido enviado · P0 | order-query, tracking | `GET /orders/{id}` | Conflicto | Mismo límite de una tienda por cliente. No hay autocancelación a los 3 min ni WS `orderStatus`. "Pendiente" son dos estados reales: CREATED y PAID. |
 | CUS-12 · Seguimiento en vivo · P0 | tracking | — | Incompleto | WS de posición y ETA (H3). Sin servicio para llamar ni chatear. Datos del repartidor: solo `courierId`. |
-| CUS-12.m1 · Cancelar pedido (diálogo) · P0 | order-command | `POST /orders/{id}/cancellation` | Conflicto | Tres reglas distintas: backend hasta antes de IN_TRANSIT, ZIP hasta antes de PREPARING, Figma incluso "En camino" y sin devolver el envío. |
+| CUS-12.m1 · Cancelar pedido (diálogo) · P0 | order-command | `POST /orders/{id}/cancellation` | Incompleto | Falta el reembolso completo (payment-service). La regla del backend ya es la acordada (decisión 6): 404 si el pedido es de otro cliente y 409 desde ACCEPTED. |
 | CUS-13 · Pedido entregado · P1 | order-command, ai-vision | — | Incompleto | No se llega a DELIVERED. Falta la foto y nadie es dueño de las calificaciones. |
 | CUS-14 · Mis pedidos · P1 | order-query | `GET /orders` | Conflicto | Lista solo los pedidos de la tienda del token. Falta el nombre de la tienda. |
 | CUS-15 · Detalle de pedido · P1 | order-query, billing | `GET /orders/{id}` | Conflicto | Mismo límite de tienda. Faltan factura (RIDE), propina, número corto y nombre de la tienda. |

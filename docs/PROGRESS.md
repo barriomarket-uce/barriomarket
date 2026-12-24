@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `docs/BM-39-sprint-3-planning` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-37-order-cancellation-ownership` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -535,6 +535,15 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - Propuesta de diseño incorporada en `docs/ux/`, con la cobertura de sus 84 piezas frente al backend: 6 cubiertas, 59 incompletas y 19 en conflicto.
   - Servicios sin hito asignados: `payment-service` e `inventory-service` a H4, `merchant-ops-service` a H5.
   - **Hallazgos de la revisión:** un `CUSTOMER` puede cancelar el pedido de otro cliente de la misma tienda si conoce su id (BM-37), y `POST /api/v1/orders` acepta el precio que envía el cliente (se corrige con el catálogo, en H4).
+- 2026-12-24: REQ-05 (en curso, `fix/BM-37-order-cancellation-ownership`) — **BM-37, el cliente solo cancela sus propios pedidos y hasta que la tienda acepte.** Corrige el hallazgo de BM-39 en `order-command-service`.
+  - **Regla:**
+    - `CUSTOMER`: solo pedidos cuyo `customerId` es su `sub`, en CREATED o PAID. Un pedido ajeno responde el mismo 404 que uno inexistente; desde ACCEPTED, el propio responde 409. La propiedad se comprueba antes que el estado.
+    - `TENANT_OWNER`: sin cambios (antes de IN_TRANSIT). Con los dos grupos se aplica su regla.
+    - `TENANT_STAFF`: sigue en 403; con `CUSTOMER`, se aplica la regla del cliente.
+  - **Diseño:** `CancelOrderCommand` lleva un `Canceller` del dominio (cliente con su id, o comercio) y `Order.cancel` aplica la regla; `OrderController` traduce los grupos. La tabla de transiciones, Avro, las migraciones y las reglas de `ArchitectureTest` no cambian. La comprobación usa el pedido cargado en la transacción, así que el bloqueo optimista cubre el caso en que la tienda acepta mientras el cliente cancela (probado en `OrderRepositoryIT`).
+  - **Validación local:** `nx affected -t lint test integration-test build --base=origin/qa` en verde en 1 min 37 s: 285 pruebas unitarias y 17 de integración, 0 fallos; cobertura de líneas de `domain` 90,7 % (185/204). E2E contra Compose, sin modificarla: 5/5.
+  - `openapi.yaml` regenerado (solo cambia `cancellation`), y README, ADR-014 y `docs/ux/README.md` actualizados: CUS-12.m1 pasa de Conflicto a Incompleto, porque falta el reembolso.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---
 
