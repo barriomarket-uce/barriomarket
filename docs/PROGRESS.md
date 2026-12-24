@@ -9,42 +9,26 @@
 ## 1. Metadata del Proyecto
 
 - **Documento Fuente:** Propuesta de Arquitectura v1.2 (`BM-ARCH-PROP-001`) — 30/11/2026
-- **Estado Global:** H2 cerrado; sigue la planificación del Sprint 3 (H3) (0/25 Requerimientos Completados). H0 cerrado sin video propio; H1 cerrado en infraestructura. H2 cerrado el 2026-12-24 con el ciclo de PROD (BM-25, `prod-rc/01`).
+- **Estado Global:** H2 cerrado; Sprint 3 (H3) en curso (0/25 Requerimientos Completados). H0 cerrado sin video propio; H1 cerrado en infraestructura. H2 cerrado el 2026-12-24 con el ciclo de PROD (BM-25, `prod-rc/01`).
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
-- **Hito en curso:** ninguno; H2 cerrado, sigue la planificación del Sprint 3 (H3 — Logística Go)
-- **Rama activa:** `docs/BM-25-prod-cycle-h2` (PR hacia `qa`)
-- **Requerimiento en curso:** ninguno; H2 cerrado, sigue la planificación del Sprint 3 (H3). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
+- **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
+- **Rama activa:** `docs/BM-39-sprint-3-planning` (PR hacia `qa`)
+- **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-24
 
 ### Decisiones pendientes
 
-- **BarrioMarket como "app real" en la presentación final (registrada el 2026-12-11, BM-35).**
-  - **Cuándo se decide:** en la planificación del Sprint 3, después de BM-25 y antes de iniciar H3.
-  - **Qué hay que decidir:** cómo y cuándo llevar BarrioMarket a "app real". El objetivo es que durante la presentación funcione como una aplicación real:
-    - un link con dominio propio y HTTPS (Cloudflare);
-    - al menos la app web publicada;
-    - las apps móvil y de escritorio apuntando a ese link (REQ-03, hoy en H5).
-  - **Datos necesarios antes de decidir:**
-    1. La fecha de la presentación final.
-    2. La respuesta del profesor sobre los links de QA y PROD con los dominios de Cloudflare que proveerá:
-       - qué deben mostrar;
-       - si basta con que funcionen durante las demos;
-       - cómo se gestiona el DNS, considerando que los entornos son efímeros y el NLB cambia en cada ciclo.
-    3. La línea de diseño de las apps cliente, que se define antes de la primera pantalla.
-  - **Mientras tanto:** el roadmap actual no cambia.
-
-- **Apps cliente conectadas al backend efímero (registrada el 2026-12-24, BM-25).**
-  - **Cuándo se decide:** en la planificación del Sprint 3.
-  - **Qué hay que decidir:**
-    - URL del backend configurable en las apps (nunca fija en el código), con pantalla "Servidor" en las builds de desarrollo;
-    - `GET /api/v1/config` público con la configuración de Cognito, que las apps leen al iniciar;
-    - app web servida desde el clúster por Kong, en la misma dirección que la API;
-    - perfiles de build de desarrollo (HTTP y URL editable) y de producción (solo HTTPS y dominio fijo);
-    - en enero, dominio fijo: CNAME del profesor en Cloudflare hacia un nombre de DNS dinámico (deSEC u otro con CNAME) que `up.sh` actualiza en cada ciclo;
-    - workflows de build de las apps (web, móvil, escritorio) que adjunten los artefactos a cada release.
+- **"App real" y apps conectadas al backend efímero:** resueltas el 2026-12-24 en [ADR-015](adr/ADR-015-apps-cliente-y-dominio.md) (BM-39).
+- **Siguen abiertas:**
+  - fecha de la presentación final;
+  - preguntas al profesor: qué deben mostrar los links de QA y PROD y si basta con que funcionen durante las demos;
+  - dominio: pedir al profesor el CNAME en Cloudflare y verificar el DNS dinámico (enero);
+  - login de la web contra el NLB sin HTTPS y estructura de la web (BM-41);
+  - cómo exponer MQTT a la app del repartidor;
+  - decisiones de diseño marcadas como "Propuesto" o "Por decidir" en [`docs/ux/README.md`](ux/README.md).
 
 ### Flujo temporal de releases (2026-12-24)
 
@@ -55,7 +39,8 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 - **Tablero:** proyecto **BM** en https://carloz88813.atlassian.net
 - **Sprint 0 (H0 — Fundación):** cerrado.
 - **Sprint 1 (H1 — Plataforma AWS):** cerrado.
-- **Sprint 2 (H2 — Núcleo transaccional):** activo del 10 al 23 de diciembre de 2026 con BM-23 (`order-command-service`), BM-24, BM-25 (ciclo de PROD con los servicios de H2) y BM-26.
+- **Sprint 2 (H2 — Núcleo transaccional):** cerrado el 2026-12-24 con sus 12 issues terminados.
+- **Sprint 3 (H3 — Logística en vivo + web):** activo del 24 al 31 de diciembre de 2026, con BM-37 a BM-51. Orden, dependencias y decisiones en [`docs/planning/sprint-3.md`](planning/sprint-3.md).
 - **Convención:** cada rama, PR y commit lleva la clave del issue (rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)`, clave al final del asunto del commit).
 - **Automatización de Jira:** las reglas "PR to qa → In Review" y "PR merged to qa → Done" identifican el issue por la clave del **título** del PR, así que el título debe llevarla (por ejemplo `feat(order): add order command service (BM-23)`).
 - **PR de entrega `qa → main` (BM-16):** el PR #8 se cerró sin mergear. El release de H0 + H1 se mergeó en `main` con el PR #14 (2026-12-09, *Create a merge commit*, aprobado por el profesor). Los checkpoints de PROD de REQ-18 y REQ-22 se probaron en el ciclo de PROD (BM-25) y siguen pendientes.
@@ -67,7 +52,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 | H0 | Fundación | REQ-01, REQ-07, REQ-10, REQ-21 | 0/4 | Cerrado (sin video propio; evidencia en `EV-H1-01` y `EV-H2-01`) | #14 |
 | H1 | Plataforma AWS | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 | 0/5 | Cerrado en infraestructura; en PROD (BM-25) se cumplen REQ-12 y REQ-13, y quedan pendientes REQ-18 y REQ-22 | #14 |
 | H2 | Núcleo Transaccional | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 | 0/7 | Cerrado (prod-rc/01, 2026-12-24) | Parcial: #26 y #27; resto en release/01-h2-core (enero) |
-| H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | Pendiente | Pendiente |
+| H3 | Logística Go | REQ-15 (+ continuación de REQ-16) | 0/1 | En curso (Sprint 3) | Pendiente |
 | H4 | SRI / n8n / IA | REQ-06, REQ-20, REQ-25 | 0/3 | Pendiente | Pendiente |
 | H5 | Operación / Pruebas | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 | 0/5 | Pendiente | Pendiente |
 | **Total** | | | **0/25** | | |
@@ -76,7 +61,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 
 | NN | Hito | Rama | Commit | Prueba PROD (commit X) | Evidencia | Tag | PR a main |
 |----|------|------|--------|------------------------|-----------|-----|-----------|
-| 01 | H2 | release/01-h2-core | merge de este PR (Y) | 7b6f2a5 | EV-H2-01, EV-H2-04 | prod-rc/01 | pendiente (enero) |
+| 01 | H2 | release/01-h2-core | `2ed2bb6` | 7b6f2a5 | EV-H2-01, EV-H2-04 | prod-rc/01 | pendiente (enero) |
 
 ### Log de arquitectura
 
@@ -545,6 +530,11 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Pendientes para ramas aparte:**
     - ocultar el ID de la cuenta de AWS en el log de `academy-publish` (el repositorio es público);
     - ocultar la versión de Kong en la cabecera `Server` (`KONG_HEADERS=off`), único Low de ZAP.
+- 2026-12-24: **Inicio del Sprint 3 (H3 — Logística en vivo + web)** y planificación (`docs/BM-39-sprint-3-planning`, BM-39).
+  - [ADR-015](adr/ADR-015-apps-cliente-y-dominio.md): las apps crecen con el backend, configuración en ejecución, web servida por Kong y dominio en enero. La web de REQ-03 se adelanta de H5; el requerimiento se cierra en H5.
+  - Propuesta de diseño incorporada en `docs/ux/`, con la cobertura de sus 84 piezas frente al backend: 6 cubiertas, 59 incompletas y 19 en conflicto.
+  - Servicios sin hito asignados: `payment-service` e `inventory-service` a H4, `merchant-ops-service` a H5.
+  - **Hallazgos de la revisión:** un `CUSTOMER` puede cancelar el pedido de otro cliente de la misma tienda si conoce su id (BM-37), y `POST /api/v1/orders` acepta el precio que envía el cliente (se corrige con el catálogo, en H4).
 
 ---
 
@@ -629,8 +619,8 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
     - [ ] 2. `auth-tenant-service` (Java 21) — `feat/auth-tenant-service`
     - [ ] 3. `order-command-service` (Java 21) — `feat/BM-23-order-command-service` (en curso)
     - [ ] 4. `order-query-service` (Java 21) — `feat/order-query-service`
-    - [ ] 5. `payment-service` (Java 21) — `feat/payment-service`
-    - [ ] 6. `inventory-service` (Java 21) — `feat/inventory-service`
+    - [ ] 5. `payment-service` (Java 21) — `feat/payment-service` (H4)
+    - [ ] 6. `inventory-service` (Java 21) — `feat/inventory-service` (H4)
     - [ ] 7. `catalog-service` (Node 22 / TS + Strapi) — `feat/catalog-service`
     - [ ] 8. `fleet-dispatch-engine` (Go 1.27) — `feat/BM-24-fleet-dispatch-engine` (en curso)
     - [ ] 9. `tracking-service` (Go 1.27) — `feat/tracking-service`
@@ -638,7 +628,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
     - [ ] 11. `notification-service` (Python 3.12) — `feat/notification-service`
     - [ ] 12. `reporting-service` (Python 3.12) — `feat/reporting-service`
     - [ ] 13. `ai-vision-service` (Python 3.12) — `feat/ai-vision-service`
-    - [ ] 14. `merchant-ops-service` (Java 21) — `feat/merchant-ops-service`
+    - [ ] 14. `merchant-ops-service` (Java 21) — `feat/merchant-ops-service` (H5)
     - [ ] 15. `bff-graphql` (Node 22 / TS) — `feat/bff-graphql`
     - [ ] 16. `n8n-orchestrator` (n8n) — `feat/n8n-orchestrator`
 - [ ] **[REQ-05] Seguridad:** JWT RS256 emitidos por Amazon Cognito (`tenant_id` agregado por una Lambda Pre Token Generation) y validados en Kong OSS con la clave pública fija del pool (ADR-014), RBAC por claims (`cognito:groups`, `tenant_id`), rate limiting en Kong, CORS, NetworkPolicy que bloquea IMDS salvo pods `aws-access: "true"` (ADR-013), acceso a datos solo por `kubectl port-forward`. | Branch: `docs/BM-29-adr-014-identity` · `infra/BM-32-identity-cognito-kong` · `feat/BM-33-auth-tenant-service` | Evidencia: `EV-H2-03` | **Estado: en curso** — [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) (Aceptada en BM-33). Hecho en BM-32: pool de Cognito con la Lambda `bm-pre-token-generation` (claims verificadas en vivo), Kong valida el access token y fija las cabeceras de identidad, RBAC por grupo en `order-command-service` (403), rate limiting de 100 solicitudes/s por IP con la IP real del cliente en PROD (`externalTrafficPolicy: Local`), CORS por servicio y NetworkPolicy de entrada a `bm-apps`. BM-33: RBAC de `auth-tenant-service` (`GLOBAL_ADMIN`, owner y staff de su tenant; 404 para otro tenant), su ruta `/api/v1/tenants` detrás de Kong y auditoría de las operaciones de `GLOBAL_ADMIN`. Faltan el resto de servicios detrás de Kong y el video del OWASP ZAP de QA (reporte escrito en BM-35).
@@ -812,8 +802,9 @@ Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección
 | [ADR-012](adr/ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
 | [ADR-013](adr/ADR-013-perfil-aws-academy.md) | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero (rige QA y PROD) | Aceptada | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
 | [ADR-014](adr/ADR-014-identidad-amazon-cognito.md) | Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS | Aceptada | REQ-05, REQ-14, REQ-23 |
+| [ADR-015](adr/ADR-015-apps-cliente-y-dominio.md) | Apps cliente que crecen con el backend, configuración en ejecución y dominio | Aceptada | REQ-03, REQ-05, REQ-14, REQ-15 |
 
-Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0; ADR-014 se agrega en H2 (BM-29) y pasa a Aceptada en BM-33, con la verificación en vivo de BM-32 como fundamento.
+Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0; ADR-014 se agrega en H2 (BM-29) y pasa a Aceptada en BM-33, con la verificación en vivo de BM-32 como fundamento. ADR-015 se agrega al iniciar H3 (BM-39).
 
 ---
 
