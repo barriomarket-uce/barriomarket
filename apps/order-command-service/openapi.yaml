@@ -162,7 +162,10 @@ paths:
       - orders
   /api/v1/orders/{orderId}/cancellation:
     post:
-      description: Allowed in any status before IN_TRANSIT; records OrderCancelled.
+      description: "Records OrderCancelled. A CUSTOMER may cancel only their own orders,\
+        \ and only in CREATED or PAID (until the merchant accepts the order). A TENANT_OWNER\
+        \ may cancel any order of the tenant in any status before IN_TRANSIT. A caller\
+        \ with both groups follows the TENANT_OWNER rule."
       operationId: cancelOrder
       parameters:
       - in: path
@@ -229,13 +232,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-          description: No such order for the tenant
+          description: "No such order for the tenant, or a CUSTOMER asked for the\
+            \ order of another customer (same answer, whatever its status)"
         "409":
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-          description: Invalid transition or concurrent update
+          description: "The caller can no longer cancel the order in its current status\
+            \ (a CUSTOMER from ACCEPTED, a TENANT_OWNER from IN_TRANSIT), or concurrent\
+            \ update"
       summary: Cancel the order
       tags:
       - orders

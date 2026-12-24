@@ -40,6 +40,11 @@ CREATED -> PAID -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP -> ASSIGNED -> IN_T
 ```
 
 READY_FOR_PICKUP is only reachable from ACCEPTED or PREPARING.
+
+Who cancels matters (`Canceller`, checked by `Order.cancel`): the merchant can cancel in any status
+before IN_TRANSIT (`OrderStatus.CANCELLABLE`), and a customer only their own order in CREATED or PAID,
+until the merchant accepts it (`OrderStatus.CANCELLABLE_BY_CUSTOMER`).
+
 total = sum(lines) + deliveryFee − discount, and is never below zero.
 
 ### Transactional outbox and relay
@@ -73,7 +78,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 | `POST /api/v1/orders/{id}/payment-confirmation` | CREATED → PAID → `204` | `OrderPaid` → `order-events` |
 | `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
 | `POST /api/v1/orders/{id}/ready` | ACCEPTED/PREPARING → READY_FOR_PICKUP → `204` | `OrderReadyForPickup` → `order-ready-topic` |
-| `POST /api/v1/orders/{id}/cancellation` | → CANCELLED (before IN_TRANSIT) → `204` | `OrderCancelled` → `order-events` |
+| `POST /api/v1/orders/{id}/cancellation` | → CANCELLED → `204`. Customer: own order in CREATED/PAID; owner: any order before IN_TRANSIT | `OrderCancelled` → `order-events` |
 
 - **Interim endpoint:** `payment-confirmation` stands in for the `PaymentCaptured` event until
   `payment-service` publishes it. A Kafka listener will then call the same use case.
@@ -100,15 +105,29 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   | `POST /{id}/acceptance`, `POST /{id}/ready` | `TENANT_OWNER`, `TENANT_STAFF` |
   | `POST /{id}/cancellation` | `CUSTOMER`, `TENANT_OWNER` |
 
-  A caller in none of them gets `403` (problem detail with `allowedGroups`). Operations of
+  For `cancellation` the group also decides the rule. `OrderController` translates the groups to a
+  `Canceller`, so the domain does not know about Cognito:
+
+  | Groups of the caller | Rule |
+  |---|---|
+  | `TENANT_OWNER` (with or without `CUSTOMER`) | Any order of the tenant before IN_TRANSIT |
+  | `CUSTOMER` (with or without `TENANT_STAFF`) | Only their own orders, in CREATED or PAID |
+  | `TENANT_STAFF` alone | `403` |
+
+  A caller in none of the allowed groups gets `403` (problem detail with `allowedGroups`). Operations of
   `GLOBAL_ADMIN` across tenants are out of scope until there is a use case (with auditing).
 - **Tenant isolation:** every command loads the order by id **and** tenant, so the order of another
   tenant answers `404`, never `403`.
+- **Customer isolation:** a customer who cancels the order of another customer gets the same `404` as for
+  an order that does not exist. Ownership (`customerId` = `X-User-Id`) is checked before the status, so an
+  accepted order of someone else is also `404`, never `409`. The check runs on the loaded order inside the
+  transaction: if the merchant accepts while the customer cancels, optimistic locking lets only one win.
 - **Correlation:** `X-Correlation-Id` is optional and generated when absent. It goes to the logs (MDC)
   and to the Kafka headers of the events the request causes (see [Tracing](#tracing)).
 - **Errors:** RFC 9457 problem details. `400` for validation or missing identity headers, `403` when
-  the caller's groups are not allowed, `404` when the order does not exist for the tenant, `409` for
-  an invalid transition or a concurrent update.
+  the caller's groups are not allowed, `404` when the order does not exist for the tenant or belongs to
+  another customer (cancellation), `409` for a transition that is invalid or not allowed to the caller,
+  or a concurrent update.
 
 ## Events
 

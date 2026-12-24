@@ -8,7 +8,9 @@ import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
+import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.Money;
+import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderFixtures;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
@@ -114,11 +116,67 @@ class OrderApplicationServicesTest {
     @Test
     void cancelPublishesOrderCancelled() {
         OrderId id = createOrder();
-        cancel.cancel(new CancelOrderCommand(id, TENANT, "Out of stock"));
+        cancel.cancel(new CancelOrderCommand(id, TENANT, new Canceller.Merchant(), "Out of stock"));
 
         assertThat(repository.stored(id).status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(publisher.events.getLast()).isInstanceOfSatisfying(OrderCancelled.class,
                 e -> assertThat(e.reason()).isEqualTo("Out of stock"));
+    }
+
+    @Test
+    void aCustomerCancelsTheirOwnOrder() {
+        OrderId id = createOrder();
+        cancel.cancel(cancelledBy(OrderFixtures.CUSTOMER, id));
+
+        assertThat(repository.stored(id).status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(publisher.events.getLast()).isInstanceOf(OrderCancelled.class);
+        assertThat(commandLog.applied.getLast().command()).isEqualTo("CancelOrder");
+    }
+
+    @Test
+    void theOrderOfAnotherCustomerIsNotFoundAndNothingChanges() {
+        OrderId id = createOrder();
+
+        assertCancellationChangesNothing(cancelledBy("customer-2", id), OrderNotFoundException.class);
+    }
+
+    @Test
+    void theAcceptedOrderOfAnotherCustomerIsStillNotFound() {
+        OrderId id = createAcceptedOrder();
+
+        assertCancellationChangesNothing(cancelledBy("customer-2", id), OrderNotFoundException.class);
+    }
+
+    @Test
+    void aCustomerCannotCancelTheirOrderOnceAccepted() {
+        OrderId id = createAcceptedOrder();
+
+        assertCancellationChangesNothing(cancelledBy(OrderFixtures.CUSTOMER, id),
+                InvalidOrderTransitionException.class);
+    }
+
+    private OrderId createAcceptedOrder() {
+        OrderId id = createOrder();
+        pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        accept.accept(new AcceptOrderCommand(id, TENANT));
+        return id;
+    }
+
+    private static CancelOrderCommand cancelledBy(String customerId, OrderId id) {
+        return new CancelOrderCommand(id, TENANT, new Canceller.Customer(customerId), "Changed my mind");
+    }
+
+    /** The order is not stored again (same version), nothing is published and the command is not logged. */
+    private void assertCancellationChangesNothing(CancelOrderCommand command, Class<? extends Exception> expected) {
+        Order.Snapshot stored = repository.stored(command.orderId());
+        int published = publisher.events.size();
+        int logged = commandLog.applied.size();
+
+        assertThatThrownBy(() -> cancel.cancel(command)).isInstanceOf(expected);
+
+        assertThat(repository.stored(command.orderId())).isEqualTo(stored);
+        assertThat(publisher.events).hasSize(published);
+        assertThat(commandLog.applied).hasSize(logged);
     }
 
     @Test
@@ -169,7 +227,7 @@ class OrderApplicationServicesTest {
     @Test
     void logsCancellation() {
         OrderId id = createOrder();
-        cancel.cancel(new CancelOrderCommand(id, TENANT, "Out of stock"));
+        cancel.cancel(new CancelOrderCommand(id, TENANT, new Canceller.Merchant(), "Out of stock"));
 
         assertThat(commandLog.applied.getLast())
                 .isEqualTo(new OrderCommandApplied("CancelOrder", id, TENANT, OrderStatus.CREATED,

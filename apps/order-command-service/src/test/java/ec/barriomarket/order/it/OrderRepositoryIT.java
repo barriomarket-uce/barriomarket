@@ -1,6 +1,7 @@
 package ec.barriomarket.order.it;
 
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
+import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderFixtures;
 import ec.barriomarket.order.domain.model.OrderStatus;
@@ -69,7 +70,7 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
         first.confirmPayment("PAY-1", OrderFixtures.NOW);
         transaction.executeWithoutResult(s -> repository.save(first));
 
-        stale.cancel("Changed my mind", OrderFixtures.NOW);
+        stale.cancel(new Canceller.Customer(OrderFixtures.CUSTOMER), "Changed my mind", OrderFixtures.NOW);
         assertThatThrownBy(() -> transaction.executeWithoutResult(s -> repository.save(stale)))
                 .isInstanceOf(OrderConcurrencyException.class);
         assertThat(load(order).status()).isEqualTo(OrderStatus.PAID);
@@ -88,7 +89,7 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
             // Another request commits a change between our read and our write
             other.executeWithoutResult(s2 -> {
                 Order theirs = repository.findByIdAndTenant(order.id(), OrderFixtures.TENANT).orElseThrow();
-                theirs.cancel("Cancelled elsewhere", OrderFixtures.NOW);
+                theirs.cancel(new Canceller.Merchant(), "Cancelled elsewhere", OrderFixtures.NOW);
                 repository.save(theirs);
             });
             mine.confirmPayment(null, OrderFixtures.NOW);
@@ -96,6 +97,29 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
         })).isInstanceOf(OrderConcurrencyException.class);
 
         assertThat(load(order).status()).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void acceptanceDuringACustomerCancellationIsAConflict() {
+        Order order = OrderFixtures.newOrder();
+        order.confirmPayment("PAY-1", OrderFixtures.NOW);
+        transaction.executeWithoutResult(s -> repository.save(order));
+        TransactionTemplate other = new TransactionTemplate(transactionManager);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        assertThatThrownBy(() -> transaction.executeWithoutResult(s -> {
+            // The customer still sees PAID, so the rule of the domain passes
+            Order mine = repository.findByIdAndTenant(order.id(), OrderFixtures.TENANT).orElseThrow();
+            other.executeWithoutResult(s2 -> {
+                Order theirs = repository.findByIdAndTenant(order.id(), OrderFixtures.TENANT).orElseThrow();
+                theirs.accept(OrderFixtures.NOW);
+                repository.save(theirs);
+            });
+            mine.cancel(new Canceller.Customer(OrderFixtures.CUSTOMER), "Changed my mind", OrderFixtures.NOW);
+            repository.save(mine);
+        })).isInstanceOf(OrderConcurrencyException.class);
+
+        assertThat(load(order).status()).isEqualTo(OrderStatus.ACCEPTED);
     }
 
     private Order load(Order order) {

@@ -8,6 +8,7 @@ import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
+import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 
 import java.time.Instant;
@@ -102,8 +103,20 @@ public final class Order {
                 pickup, deliveryAddress.location()));
     }
 
-    public void cancel(String reason, Instant now) {
+    /**
+     * Cancels the order. A customer may only cancel their own order, and only until the merchant
+     * accepts it; the merchant may cancel in any status of {@link OrderStatus#CANCELLABLE}. Ownership
+     * is checked first, so the order of another customer is "not found" whatever its status.
+     */
+    public void cancel(Canceller canceller, String reason, Instant now) {
+        Objects.requireNonNull(canceller, "canceller");
+        if (canceller instanceof Canceller.Customer customer && !customer.customerId().equals(customerId)) {
+            throw new OrderNotFoundException(id);
+        }
         String cleanReason = requireText(reason, "A cancellation reason is required");
+        if (canceller instanceof Canceller.Customer && !OrderStatus.CANCELLABLE_BY_CUSTOMER.contains(status)) {
+            throw new InvalidOrderTransitionException(id, status, OrderStatus.CANCELLED);
+        }
         OrderStatus previous = status;
         transitionTo(OrderStatus.CANCELLED, now);
         this.cancellationReason = cleanReason;
