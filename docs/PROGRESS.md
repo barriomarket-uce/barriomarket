@@ -627,7 +627,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Despliegue:** `up.sh` crea el Secret MQTT de los dos servicios con un solo bucle. Por lectura, las NetworkPolicy actuales ya permiten llegar a Kafka, Redis, Mosquitto y `order-query-service`; se confirma en el próximo ciclo de QA. `awsAccess: false` hasta BM-47. No se aplicó nada en AWS.
   - **Validación local:**
     - `nx affected -t lint test integration-test build --base=origin/qa` en verde (3 proyectos). `tracking-service`: 57 pruebas unitarias y 8 de integración, cobertura de `domain` 100 % (32/32). Unitarias e integración también con `-race` en Linux, y go-arch-lint sin avisos.
-    - `test-kong-gateway.mjs`: 45/45. Con un plazo de inactividad de 1,5 s, el WebSocket con ping cada 0,5 s sigue abierto después de cuatro plazos; sin ping, Kong lo cierra a los 1,7 s.
+    - `test-kong-gateway.mjs`: 47/47. Con un plazo de inactividad de 1,5 s, el WebSocket con ping cada 0,5 s sigue abierto después de cuatro plazos; sin ping, Kong lo cierra a los 1,7 s.
     - E2E contra Compose (proyecto `bm46` aparte): 10/10 en 108 s; el caso nuevo (j) tarda 20,6 s, con 12 posiciones por cliente.
   - **Memoria** (`docker stats`, límite 128 MiB): 7,5 MiB al arrancar, 16–17 MiB con 100 conexiones y hasta 75 MiB con 1000, el máximo por réplica. La conexión 1001 se rechaza.
   - **Latencia vista por el cliente** (local, orientativa; la medición formal es BM-50): mediana de 2 ms en la E2E; p95 de 11 ms con 100 conexiones y 44 ms con 1000, con 50 posiciones por segundo.

@@ -56,7 +56,8 @@ ingress:
   paths:
     - path: /api/v1/tracking
       pathType: Prefix
-  methods: [POST]
+  # OPTIONS for the CORS preflight: no other route covers this path, so without it Kong answers 404
+  methods: [POST, OPTIONS]
   plugins: [bm-jwt, bm-claims, bm-rate-limit]
   cors:
     # Development front ends (Vite and Next.js dev servers).

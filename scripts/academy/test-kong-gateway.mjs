@@ -234,7 +234,7 @@ function declarativeConfig(commandPort, queryPort, trackingPort) {
         name: 'tracking-service',
         url: `http://host.docker.internal:${trackingPort}`,
         routes: [
-          { name: 'tracking', paths: ['/api/v1/tracking'], methods: ['POST'], strip_path: false, plugins: routePlugins },
+          { name: 'tracking', paths: ['/api/v1/tracking'], methods: ['POST', 'OPTIONS'], strip_path: false, plugins: routePlugins },
           { name: 'tracking-public', paths: ['~/ws/v1/tracking$'], methods: ['GET'], strip_path: false, plugins: publicPlugins },
         ],
       },
@@ -376,6 +376,18 @@ async function run() {
     const ticket = await fetch(ticketUrl, { method: 'POST', headers: { Authorization: `Bearer ${reader}`, 'X-User-Id': 'spoofed' } });
     const ticketBody = await ticket.json();
     check('tracking ticket with token -> tracking-service with the identity', ticketBody.service === 'tracking-service' && ticketBody.headers['x-user-id'] === sub);
+
+    const ticketPreflight = await fetch(ticketUrl, {
+      method: 'OPTIONS',
+      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization' },
+    });
+    check(
+      'CORS preflight of the tracking ticket',
+      ticketPreflight.status === 200 && ticketPreflight.headers.get('access-control-allow-origin') === CORS_ORIGIN,
+      `status ${ticketPreflight.status}`,
+    );
+    const plainOptions = await fetch(ticketUrl, { method: 'OPTIONS' });
+    check('OPTIONS of the ticket that is not a preflight, without token -> 401', plainOptions.status === 401, `status ${plainOptions.status}`);
 
     const spoofed = Object.fromEntries(IDENTITY_HEADERS.map((name) => [name, 'spoofed']));
     const ws = await upgrade('/ws/v1/tracking', {

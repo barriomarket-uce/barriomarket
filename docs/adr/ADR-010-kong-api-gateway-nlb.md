@@ -49,9 +49,10 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
   | Ingress | Path | Métodos | Plugins |
   |---|---|---|---|
-  | `tracking-service` | `/api/v1/tracking` (Prefix) | `POST` | `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS |
+  | `tracking-service` | `/api/v1/tracking` (Prefix) | `POST`, `OPTIONS` | `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS |
   | `tracking-service-public` | `/ws/v1/tracking` (Exact) | `GET` | `bm-strip-identity`, `bm-rate-limit` |
 
+  - **`OPTIONS` en la ruta protegida:** ninguna otra ruta cubre `/api/v1/tracking`, así que sin ese método Kong responde 404 al *preflight* CORS y el navegador no pide el ticket. Un `OPTIONS` sin token que no sea un *preflight* recibe 401.
   - **`bm-strip-identity`** (`request-transformer`) borra `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope`. En una ruta protegida las reemplaza `bm-claims`; aquí, sin este plugin, llegarían las que invente el cliente.
   - **El esquema del chart lo exige:** una ruta pública sin `bm-strip-identity`, o con `bm-jwt` o `bm-claims`, no renderiza.
   - `bm-rate-limit` cuenta las aperturas, no los mensajes de una conexión abierta.
