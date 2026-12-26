@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { asStore, cancelButton, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
 import { expect, signIn, test } from './fixtures';
 
 async function seriousProblems(page: Page) {
@@ -22,12 +23,56 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await seriousProblems(page)).toEqual([]);
     });
 
-    test('the zone and /acceso-denegado', async ({ page }) => {
-      await signIn(page, 'demo-customer');
+    test('the zone of the store and /acceso-denegado', async ({ page }) => {
+      await signIn(page, 'demo-owner');
       await expect(page.getByRole('heading', { name: 'Tu sesión' })).toBeVisible();
       expect(await seriousProblems(page)).toEqual([]);
-      await page.goto('/comercio');
+      await page.goto('/cliente');
       await expect(page.getByText('Acceso denegado', { exact: true })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+    });
+
+    test('store with products in the cart, product sheet, cart and checkout', async ({ page }) => {
+      await openStore(page);
+      await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();
+      await expect(page.getByRole('link', { name: isPhone(page) ? /Ver carrito/ : /^Ir a pagar/ })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.getByRole('button', { name: /^Café pasado/ }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.goto('/cliente/carrito');
+      await page.getByRole('button', { name: 'Vaciar' }).click();
+      await expect(page.getByRole('heading', { name: 'Tu carrito está vacío' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.getByRole('button', { name: 'Deshacer' }).click();
+      await expect(page.getByRole('link', { name: /^Ir a pagar/ })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.goto('/cliente');
+      await goToCheckout(page);
+      await page.route('**/api/v1/orders', (route) => route.abort());
+      await orderButton(page).click();
+      await expect(page.getByRole('button', { name: 'Volver a intentar' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+    });
+
+    test('order, cancel dialog, detail and history', async ({ page }) => {
+      await openStore(page);
+      await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();
+      await goToCheckout(page);
+      await orderButton(page).click();
+      await expect(cancelButton(page)).toBeVisible(NEXT_READ);
+      expect(await seriousProblems(page)).toEqual([]);
+      await cancelButton(page).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Tarda mucho' }).click();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.getByRole('dialog').getByRole('button', { name: 'Volver' }).click();
+      const id = new URL(page.url()).searchParams.get('id') ?? '';
+      await asStore(id, 'pay', ['reject', 'Se nos acabó el pan']);
+      await expect(page.getByText('La tienda rechazó tu pedido')).toBeVisible(NEXT_READ);
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.getByRole('link', { name: 'Volver' }).click();
+      await expect(page.getByRole('region', { name: 'Anteriores' })).toBeVisible();
       expect(await seriousProblems(page)).toEqual([]);
     });
 

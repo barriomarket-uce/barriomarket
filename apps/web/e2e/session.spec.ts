@@ -3,8 +3,7 @@ import { expect, fillSignIn, signIn, test } from './fixtures';
 test('a customer signs in and sees the customer zone', async ({ page }) => {
   await signIn(page, 'demo-customer', '/');
   await expect(page).toHaveURL('/cliente');
-  await expect(page.getByRole('main')).toContainText('demo-customer');
-  await expect(page.getByRole('main')).toContainText('cliente');
+  await expect(page.getByRole('heading', { name: 'Panadería La Espiga' })).toBeVisible();
 });
 
 test('a customer who opens the merchant zone sees "Acceso denegado"', async ({ page }) => {
@@ -39,9 +38,9 @@ test('a courier gets the explanation and can only sign out', async ({ page }) =>
 
 test('a reload keeps the session, and signing out ends it', async ({ page }) => {
   await signIn(page, 'demo-customer');
-  await expect(page.getByRole('heading', { name: 'Tu sesión' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Panadería La Espiga' })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Tu sesión' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Panadería La Espiga' })).toBeVisible();
 
   const storage = () => page.evaluate(() => [Object.keys(sessionStorage), Object.keys(localStorage), document.cookie]);
   expect(await storage()).toEqual([['bm.refresh-token'], [], '']);
