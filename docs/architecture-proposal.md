@@ -337,7 +337,9 @@ Figura 3 — Secuencia HU-01: order-ready-topic (Kafka Strimzi) → fleet-dispat
 
 **Criterio Gherkin:** *Given* un repartidor en ruta con pedido IN\_TRANSIT, *When* su app emite coordenadas cada 5 s por MQTT, *Then* el servicio de Tracking las retransmite inmediatamente al cliente por WebSocket, *And* un proceso secundario guarda el historial de forma asíncrona en NoSQL.
 
-**Implementación (BM-46):** el cliente pide un ticket de un solo uso (`POST /api/v1/tracking/orders/{orderId}/tickets`) y abre con él `GET /ws/v1/tracking` a través de Kong. Lo obtienen el cliente dueño del pedido y el personal de su tienda. Recibe la última posición guardada, cada posición nueva y un aviso al terminar el viaje. Las posiciones pasan entre réplicas por Redis Pub/Sub (ADR-006). El historial en DynamoDB llega en BM-47.
+**Implementación (BM-46):** el cliente pide un ticket de un solo uso (`POST /api/v1/tracking/orders/{orderId}/tickets`) y abre con él `GET /ws/v1/tracking` a través de Kong. Lo obtienen el cliente dueño del pedido y el personal de su tienda. Recibe la última posición guardada, cada posición nueva y un aviso al terminar el viaje. Las posiciones pasan entre réplicas por Redis Pub/Sub (ADR-006).
+
+**Historial (BM-47):** cada posición aceptada se guarda en DynamoDB en segundo plano, por lotes, sin retrasar la transmisión en vivo. Las mismas personas consultan el recorrido con `GET /api/v1/tracking/orders/{orderId}/track`, durante el viaje y después de la entrega. Los puntos se conservan 30 días (ADR-004).
 
 
 Figura 4 — Secuencia HU-02: telemetría MQTT → tracking-service → WebSocket al cliente y escritura asíncrona en DynamoDB bm-tracking-history.
@@ -1055,7 +1057,7 @@ Cada rol recibe USAGE y CREATE solo sobre su esquema, con search\_path fijado y 
 | order\_read | Índice (tenant\_id, status) e índice GIN para búsqueda por texto |
 | Kafka order-ready-topic | Clave tenant\_id (orden por comercio); pocas particiones; replication.factor=1 y min.insync.replicas=1 porque Strimzi ejecuta 1 broker KRaft (Anexo C.5.1) |
 | Redis Geo | Clave por ciudad y tipo: couriers:available:{city}:{vehicle}, en Redis standalone (sin sharding) |
-| DynamoDB bm-tracking-history | PK tripId, SK ts (epoch ms); GSI courierId-ts para auditoría |
+| DynamoDB bm-tracking-history | PK tripId, SK ts (epoch ms), TTL expiresAt a 30 días. Sin índices secundarios: el historial no guarda el repartidor (BM-47) |
 
 ## 7.3 Estrategia de Backups Automáticos (REQ-24)
 
@@ -3331,7 +3333,8 @@ pdb:
   - `redis:7.4-alpine`.
   - Healthchecks en todos los servicios.
 - **Perfil `apps`:** solo `order-command-service` (`SPRING_PROFILES_ACTIVE=local`, `mem_limit` 512m, puerto de host 8081).
-- **Pendiente:** RabbitMQ, Mosquitto, DynamoDB Local y Mailpit, y los perfiles `edge` y `observability`, se agregan cuando llegue su primer consumidor.
+- **DynamoDB Local (BM-47):** `amazon/dynamodb-local:3.3.2`, en memoria y con `-sharedDb`; sin esa opción cada credencial y región ve sus propias tablas. El trabajo `dynamodb-init` (`amazon/aws-cli:2.44.8`) crea `bm-tracking-history` con la clave y el TTL de Terraform, y una prueba de `tracking-service` falla si las dos definiciones difieren. Credenciales ficticias.
+- **Pendiente:** RabbitMQ y Mailpit, y los perfiles `edge` y `observability`, se agregan cuando llegue su primer consumidor.
 
 **docker-compose.yml**
 
