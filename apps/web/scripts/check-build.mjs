@@ -1,21 +1,46 @@
-// Fails the build when out/ has something of development: the server screen or the key of its address.
+// Fails the build when out/ has something of development (the server screen or the key of its address), or when a
+// page that has no map loads Leaflet, or when the address of the map is in more than one place.
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const OUT = new URL('../out/', import.meta.url);
+const OUT = fileURLToPath(new URL('../out/', import.meta.url));
+const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const FORBIDDEN = ['bm.dev.server', 'Dirección de Kong'];
+const PAGE_WITH_MAP = 'cliente/pedido.html';
+const TILES = 'tile.openstreetmap.org';
 
-const files = readdirSync(OUT, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-const problems = files.flatMap((entry) => {
-  const path = join(entry.parentPath, entry.name);
-  if (entry.name.startsWith('servidor')) return [`${path}: development route`];
-  if (!/\.(html|js|txt|map)$/.test(entry.name)) return [];
-  const text = readFileSync(path, 'utf8');
-  return FORBIDDEN.filter((mark) => text.includes(mark)).map((mark) => `${path}: contains "${mark}"`);
-});
+const filesOf = (directory) =>
+  readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(directory, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+
+const files = filesOf(OUT);
+const texts = new Map(
+  files.filter((path) => /\.(html|js|txt|map)$/.test(path)).map((path) => [path, readFileSync(join(OUT, path), 'utf8')]),
+);
+const problems = files.filter((path) => basename(path).startsWith('servidor')).map((path) => `${path}: development route`);
+for (const [path, text] of texts) {
+  for (const mark of FORBIDDEN) if (text.includes(mark)) problems.push(`${path}: contains "${mark}"`);
+}
 if (files.length === 0) problems.push('out/ is empty');
+
+// Leaflet is in a file of its own. A page may name it only through its scripts, to load it later
+const scripts = [...texts].filter(([path]) => path.endsWith('.js'));
+const leaflet = scripts.filter(([, text]) => text.includes('leaflet-container')).map(([path]) => basename(path));
+if (leaflet.length === 0) problems.push('Leaflet is not in out/: this check needs another mark');
+const loaders = scripts.filter(([, text]) => leaflet.some((name) => text.includes(name))).map(([path]) => basename(path));
+for (const [path, text] of texts) {
+  if (!path.endsWith('.html')) continue;
+  if (leaflet.some((name) => text.includes(name))) problems.push(`${path}: loads Leaflet from the start`);
+  if (path !== PAGE_WITH_MAP && loaders.some((name) => text.includes(name))) problems.push(`${path}: it has no map and can load Leaflet`);
+}
+
+const withTiles = filesOf(SRC).filter((path) => !/\.test\.tsx?$/.test(path) && readFileSync(join(SRC, path), 'utf8').includes(TILES));
+if (withTiles.join() !== 'map/tiles.ts') problems.push(`The address of the map must be only in src/map/tiles.ts, and it is in: ${withTiles.join(', ')}`);
+
 if (problems.length > 0) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`Build checked: ${files.length} files, nothing of development`);
+console.log(`Build checked: ${files.length} files, nothing of development, and Leaflet only for ${PAGE_WITH_MAP}`);
