@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://barriomarket.ec/contracts/ws/tracking.schema.json",
+  "title": "TrackingMessage",
+  "description": "Message sent by tracking-service to the client on GET /ws/v1/tracking, subprotocol bm.tracking.v1 (one JSON object per text frame).",
+  "oneOf": [{ "$ref": "#/$defs/position" }, { "$ref": "#/$defs/ended" }],
+  "$defs": {
+    "position": {
+      "type": "object",
+      "description": "Position of the courier while the order is IN_TRANSIT. ts always increases within a connection.",
+      "required": ["type", "orderId", "tripId", "lat", "lon", "ts"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "position" },
+        "orderId": { "type": "string", "minLength": 1 },
+        "tripId": { "type": "string", "minLength": 1 },
+        "lat": { "type": "number", "minimum": -90, "maximum": 90, "description": "Latitude (WGS84)" },
+        "lon": { "type": "number", "minimum": -180, "maximum": 180, "description": "Longitude (WGS84)" },
+        "ts": { "type": "integer", "minimum": 0, "description": "Time of the courier device, epoch milliseconds" },
+        "speed": { "type": "number", "minimum": 0, "description": "Speed in km/h; absent when the device does not report it" },
+        "heading": { "type": "number", "minimum": 0, "maximum": 360, "description": "Heading in degrees; absent when the device does not report it" }
+      }
+    },
+    "ended": {
+      "type": "object",
+      "description": "The trip finished. It is the last message; the server then closes with code 1000.",
+      "required": ["type", "orderId", "tripId"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ended" },
+        "orderId": { "type": "string", "minLength": 1 },
+        "tripId": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

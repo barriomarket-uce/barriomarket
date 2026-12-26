@@ -41,8 +41,14 @@ All payloads are UTF-8 JSON. `{courierId}` is the courier identifier; it must no
   - `$share/fleet-dispatch-engine/couriers/+/offer-responses`
   - `$share/fleet-dispatch-engine/couriers/+/trip-events`
 
-  Other services (for example tracking-service) use their own share group name and receive their
-  own copy.
+  Other services use their own share group name and receive their own copy. tracking-service subscribes to
+  `$share/tracking-service/couriers/+/telemetry`.
+- **Live positions:** tracking-service takes the courier id from the topic. It forwards a position to the
+  customer only while the courier has a trip in transit, and otherwise drops it. It also drops a position whose
+  `ts` is not later than the last one of the trip, or is more than 1 minute ahead of the server. The app must send
+  `ts` from a synchronized clock: the latency of the tracking is measured from it.
+- **Shared credentials:** every app uses the same MQTT user, so the broker does not prevent an app from publishing
+  on the topics of another courier.
 - **Fee:** `fee` is optional until pricing provides a courier fee; the app must not require it.
 
 ## Versioning
