@@ -1,0 +1,132 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"log/slog"
+	"sync"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+
+	"github.com/barriomarket/tracking-service/internal/adapters/httpserver"
+	"github.com/barriomarket/tracking-service/internal/adapters/kafka"
+	"github.com/barriomarket/tracking-service/internal/adapters/mqtt"
+	"github.com/barriomarket/tracking-service/internal/adapters/orderquery"
+	"github.com/barriomarket/tracking-service/internal/adapters/redisstore"
+	"github.com/barriomarket/tracking-service/internal/adapters/system"
+	"github.com/barriomarket/tracking-service/internal/adapters/ws"
+	"github.com/barriomarket/tracking-service/internal/app"
+)
+
+// service is the wired service: adapters, use cases and background loops.
+type service struct {
+	log      *slog.Logger
+	registry *prometheus.Registry
+	hub      *app.Hub
+	server   *httpserver.Server
+	mqtt     *mqtt.Client
+	consumer *kafka.FleetEventsConsumer
+
+	cancel  context.CancelFunc
+	loops   sync.WaitGroup
+	closers []func() // run in reverse order on Stop
+}
+
+// startService wires every adapter and starts the loops. It does not wait for the dependencies: the
+// clients connect on their own and the readiness tells when Redis works.
+func startService(ctx context.Context, cfg config, log *slog.Logger) (_ *service, err error) {
+	s := &service{log: log, registry: prometheus.NewRegistry()}
+	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	s.cancel = cancel
+	defer func() {
+		if err != nil {
+			s.Stop(ctx)
+		}
+	}()
+	s.registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	metrics := httpserver.NewMetrics(s.registry)
+	clock := system.Clock{}
+
+	// ---- Outbound adapters
+	rdb := redisstore.NewClient(cfg.RedisAddr)
+	s.closers = append(s.closers, func() { _ = rdb.Close() })
+	store := redisstore.New(rdb)
+	orders, err := orderquery.New(cfg.OrderQueryURL, cfg.OrderQueryTimeout, s.registry)
+	if err != nil {
+		return nil, err
+	}
+	s.closers = append(s.closers, orders.Close)
+
+	// ---- Use cases
+	trips := app.NewTripService(store)
+	telemetry := app.NewTelemetryService(store, clock, metrics)
+	tickets := app.NewTicketService(orders, store, store, clock, rand.Reader, metrics)
+	s.hub = app.NewHub(store, store, clock, metrics, cfg.MaxConnections, log)
+
+	// ---- Inbound adapters
+	s.server = httpserver.New(cfg.HTTPAddr, tickets, ws.NewHandler(cfg.WebSocket, s.hub, log), s.registry,
+		[]httpserver.Check{{Name: "redis", Ping: store.Ping}, {Name: "live-feed", Ping: s.hub.Ready}}, log)
+	if err := s.server.Start(); err != nil {
+		s.server = nil
+		return nil, err
+	}
+	client, err := mqtt.New(mqtt.Config{
+		URL: cfg.MQTTURL, Username: cfg.MQTTUsername, Password: cfg.MQTTPassword, Workers: cfg.MQTTWorkers,
+	}, telemetry, metrics, metrics.Dependency("mqtt"), log)
+	if err != nil {
+		return nil, err
+	}
+	if err := client.Start(ctx); err != nil {
+		return nil, err
+	}
+	s.mqtt = client
+	serde, err := kafka.NewSerde(cfg.SchemaRegistryURL)
+	if err != nil {
+		return nil, err
+	}
+	if s.consumer, err = kafka.NewFleetEventsConsumer(kafka.DefaultConsumerConfig(cfg.KafkaBrokers), serde, trips,
+		s.registry, metrics.Dependency("kafka"), log); err != nil {
+		return nil, err
+	}
+
+	feed := redisstore.NewFeed(rdb, cfg.Feed, s.hub, log)
+	for _, loop := range []func(context.Context){feed.Run, s.consumer.Run, s.consumer.WatchBrokers} {
+		s.loops.Add(1)
+		go func() {
+			defer s.loops.Done()
+			loop(loopCtx)
+		}()
+	}
+	log.Info("tracking-service started", "http", s.server.Addr(), "maxConnections", cfg.MaxConnections)
+	return s, nil
+}
+
+// Stop shuts down in order: the clients are sent to another replica (1001), then the HTTP server, MQTT
+// and Kafka stop, and the connections to Redis close last. It also cleans up a failed start.
+func (s *service) Stop(ctx context.Context) {
+	if s.hub != nil {
+		if err := s.hub.Shutdown(ctx); err != nil {
+			s.log.Warn("some tracking clients did not leave in time", "error", err)
+		}
+	}
+	if s.server != nil {
+		if err := s.server.Shutdown(ctx); err != nil {
+			s.log.Warn("http shutdown", "error", err)
+		}
+	}
+	if s.mqtt != nil {
+		if err := s.mqtt.Close(ctx); err != nil {
+			s.log.Warn("mqtt disconnect", "error", err)
+		}
+	}
+	s.cancel()
+	s.loops.Wait()
+	if s.consumer != nil {
+		s.consumer.Close()
+	}
+	for i := len(s.closers) - 1; i >= 0; i-- {
+		s.closers[i]()
+	}
+	s.log.Info("stopped")
+}
