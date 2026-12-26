@@ -4,6 +4,8 @@ import ec.barriomarket.orderquery.domain.fact.OrderFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderAcceptedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCancelledFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCreatedFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderDeliveredFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderInTransitFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderPaidFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderReadyForPickupFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderRejectedFact;
@@ -30,7 +32,8 @@ import java.util.Objects;
  * </ol>
  * The visible status is derived: ASSIGNED when the order side says READY_FOR_PICKUP and a courier is
  * assigned, otherwise the order-side status. A CANCELLED or REJECTED order never becomes ASSIGNED, and
- * a CourierAssigned that arrives before OrderReadyForPickup shows up once the latter arrives.
+ * a CourierAssigned that arrives before OrderReadyForPickup shows up once the latter arrives. IN_TRANSIT
+ * and DELIVERED come from the order side; the trip and the courier stay visible in both.
  */
 public final class OrderView {
 
@@ -63,6 +66,8 @@ public final class OrderView {
     private Instant cancelledAt;
     private Instant rejectedAt;
     private Instant assignedAt;
+    private Instant inTransitAt;
+    private Instant deliveredAt;
     private Instant updatedAt;
 
     private OrderView(Snapshot s) {
@@ -92,6 +97,8 @@ public final class OrderView {
         this.cancelledAt = s.cancelledAt();
         this.rejectedAt = s.rejectedAt();
         this.assignedAt = s.assignedAt();
+        this.inTransitAt = s.inTransitAt();
+        this.deliveredAt = s.deliveredAt();
         this.updatedAt = Objects.requireNonNull(s.updatedAt(), "updatedAt");
     }
 
@@ -99,7 +106,7 @@ public final class OrderView {
     public static OrderView partial(String orderId, String tenantId, Instant now) {
         return new OrderView(new Snapshot(orderId, tenantId, null, null, null, NO_VERSION, null, null, null, null,
                 null, null, null, null, null, null, null, NO_VERSION, null, null, null, null, null, null, null, null,
-                now));
+                null, null, now));
     }
 
     public static OrderView restore(Snapshot snapshot) {
@@ -165,6 +172,16 @@ public final class OrderView {
                     dropoff = f.dropoff();
                 }
                 yield missing || route;
+            }
+            case OrderInTransitFact f -> {
+                boolean missing = inTransitAt == null;
+                inTransitAt = missing ? f.occurredAt() : inTransitAt;
+                yield missing;
+            }
+            case OrderDeliveredFact f -> {
+                boolean missing = deliveredAt == null;
+                deliveredAt = missing ? f.occurredAt() : deliveredAt;
+                yield missing;
             }
             case OrderCancelledFact f -> {
                 boolean missing = cancelledAt == null;
@@ -234,6 +251,8 @@ public final class OrderView {
             case OrderPaidFact f -> ReadStatus.PAID;
             case OrderAcceptedFact f -> ReadStatus.ACCEPTED;
             case OrderReadyForPickupFact f -> ReadStatus.READY_FOR_PICKUP;
+            case OrderInTransitFact f -> ReadStatus.IN_TRANSIT;
+            case OrderDeliveredFact f -> ReadStatus.DELIVERED;
             case OrderCancelledFact f -> ReadStatus.CANCELLED;
             case OrderRejectedFact f -> ReadStatus.REJECTED;
         };
@@ -267,7 +286,7 @@ public final class OrderView {
         return new Snapshot(orderId, tenantId, customerId, status, orderStatus, orderVersion, currency, lines,
                 deliveryFee, discount, total, pickup, dropoff, cancellationReason, rejectionReason, tripId, courierId,
                 tripVersion, dispatchFailure, createdAt, paidAt, acceptedAt, readyAt, cancelledAt, rejectedAt,
-                assignedAt, updatedAt);
+                assignedAt, inTransitAt, deliveredAt, updatedAt);
     }
 
     /** Every column of the row, for persistence and for the API. */
@@ -277,6 +296,6 @@ public final class OrderView {
                            String cancellationReason, String rejectionReason, String tripId, String courierId,
                            long tripVersion, DispatchFailure dispatchFailure, Instant createdAt, Instant paidAt,
                            Instant acceptedAt, Instant readyAt, Instant cancelledAt, Instant rejectedAt,
-                           Instant assignedAt, Instant updatedAt) {
+                           Instant assignedAt, Instant inTransitAt, Instant deliveredAt, Instant updatedAt) {
     }
 }

@@ -3,6 +3,8 @@ package ec.barriomarket.orderquery.domain.model;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderAcceptedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCancelledFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCreatedFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderDeliveredFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderInTransitFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderPaidFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderReadyForPickupFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderRejectedFact;
@@ -12,7 +14,7 @@ import ec.barriomarket.orderquery.domain.fact.TripFact.DispatchFailedFact;
 import java.time.Instant;
 import java.util.List;
 
-/** The events of one order (versions 0 to 4 as order-command-service publishes them) and of its trip. */
+/** The events of one order (versions as order-command-service publishes them) and of its trip. */
 public final class Facts {
 
     public static final String ORDER = "8f3c2a10-5b7e-4c1d-9a2f-0e6b1d3c4a5f";
@@ -43,6 +45,15 @@ public final class Facts {
 
     public static OrderReadyForPickupFact ready() {
         return new OrderReadyForPickupFact(3, T0.plusSeconds(3), PICKUP, DROPOFF);
+    }
+
+    /** Version 4 is ASSIGNED on the write side, which publishes no event. */
+    public static OrderInTransitFact inTransit() {
+        return new OrderInTransitFact(5, T0.plusSeconds(8));
+    }
+
+    public static OrderDeliveredFact delivered() {
+        return new OrderDeliveredFact(6, T0.plusSeconds(9));
     }
 
     public static OrderCancelledFact cancelled(long version) {

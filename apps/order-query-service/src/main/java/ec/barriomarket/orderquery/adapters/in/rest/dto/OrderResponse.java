@@ -33,6 +33,8 @@ public record OrderResponse(
         Instant cancelledAt,
         Instant rejectedAt,
         Instant assignedAt,
+        @Schema(description = "When the courier picked the order up; null until IN_TRANSIT") Instant inTransitAt,
+        @Schema(description = "When the courier delivered the order; null until DELIVERED") Instant deliveredAt,
         @Schema(description = "Last change of this projection") Instant updatedAt) {
 
     public static OrderResponse from(OrderView view) {
@@ -42,6 +44,6 @@ public record OrderResponse(
                 s.discount(), s.total(), GeoPointResponse.from(s.pickup()), GeoPointResponse.from(s.dropoff()),
                 s.courierId(), s.tripId(), DispatchFailureResponse.from(s.dispatchFailure()),
                 s.cancellationReason(), s.rejectionReason(), s.createdAt(), s.paidAt(), s.acceptedAt(), s.readyAt(),
-                s.cancelledAt(), s.rejectedAt(), s.assignedAt(), s.updatedAt());
+                s.cancelledAt(), s.rejectedAt(), s.assignedAt(), s.inTransitAt(), s.deliveredAt(), s.updatedAt());
     }
 }

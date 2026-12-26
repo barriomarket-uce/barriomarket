@@ -52,6 +52,18 @@ public sealed interface OrderFact extends ProjectionFact {
         }
     }
 
+    record OrderInTransitFact(long orderVersion, Instant occurredAt) implements OrderFact {
+        public OrderInTransitFact {
+            Objects.requireNonNull(occurredAt, "occurredAt");
+        }
+    }
+
+    record OrderDeliveredFact(long orderVersion, Instant occurredAt) implements OrderFact {
+        public OrderDeliveredFact {
+            Objects.requireNonNull(occurredAt, "occurredAt");
+        }
+    }
+
     record OrderCancelledFact(long orderVersion, Instant occurredAt, String reason) implements OrderFact {
         public OrderCancelledFact {
             Objects.requireNonNull(occurredAt, "occurredAt");

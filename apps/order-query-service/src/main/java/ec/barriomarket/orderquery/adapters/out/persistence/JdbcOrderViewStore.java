@@ -37,7 +37,7 @@ public class JdbcOrderViewStore implements OrderViewStore {
             discount, total, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, cancellation_reason,
             rejection_reason, trip_id, courier_id, trip_version, dispatch_failure_reason, dispatch_offers_made,
             dispatch_failed_at, created_at, paid_at, accepted_at, ready_at, cancelled_at, rejected_at, assigned_at,
-            updated_at""";
+            in_transit_at, delivered_at, updated_at""";
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
@@ -100,6 +100,8 @@ public class JdbcOrderViewStore implements OrderViewStore {
         params.put("cancelledAt", timestamp(s.cancelledAt()));
         params.put("rejectedAt", timestamp(s.rejectedAt()));
         params.put("assignedAt", timestamp(s.assignedAt()));
+        params.put("inTransitAt", timestamp(s.inTransitAt()));
+        params.put("deliveredAt", timestamp(s.deliveredAt()));
         params.put("updatedAt", Timestamp.from(s.updatedAt()));
         jdbc.sql("""
                         UPDATE orders SET customer_id = :customerId, status = :status, order_status = :orderStatus,
@@ -112,7 +114,8 @@ public class JdbcOrderViewStore implements OrderViewStore {
                             dispatch_failure_reason = :failureReason, dispatch_offers_made = :offersMade,
                             dispatch_failed_at = :failedAt, created_at = :createdAt, paid_at = :paidAt,
                             accepted_at = :acceptedAt, ready_at = :readyAt, cancelled_at = :cancelledAt,
-                            rejected_at = :rejectedAt, assigned_at = :assignedAt, updated_at = :updatedAt
+                            rejected_at = :rejectedAt, assigned_at = :assignedAt,
+                            in_transit_at = :inTransitAt, delivered_at = :deliveredAt, updated_at = :updatedAt
                         WHERE order_id = :orderId
                         """)
                 .params(params)
@@ -194,6 +197,8 @@ public class JdbcOrderViewStore implements OrderViewStore {
                 instant(rs, "cancelled_at"),
                 instant(rs, "rejected_at"),
                 instant(rs, "assigned_at"),
+                instant(rs, "in_transit_at"),
+                instant(rs, "delivered_at"),
                 instant(rs, "updated_at")));
     }
 

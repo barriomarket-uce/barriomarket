@@ -4,6 +4,8 @@ import ec.barriomarket.order.events.v1.OrderLineItem;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderAcceptedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCancelledFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCreatedFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderDeliveredFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderInTransitFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderPaidFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderReadyForPickupFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderRejectedFact;
@@ -49,6 +51,8 @@ class ProjectionEventMapperTest {
         assertThat(map(AvroEvents.accepted("o", "t", AT)).fact()).isEqualTo(new OrderAcceptedFact(2, AT));
         assertThat(map(AvroEvents.ready("o", "t", AT)).fact()).isEqualTo(new OrderReadyForPickupFact(3, AT,
                 new GeoPoint(-0.1807, -78.4678), new GeoPoint(-0.19, -78.48)));
+        assertThat(map(AvroEvents.inTransit("o", "t", AT)).fact()).isEqualTo(new OrderInTransitFact(5, AT));
+        assertThat(map(AvroEvents.delivered("o", "t", AT)).fact()).isEqualTo(new OrderDeliveredFact(6, AT));
         assertThat(map(AvroEvents.cancelled("o", "t", 2, AT)).fact())
                 .isEqualTo(new OrderCancelledFact(2, AT, "changed my mind"));
         assertThat(map(AvroEvents.rejected("o", "t", AT)).fact())
@@ -61,6 +65,12 @@ class ProjectionEventMapperTest {
                 .isEqualTo(new CourierAssignedFact("trip-o", "courier-1", 2, AT));
         assertThat(map(AvroEvents.dispatchFailed("o", "t", AT)).fact())
                 .isEqualTo(new DispatchFailedFact("trip-o", "NO_COURIER_AVAILABLE", 0, 1, AT));
+    }
+
+    @Test
+    void theProgressOfTheTripIsTakenFromTheOrderSide() {
+        assertThat(ProjectionEventMapper.toCommand(AvroEvents.tripStarted("o", "t", "courier-1", AT))).isEmpty();
+        assertThat(ProjectionEventMapper.toCommand(AvroEvents.tripCompleted("o", "t", "courier-1", AT))).isEmpty();
     }
 
     @Test

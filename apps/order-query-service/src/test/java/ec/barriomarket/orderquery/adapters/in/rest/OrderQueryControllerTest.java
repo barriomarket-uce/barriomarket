@@ -104,7 +104,9 @@ class OrderQueryControllerTest {
                 .andExpect(jsonPath("$.cancellationReason").value("the cancellation reason"))
                 .andExpect(jsonPath("$.rejectionReason").value("the rejection reason"))
                 .andExpect(jsonPath("$.cancelledAt").value(Snapshots.CANCELLED_AT.toString()))
-                .andExpect(jsonPath("$.rejectedAt").value(Snapshots.REJECTED_AT.toString()));
+                .andExpect(jsonPath("$.rejectedAt").value(Snapshots.REJECTED_AT.toString()))
+                .andExpect(jsonPath("$.inTransitAt").value(Snapshots.IN_TRANSIT_AT.toString()))
+                .andExpect(jsonPath("$.deliveredAt").value(Snapshots.DELIVERED_AT.toString()));
     }
 
     @Test
