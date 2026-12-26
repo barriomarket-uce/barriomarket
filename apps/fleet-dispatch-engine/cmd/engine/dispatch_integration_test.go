@@ -45,7 +45,7 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	if err := env.pool.QueryRow(ctx, "SELECT version, dirty FROM fleet.schema_migrations").Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 || dirty {
+	if version != 4 || dirty {
 		t.Fatalf("schema_migrations version=%d dirty=%v", version, dirty)
 	}
 	rows, err := env.pool.Query(ctx, `SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'fleet' ORDER BY 1`)
@@ -60,14 +60,14 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 		}
 		owners[table] = owner
 	}
-	for _, table := range []string{"trips", "trip_offers", "outbox_events", "schema_migrations"} {
+	for _, table := range []string{"trips", "trip_offers", "order_cancellations", "outbox_events", "schema_migrations"} {
 		if owners[table] != "svc_fleet" {
 			t.Errorf("table fleet.%s owner %q, want svc_fleet", table, owners[table])
 		}
 	}
 
 	// Migrations are idempotent: a second run (another replica) changes nothing.
-	if v, err := postgres.Migrate(env.db); err != nil || v != 3 {
+	if v, err := postgres.Migrate(env.db); err != nil || v != 4 {
 		t.Fatalf("second migration: version %d err %v", v, err)
 	}
 

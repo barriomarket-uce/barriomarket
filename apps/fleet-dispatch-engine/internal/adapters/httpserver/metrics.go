@@ -34,7 +34,7 @@ func NewDispatchMetrics(reg prometheus.Registerer) *DispatchMetrics {
 		}),
 		offers: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dispatch_offers_total",
-			Help: "Offers by outcome (accepted, rejected, expired).",
+			Help: "Offers by outcome (accepted, rejected, expired, cancelled).",
 		}, []string{"outcome"}),
 		failed: f.NewCounter(prometheus.CounterOpts{
 			Name: "dispatch_trips_failed_total",
@@ -45,7 +45,7 @@ func NewDispatchMetrics(reg prometheus.Registerer) *DispatchMetrics {
 			Help: "OrderReadyForPickup events ignored because the order already has a trip.",
 		}),
 	}
-	for _, o := range []domain.OfferOutcome{domain.OfferAccepted, domain.OfferRejected, domain.OfferExpired} {
+	for _, o := range []domain.OfferOutcome{domain.OfferAccepted, domain.OfferRejected, domain.OfferExpired, domain.OfferCancelled} {
 		m.offers.WithLabelValues(label(o))
 	}
 	return m
@@ -59,6 +59,8 @@ func label(o domain.OfferOutcome) string {
 		return "rejected"
 	case domain.OfferExpired:
 		return "expired"
+	case domain.OfferCancelled:
+		return "cancelled"
 	default:
 		return "other"
 	}

@@ -15,6 +15,9 @@ var _ ports.TripEventUseCase = (*DispatchService)(nil)
 // are stored in one transaction. The courier is released in Redis after the commit: if that fails,
 // the error makes the caller retry, and the next attempt (or the app sending the delivery again)
 // finds the trip DELIVERED and only repeats the release.
+//
+// The app is not told about a cancellation, so the courier keeps reporting a cancelled trip. Those
+// events change nothing, but they repeat the release in case it failed (releaseIfCancelled).
 func (s *DispatchService) HandleTripEvent(ctx context.Context, courierID, tripID string, event domain.TripEvent) error {
 	var (
 		applied bool
@@ -55,6 +58,7 @@ func (s *DispatchService) HandleTripEvent(ctx context.Context, courierID, tripID
 			return nil
 		case errors.Is(err, domain.ErrNotAssignedCourier) || errors.Is(err, domain.ErrInvalidTransition):
 			s.Log.Warn("trip event ignored", append(ref.attrs(courierID), "event", event, "status", trip.Status, "reason", err)...)
+			release = trip.Status == domain.TripCancelled && trip.CourierID == courierID
 			return nil
 		case err != nil:
 			return err

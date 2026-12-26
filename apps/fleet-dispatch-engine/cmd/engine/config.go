@@ -13,6 +13,7 @@ import (
 // config is read from the environment (Helm values and Secrets in EKS, Compose locally).
 type config struct {
 	HTTPAddr string
+	GRPCAddr string
 	LogLevel slog.Level
 
 	DBHost     string
@@ -104,6 +105,7 @@ func loadConfig() (config, error) {
 	r := &envReader{}
 	c := config{
 		HTTPAddr: r.str("HTTP_ADDR", ":8080"),
+		GRPCAddr: r.str("GRPC_ADDR", ":9090"),
 
 		DBHost:     r.required("DB_HOST"),
 		DBPort:     r.integer("DB_PORT", 5432),

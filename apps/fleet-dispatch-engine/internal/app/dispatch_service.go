@@ -71,7 +71,7 @@ type Deps struct {
 }
 
 // DispatchService implements HU-01: DispatchUseCase, OfferResponseUseCase and
-// OfferExpiryUseCase.
+// OfferExpiryUseCase. TripEventUseCase and TripControlUseCase are in their own files.
 type DispatchService struct {
 	Deps
 	cfg     DispatchConfig
@@ -104,14 +104,32 @@ func (s *DispatchService) WithScoreFunc(fn domain.ScoreFunc) *DispatchService {
 // HandleOrderReady creates the trip and offers it to the best candidate within the dispatch
 // budget. If the budget runs out, or no courier can be locked right now, the trip stays in
 // SEARCHING and the reaper resumes it: the event is still considered processed.
+//
+// The order may have been cancelled before this event arrived. The creation and CancelTrip take the
+// same lock by order, so either the cancellation finds the trip or this finds the cancellation.
 func (s *DispatchService) HandleOrderReady(ctx context.Context, evt ports.OrderReady) error {
 	trip, err := domain.NewTrip(s.IDs.NewID(), evt.OrderID, evt.TenantID, evt.Pickup, evt.Dropoff, s.Clock.Now())
 	if err != nil {
 		return fmt.Errorf("%w: order %s: %v", ports.ErrInvalidEvent, evt.OrderID, err)
 	}
-	created, err := s.Trips.CreateIfAbsent(ctx, trip, evt.Trace())
+	var cancelled, created bool
+	err = s.Trips.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.Trips.LockOrder(ctx, evt.OrderID); err != nil {
+			return err
+		}
+		if cancelled, err = s.Trips.IsCancelled(ctx, evt.OrderID, evt.TenantID); err != nil || cancelled {
+			return err
+		}
+		created, err = s.Trips.CreateIfAbsent(ctx, trip, evt.Trace())
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("create trip for order %s: %w", evt.OrderID, err)
+	}
+	if cancelled {
+		s.Log.Info("trip not created: the order was cancelled", "orderId", evt.OrderID, "eventId", evt.EventID,
+			"tenantId", evt.TenantID, "correlationId", evt.CorrelationID)
+		return nil
 	}
 	if !created {
 		s.Metrics.DuplicateEvent()

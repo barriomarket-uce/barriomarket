@@ -18,6 +18,8 @@ const (
 	OfferRejected OfferOutcome = "REJECTED"
 	// OfferExpired means the courier did not answer in time.
 	OfferExpired OfferOutcome = "EXPIRED"
+	// OfferCancelled means the trip was cancelled before the courier answered.
+	OfferCancelled OfferOutcome = "CANCELLED"
 )
 
 // Offer is a trip proposed to one courier.

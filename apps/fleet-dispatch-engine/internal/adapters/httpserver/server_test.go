@@ -61,6 +61,7 @@ func TestHealthAndMetrics(t *testing.T) {
 		`dispatch_assignment_seconds_bucket{le="0.15"} 1`,
 		`dispatch_offers_total{outcome="accepted"} 1`,
 		`dispatch_offers_total{outcome="expired"} 0`,
+		`dispatch_offers_total{outcome="cancelled"} 0`,
 		`dispatch_trips_failed_total 1`,
 		`dispatch_duplicate_events_total 1`,
 	} {

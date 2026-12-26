@@ -60,6 +60,7 @@ type fakeGeo struct {
 	couriers map[string]*courierState
 	locks    map[string]string // courierID -> tripID
 	delay    time.Duration     // CandidateStats latency
+	failFree error             // ReleaseLock error
 	statsErr map[string]error
 }
 
@@ -119,6 +120,9 @@ func (g *fakeGeo) TryLock(_ context.Context, courierID, tripID string, _ time.Du
 func (g *fakeGeo) ReleaseLock(_ context.Context, courierID, tripID string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.failFree != nil {
+		return g.failFree
+	}
 	if g.locks[courierID] == tripID {
 		delete(g.locks, courierID)
 	}
@@ -143,6 +147,8 @@ type fakeCouriers struct {
 	released     []string          // courierID/tripID of every effective release
 	releaseCalls int
 	failRelease  error
+	failReleases int    // number of releases that fail with failRelease; 0 means all of them
+	beforeAssign func() // runs before MarkAssigned, after the commit of the acceptance
 	geo          *fakeGeo
 }
 
@@ -169,6 +175,9 @@ func (c *fakeCouriers) UpdatePosition(_ context.Context, id string, p domain.Geo
 }
 
 func (c *fakeCouriers) MarkAssigned(ctx context.Context, courierID, tripID string) error {
+	if c.beforeAssign != nil {
+		c.beforeAssign()
+	}
 	c.mu.Lock()
 	c.assigned = append(c.assigned, courierID)
 	c.active[courierID] = tripID
@@ -192,7 +201,13 @@ func (c *fakeCouriers) ReleaseCourier(_ context.Context, courierID, tripID strin
 	defer c.mu.Unlock()
 	c.releaseCalls++
 	if c.failRelease != nil {
-		return c.failRelease
+		err := c.failRelease
+		if c.failReleases > 0 {
+			if c.failReleases--; c.failReleases == 0 {
+				c.failRelease = nil
+			}
+		}
+		return err
 	}
 	if c.active[courierID] != tripID {
 		return nil
@@ -257,16 +272,20 @@ type memStore struct {
 	traces map[string]ports.Trace // tripID
 	byOrd  map[string]string
 	offers map[string]domain.Offer // tripID/courierID
+	cancel map[string]time.Time    // orderID/tenantID cancelled without a trip
 	events []domain.Event
 }
 
 func newMemStore() *memStore {
 	return &memStore{trips: map[string]domain.Trip{}, traces: map[string]ports.Trace{}, byOrd: map[string]string{},
-		offers: map[string]domain.Offer{}}
+		offers: map[string]domain.Offer{}, cancel: map[string]time.Time{}}
 }
 
 func (m *memStore) clone() *memStore {
 	c := newMemStore()
+	for k, v := range m.cancel {
+		c.cancel[k] = v
+	}
 	for k, v := range m.trips {
 		c.trips[k] = v
 	}
@@ -314,23 +333,57 @@ func (r *fakeRepo) WithinTx(ctx context.Context, fn func(ctx context.Context) er
 	return nil
 }
 
-func (r *fakeRepo) CreateIfAbsent(_ context.Context, t *domain.Trip, trace ports.Trace) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, ok := r.state.byOrd[t.OrderID]; ok {
+func (r *fakeRepo) CreateIfAbsent(ctx context.Context, t *domain.Trip, trace ports.Trace) (bool, error) {
+	s, ok := ctx.Value(txKey{}).(*memStore)
+	if !ok {
+		return false, fmt.Errorf("trip created outside the transaction that locks the order")
+	}
+	if _, ok := s.byOrd[t.OrderID]; ok {
 		return false, nil
 	}
-	r.state.trips[t.ID] = *t
-	r.state.traces[t.ID] = trace
-	r.state.byOrd[t.OrderID] = t.ID
+	s.trips[t.ID] = *t
+	s.traces[t.ID] = trace
+	s.byOrd[t.OrderID] = t.ID
 	return true, nil
+}
+
+// LockOrder only checks that there is a transaction: WithinTx already serializes them.
+func (r *fakeRepo) LockOrder(ctx context.Context, _ string) error {
+	if _, ok := ctx.Value(txKey{}).(*memStore); !ok {
+		return fmt.Errorf("order locked outside a transaction")
+	}
+	return nil
+}
+
+func (r *fakeRepo) RecordCancellation(ctx context.Context, orderID, tenantID string, at time.Time) error {
+	s := r.store(ctx)
+	if _, ok := s.cancel[orderID+"/"+tenantID]; !ok {
+		s.cancel[orderID+"/"+tenantID] = at
+	}
+	return nil
+}
+
+func (r *fakeRepo) IsCancelled(ctx context.Context, orderID, tenantID string) (bool, error) {
+	_, ok := r.store(ctx).cancel[orderID+"/"+tenantID]
+	return ok, nil
+}
+
+func (r *fakeRepo) GetByOrder(ctx context.Context, orderID string) (*domain.Trip, ports.Trace, error) {
+	s, inTx := ctx.Value(txKey{}).(*memStore)
+	if !inTx {
+		s = r.snapshot()
+	}
+	return r.Get(context.WithValue(ctx, txKey{}, s), s.byOrd[orderID])
 }
 
 func (r *fakeRepo) Get(ctx context.Context, id string) (*domain.Trip, ports.Trace, error) {
 	if r.failGet != nil {
 		return nil, ports.Trace{}, r.failGet
 	}
-	s := r.store(ctx)
+	s, inTx := ctx.Value(txKey{}).(*memStore)
+	if !inTx {
+		s = r.snapshot()
+	}
 	t, ok := s.trips[id]
 	if !ok {
 		return nil, ports.Trace{}, ports.ErrTripNotFound

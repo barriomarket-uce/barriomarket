@@ -29,7 +29,7 @@ type OrderReady struct {
 // DispatchUseCase assigns a courier to an order that is ready for pickup (HU-01).
 type DispatchUseCase interface {
 	// HandleOrderReady creates the trip (idempotent on the order id) and offers it to the best
-	// candidate. A duplicate event is ignored.
+	// candidate. A duplicate event, or the event of an order that was already cancelled, is ignored.
 	HandleOrderReady(ctx context.Context, evt OrderReady) error
 }
 
@@ -44,10 +44,37 @@ type OfferResponseUseCase interface {
 type TripEventUseCase interface {
 	// HandleTripEvent moves the trip and publishes TripStarted or TripCompleted. Repeated events
 	// change nothing and publish nothing, except that a repeated delivery completes the release of
-	// the courier if it failed before. Events for unknown trips or from another courier are ignored.
+	// the courier if it failed before. Events for unknown trips or from another courier are ignored;
+	// events for a cancelled trip only repeat the release of its courier.
 	// It returns domain.ErrTripEventTooEarly when the previous step is not applied yet; that error
 	// and any infrastructure error are worth retrying.
 	HandleTripEvent(ctx context.Context, courierID, tripID string, event domain.TripEvent) error
+}
+
+// TripCancellation asks to stop the trip of an order.
+type TripCancellation struct {
+	OrderID  string
+	TenantID string
+	// CorrelationID identifies the request that cancels the order in the logs.
+	CorrelationID string
+}
+
+// CancellationResult is the state of the trip after a cancellation request.
+type CancellationResult struct {
+	// Cancelled is false when the trip had already left or had ended without a courier.
+	Cancelled   bool
+	FinalStatus domain.TripStatus
+}
+
+// TripControlUseCase answers the other services about the trip of an order. A trip of another tenant
+// does not exist for the caller (ErrTripNotFound).
+type TripControlUseCase interface {
+	// GetTrip returns the trip of the order, or ErrTripNotFound.
+	GetTrip(ctx context.Context, orderID, tenantID string) (*domain.Trip, error)
+	// CancelTrip stops a trip that was not picked up yet and frees its courier. When the order has no
+	// trip yet, it prevents its creation. It is idempotent: after an error, repeating the call
+	// completes whatever was left, also the release of the courier.
+	CancelTrip(ctx context.Context, cancellation TripCancellation) (CancellationResult, error)
 }
 
 // OfferExpiryUseCase re-offers trips whose offer expired and resumes stalled dispatches.
