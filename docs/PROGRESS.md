@@ -690,6 +690,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Validación local:**
     - `nx affected -t lint typecheck test integration-test build` en verde (solo `web`); 193 pruebas unitarias.
     - E2E de los servicios en verde con los simuladores.
+    - E2E Tests en CI (`workflow_dispatch`): servicios 10/10 y web 84/84. El paso de la web pasa de 28 s a 1 min 56 s.
     - Playwright por Kong: 84/84 (42 casos en móvil y escritorio) en 1,6 min, sin problemas graves de axe ni bloqueos de la CSP.
   - **Capturas:** `docs/evidence/BM-42/`.
   - **Pendiente:** el ciclo de QA (BM-50) y el mapa en vivo (BM-48).
