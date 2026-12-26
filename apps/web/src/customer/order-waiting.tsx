@@ -1,0 +1,58 @@
+import type { ReactNode } from 'react';
+import { type Order, shortNumber, unitsOf } from '../orders/order';
+import { statusView } from '../orders/order-status';
+import { Button } from '../ui/button';
+import { Icon } from '../ui/icon';
+import { StatusChip } from '../ui/status-chip';
+import { TopBar } from '../ui/top-bar';
+import { OrderAmounts } from './order-amounts';
+import styles from './order-waiting.module.css';
+import page from './page.module.css';
+import { ORDERS_PATH } from './paths';
+import { StoreLogo } from './store-brand';
+
+interface OrderWaitingProps {
+  order: Order;
+  notices: ReactNode;
+  cancelling: boolean;
+  onCancel: () => void;
+}
+
+/** CUS-11: until the store accepts. Without countdown: nothing cancels the order by itself. */
+export function OrderWaiting({ order, notices, cancelling, onCancel }: OrderWaitingProps) {
+  const units = unitsOf(order);
+  return (
+    <>
+      <TopBar title={`Pedido ${shortNumber(order.id)}`} back={ORDERS_PATH} heading={false} />
+      <div className={`${page.body} ${styles.body}`}>
+        {notices}
+        <span className={styles.pulse}>
+          <StoreLogo size="large" />
+        </span>
+        <StatusChip status={order.status} />
+        <h1 className={styles.title}>{cancelling ? 'Cancelando…' : statusView(order.status).note}</h1>
+        <p className={styles.text}>
+          {cancelling
+            ? 'Estamos esperando la confirmación.'
+            : order.status === 'CREATED'
+              ? 'Es un pago de demostración: lo confirma la tienda. Esta pantalla cambia sola.'
+              : 'Esta pantalla cambia sola cuando la tienda responda.'}
+        </p>
+        <details className={`${page.card} ${styles.summary}`}>
+          <summary className={styles.toggle}>
+            Ver pedido ({units} {units === 1 ? 'producto' : 'productos'})
+            <Icon name="down" size={18} />
+          </summary>
+          <OrderAmounts order={order} />
+        </details>
+        {!cancelling && (
+          <div className={styles.action}>
+            <Button size="md" tone="danger-outline" wide onClick={onCancel}>
+              Cancelar pedido
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
