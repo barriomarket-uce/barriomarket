@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://barriomarket.ec/contracts/mqtt/trip-event.schema.json",
+  "title": "CourierTripEvent",
+  "description": "Pickup or delivery reported by the assigned courier on couriers/{courierId}/trip-events (QoS 1). The courier id is taken from the topic.",
+  "type": "object",
+  "required": ["tripId", "event"],
+  "additionalProperties": false,
+  "properties": {
+    "tripId": {"type": "string", "format": "uuid"},
+    "event": {"type": "string", "enum": ["PICKED_UP", "DELIVERED"]},
+    "ts": {"type": "integer", "minimum": 0, "description": "Device time, epoch milliseconds; informative only, the events published by the engine carry the server time"}
+  }
+}
