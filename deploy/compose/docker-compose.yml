@@ -115,7 +115,9 @@ services:
       MQTT_PASSWORD: dev_mqtt
     entrypoint: ["/bin/sh", "-c"]
     command:
+      # rm: with the volume of a previous "up", mosquitto_passwd refuses to write over the file
       - >-
+        rm -f /mosquitto/auth/passwd &&
         mosquitto_passwd -b -c /mosquitto/auth/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
         chown mosquitto:mosquitto /mosquitto/auth/passwd &&
         chmod 0700 /mosquitto/auth/passwd
@@ -427,7 +429,7 @@ services:
       KONG_NGINX_WORKER_PROCESSES: "1"
       KONG_PROXY_ACCESS_LOG: /dev/stdout
       KONG_PROXY_ERROR_LOG: /dev/stderr
-    entrypoint: ["/bin/sh", "-c", ". /kong/kong.env && exec /entrypoint.sh kong docker-start"]
+    entrypoint: ["/bin/sh", "-c", ". /kong/kong.env && exec /docker-entrypoint.sh kong docker-start"]
     volumes:
       - kong-config:/kong:ro
     # No service of the apps profile here, or the web profile would not start alone
