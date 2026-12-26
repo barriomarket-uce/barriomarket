@@ -585,17 +585,18 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - `order-query-service`: 235 unitarias y 19 de integración; `domain` 100 % (227/227).
     - `auth-tenant-service`: 142 unitarias y 15 de integración, sin cambios en su código. Librerías Java: 70 unitarias. `e2e-tests`: 57 pruebas de los helpers.
   - **E2E contra Compose** (imágenes reconstruidas, proyecto `bm44` aparte): 8/8, con los casos nuevos (g) y (h). La primera corrida falló y encontró un error que las pruebas de integración no ven: la imagen Alpine de `order-command-service` no podía descomprimir `fleet-events` (Snappy). Se agregó `gcompat`, como en `order-query-service`; al arrancar la imagen corregida, los pedidos atascados llegaron solos a DELIVERED.
-  - **Carga contra Compose** (200 repartidores, umbrales sin cambios): **el gate no pasa en este equipo, tampoco con `qa` sin estos cambios.** En todas las corridas se asignó el 100 % de los pedidos, sin errores HTTP; en la primera se comprobó además que los 180 llegaron a DELIVERED.
+  - **Carga contra Compose** (200 repartidores, umbrales sin cambios): **pasa en GitHub (workflow Load Tests sobre esta rama), pero no en este equipo, tampoco con `qa` sin estos cambios.** En todas las corridas se asignó el 100 % de los pedidos, sin errores HTTP; en la primera se comprobó además que los 180 llegaron a DELIVERED.
 
     | Corrida | p99 de asignación (< 1 s) | p95 de proyección (< 500 ms) | Resultado |
     |---|---|---|---|
+    | Rama, GitHub | 129,7 ms | 49,4 ms | **Pasa** |
     | Rama, 1.ª | 2,05 s | 128,7 ms | No pasa |
     | Rama, 2.ª | 2,10 s | 137,4 ms | No pasa |
     | `qa` (`9906b4b`) | 1,05 s | 96,1 ms | No pasa |
     | Rama, PostgreSQL sin `fsync` | 65,9 ms | 25,0 ms | Diagnóstico |
     | `qa`, PostgreSQL sin `fsync` | 64,9 ms | 24,5 ms | Diagnóstico |
 
-    De 2 a 5 asignaciones por corrida caen en pausas de 1 a 3 s del disco, que frenan a la vez a todos los servicios; el resto tarda menos de 100 ms. Sin esperas de disco, la rama y `qa` dan lo mismo. El resultado válido es el del workflow Load Tests en GitHub, que queda en el PR.
+    De 2 a 5 asignaciones por corrida caen en pausas de 1 a 3 s del disco, que frenan a la vez a todos los servicios; el resto tarda menos de 100 ms. Sin esperas de disco, la rama y `qa` dan lo mismo. El workflow E2E Tests también pasa sobre esta rama: 8/8.
   - `docs/ux/README.md`: CUS-13, CUR-06, CUR-08 y CUR-09 ya tienen endpoint o tópico y siguen incompletas. Totales iguales (6, 61 y 17); las incompletas sin endpoint pasan de 41 a 37.
   - **Limitaciones conocidas:** si el dueño cancela un pedido ya asignado, el viaje sigue activo hasta BM-45. Un aviso publicado sin ninguna réplica del motor conectada se pierde y la app debe reenviarlo.
   - **Despliegue gradual:** lectura, comandos y fleet, en ese orden (ADR-003). QA y PROD se crean de cero.
