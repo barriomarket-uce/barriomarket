@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"testing"
+	"time"
 )
 
 func TestParseFlags(t *testing.T) {
@@ -11,7 +12,8 @@ func TestParseFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Couriers != 120 || o.Mode != ModeMixed || o.CenterLat != -0.2 || o.CenterLon != -78.5 {
+	if o.Couriers != 120 || o.Mode != ModeMixed || o.CenterLat != -0.2 || o.CenterLon != -78.5 ||
+		o.LegDuration != 15*time.Second || o.StayAssigned {
 		t.Fatalf("unexpected options %+v", o)
 	}
 	for _, bad := range [][]string{
@@ -19,6 +21,7 @@ func TestParseFlags(t *testing.T) {
 		{"-couriers", "0"},
 		{"-center", "north"},
 		{"-accept-ratio", "0.8", "-reject-ratio", "0.5"},
+		{"-leg-duration", "0s"},
 	} {
 		if _, err := parseFlags(bad); err == nil {
 			t.Errorf("accepted %v", bad)

@@ -1,7 +1,9 @@
 // Command courier-sim simulates courier apps over MQTT for local runs, the E2E test (BM-26) and
 // the demo video (BM-25). Each simulated courier opens its own MQTT 5 connection with a Last Will
 // (status OFFLINE), reports ONLINE and its position, and accepts, rejects or ignores the offers it
-// receives. It is part of the module but not of the service image.
+// receives. After accepting an offer it drives to the pickup point, reports PICKED_UP, drives to the
+// dropoff point, reports DELIVERED and becomes ONLINE again. It is part of the module but not of the
+// service image.
 //
 //	go run ./cmd/courier-sim -couriers 20 -mode accept
 package main
@@ -37,6 +39,8 @@ type options struct {
 	ResponseDelay     time.Duration
 	TelemetryInterval time.Duration
 	MarkBusy          bool
+	LegDuration       time.Duration
+	StayAssigned      bool
 	Duration          time.Duration
 	ReportEvery       time.Duration
 	Seed              uint64
@@ -59,6 +63,10 @@ func parseFlags(args []string) (options, error) {
 	fs.DurationVar(&o.ResponseDelay, "response-delay", 200*time.Millisecond, "time a courier takes to answer")
 	fs.DurationVar(&o.TelemetryInterval, "telemetry-interval", 5*time.Second, "telemetry period")
 	fs.BoolVar(&o.MarkBusy, "mark-busy", true, "publish status BUSY after accepting an offer")
+	fs.DurationVar(&o.LegDuration, "leg-duration", 15*time.Second,
+		"time to reach the pickup point, and then the dropoff point")
+	fs.BoolVar(&o.StayAssigned, "stay-assigned", false,
+		"never report the pickup nor the delivery: accepted trips stay ASSIGNED")
 	fs.DurationVar(&o.Duration, "duration", 0, "stop after this time (0: until Ctrl+C)")
 	fs.DurationVar(&o.ReportEvery, "report-every", 10*time.Second, "period of the progress log")
 	fs.Uint64Var(&o.Seed, "seed", 42, "random seed (positions and mixed answers)")
@@ -77,6 +85,9 @@ func parseFlags(args []string) (options, error) {
 	}
 	if o.AcceptRatio < 0 || o.RejectRatio < 0 || o.AcceptRatio+o.RejectRatio > 1 {
 		return o, errors.New("accept-ratio + reject-ratio must be between 0 and 1")
+	}
+	if o.LegDuration <= 0 {
+		return o, errors.New("leg-duration must be positive")
 	}
 	return o, nil
 }
