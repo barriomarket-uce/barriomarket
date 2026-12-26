@@ -1,0 +1,32 @@
+.stepper {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-input);
+}
+
+.step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text-link);
+  cursor: pointer;
+}
+
+.step:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.value {
+  min-width: 24px;
+  font-weight: 700;
+  text-align: center;
+}

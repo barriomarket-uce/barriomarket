@@ -65,12 +65,22 @@ describe('cart', () => {
     cart.add('SKU-CAFE');
     expect(cart.quantityOf('SKU-PAN-YUCA')).toBe(20);
     const before = cart.getState();
-    cart.setQuantity('SKU-PAN-YUCA', 0);
+    const undo = cart.remove('SKU-PAN-YUCA');
     expect(cart.getState()).toEqual([{ productId: 'SKU-CAFE', quantity: 1 }]);
-    cart.replace(before);
+    undo();
     expect(cart.getState()).toEqual(before);
     cart.clear();
     expect(stored()).toBeNull();
+  });
+
+  test('undoing keeps what was added in between', () => {
+    const cart = new Cart(sessionStorage, 'ana');
+    cart.add('SKU-PAN-YUCA', 2);
+    const undo = cart.remove();
+    expect(cart.getState()).toEqual([]);
+    cart.add('SKU-CAFE');
+    undo();
+    expect(cart.getState()).toEqual([{ productId: 'SKU-CAFE', quantity: 1 }, { productId: 'SKU-PAN-YUCA', quantity: 2 }]);
   });
 
   test.each([

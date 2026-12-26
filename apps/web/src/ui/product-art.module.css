@@ -1,0 +1,112 @@
+/* The drawings keep their colours in the dark mode, so their background does too */
+.art {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f6d9ca, #fbebcb);
+}
+
+.art[data-drawing='cup'],
+.art[data-drawing='glass'] {
+  background: linear-gradient(135deg, #dce8f5, #e6e2f7);
+}
+
+.art[data-drawing='pastry'],
+.art[data-drawing='cookie'],
+.art[data-drawing='bag'] {
+  background: linear-gradient(135deg, #ddefe6, #fbebcb);
+}
+
+.art svg {
+  width: 100%;
+  height: 100%;
+}
+
+.large {
+  width: 100%;
+  height: 200px;
+  border-radius: 0;
+}
+
+.shade {
+  fill: rgba(42, 31, 26, 0.12);
+}
+
+.crust {
+  fill: #d08b3e;
+}
+
+.crumb {
+  fill: #f3d9a4;
+}
+
+.cocoa {
+  fill: #6c3a22;
+}
+
+.glaze {
+  fill: #4f2817;
+}
+
+.filling,
+.filled {
+  fill: #fbebcb;
+}
+
+.cherry {
+  fill: #b42318;
+}
+
+.china {
+  fill: #fffdfb;
+}
+
+.berry {
+  fill: #7c2f5c;
+}
+
+.paper {
+  fill: #c9a27a;
+}
+
+.light,
+.line,
+.edge,
+.sugar,
+.steam,
+.handle {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.light {
+  stroke: rgba(255, 255, 255, 0.55);
+}
+
+.line {
+  stroke: #a5672a;
+}
+
+.edge {
+  stroke: #a5672a;
+}
+
+.sugar {
+  stroke: #fffdfb;
+  stroke-width: 4;
+}
+
+.steam {
+  stroke: #6b5c53;
+}
+
+.handle {
+  stroke: #fffdfb;
+  stroke-width: 5;
+}

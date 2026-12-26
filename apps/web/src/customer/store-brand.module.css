@@ -1,0 +1,52 @@
+/*
+ * Colour of La Espiga (brand.tenantOverride of tokens.json), always together with the text that goes on it.
+ * In the dark mode the blue is lighter and its text dark, as with the colour of BarrioMarket: white would
+ * be readable on #2563A8, but that blue is not readable on the dark background. The chips never change.
+ */
+.brand {
+  --brand-primary: #2563a8;
+  --brand-primary-hover: #1d4c80;
+  --brand-soft: #dce8f5;
+  --brand-soft-text: #1d4c80;
+  --text-on-brand: #ffffff;
+  --text-link: #1d4c80;
+}
+
+.logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--brand-primary);
+  color: var(--text-on-brand);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.medium {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+}
+
+.large {
+  width: 96px;
+  height: 96px;
+  border-radius: 30px;
+  font-size: 40px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .brand {
+    --brand-primary: #8db6e8;
+    --brand-primary-hover: #bfd7f2;
+    --brand-soft: #1e3550;
+    --brand-soft-text: #bfd7f2;
+    --text-on-brand: #1c1512;
+    --text-link: #8db6e8;
+  }
+}

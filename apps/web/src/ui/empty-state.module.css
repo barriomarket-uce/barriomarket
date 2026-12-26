@@ -1,0 +1,32 @@
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 20px;
+  text-align: center;
+}
+
+.picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.text {
+  max-width: 420px;
+  color: var(--text-secondary);
+}

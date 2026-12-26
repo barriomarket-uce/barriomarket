@@ -1,0 +1,50 @@
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.chip::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+
+.pending {
+  background: var(--status-pending-bg);
+  color: var(--status-pending-fg);
+}
+
+.preparing {
+  background: var(--status-preparing-bg);
+  color: var(--status-preparing-fg);
+}
+
+.ready {
+  background: var(--status-ready-bg);
+  color: var(--status-ready-fg);
+}
+
+.transit {
+  background: var(--status-transit-bg);
+  color: var(--status-transit-fg);
+}
+
+.delivered {
+  background: var(--status-delivered-bg);
+  color: var(--status-delivered-fg);
+}
+
+.cancelled {
+  background: var(--status-cancelled-bg);
+  color: var(--status-cancelled-fg);
+}

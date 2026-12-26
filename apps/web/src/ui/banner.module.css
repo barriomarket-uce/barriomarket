@@ -1,0 +1,28 @@
+.banner {
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.info {
+  background: var(--status-ready-bg);
+  color: var(--status-ready-fg);
+}
+
+.warning {
+  background: var(--status-preparing-bg);
+  color: var(--status-preparing-fg);
+}
+
+.error {
+  background: var(--status-cancelled-bg);
+  color: var(--status-cancelled-fg);
+}
+
+.banner a,
+.banner button {
+  color: inherit;
+}

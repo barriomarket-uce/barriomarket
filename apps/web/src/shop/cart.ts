@@ -77,14 +77,22 @@ export class Cart extends Observable<readonly CartLine[]> {
     this.setQuantity(productId, this.quantityOf(productId) + quantity);
   }
 
-  /** 0 removes the product. */
+  /** From 1 to MAX_QUANTITY; to take a product out, remove. */
   setQuantity(productId: string, quantity: number): void {
     const line = { productId, quantity: Math.min(quantity, MAX_QUANTITY) };
     const lines = this.getState();
     this.replace(this.quantityOf(productId) > 0 ? lines.map((old) => (old.productId === productId ? line : old)) : [...lines, line]);
   }
 
-  /** Also gives back what was removed. */
+  /** Removes a product, or all of them, and returns how to undo it without losing later changes. */
+  remove(productId?: string): () => void {
+    const before = this.getState();
+    const removed = productId === undefined ? before : before.filter((line) => line.productId === productId);
+    this.replace(before.filter((line) => !removed.includes(line)));
+    const after = this.getState();
+    return () => this.replace(this.getState() === after ? before : [...this.getState(), ...removed]);
+  }
+
   replace(lines: readonly CartLine[]): void {
     const clean = cleanLines(lines);
     if (clean.length > 0) this.storage.setItem(this.key, JSON.stringify(clean));
@@ -93,7 +101,7 @@ export class Cart extends Observable<readonly CartLine[]> {
   }
 
   clear(): void {
-    this.replace([]);
+    this.remove();
   }
 }
 

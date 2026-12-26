@@ -4,19 +4,29 @@ import styles from './button.module.css';
 
 const names = (...classes: (string | false | undefined)[]) => classes.filter(Boolean).join(' ');
 
-interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className'> {
+type Tone = 'primary' | 'secondary' | 'neutral' | 'danger' | 'danger-outline';
+
+/** md is the size inside cards and dialogs; lg, the main action of a screen. */
+interface Look {
+  tone?: Tone;
+  size?: 'md' | 'lg';
+}
+
+const look = ({ tone = 'primary', size = 'lg' }: Look) => names(styles.button, styles[tone], styles[size]);
+
+interface ButtonProps extends Look, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className'> {
   busy?: boolean;
   wide?: boolean;
 }
 
-export function Button({ busy = false, wide = false, disabled, children, type = 'button', ...rest }: ButtonProps) {
+export function Button({ tone, size, busy = false, wide = false, disabled, children, type = 'button', ...rest }: ButtonProps) {
   return (
     <button
       {...rest}
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={names(styles.button, wide && styles.wide, busy && styles.busy)}
+      className={names(look({ tone, size }), wide && styles.wide, busy && styles.busy)}
     >
       {busy && <span className={styles.spinner} aria-hidden="true" />}
       {children}
@@ -24,10 +34,10 @@ export function Button({ busy = false, wide = false, disabled, children, type = 
   );
 }
 
-/** A route that looks like the main button of the screen. */
-export function ButtonLink({ href, children }: { href: string; children: ReactNode }) {
+/** A route that looks like a button. */
+export function ButtonLink({ href, wide = false, children, ...rest }: Look & { href: string; wide?: boolean; children: ReactNode }) {
   return (
-    <Link href={href} className={styles.button}>
+    <Link href={href} className={names(look(rest), wide && styles.wide)}>
       {children}
     </Link>
   );
