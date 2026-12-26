@@ -72,6 +72,15 @@ describe('OrderClient', () => {
     expect((init.headers as Record<string, string>)['X-User-Groups']).toBe('CUSTOMER');
   });
 
+  it('sends the rejection reason as the merchant staff', async () => {
+    const fetchMock = stubFetch(204, '', '');
+    await new OrderClient('http://orders', 't').reject('o-1', 'out of stock');
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://orders/api/v1/orders/o-1/rejection');
+    expect(JSON.parse(init.body as string)).toEqual({ reason: 'out of stock' });
+    expect((init.headers as Record<string, string>)['X-User-Groups']).toBe('TENANT_STAFF');
+  });
+
   it('returns no body for 204', async () => {
     stubFetch(204, '', '');
     const response = await new OrderClient('http://orders', 't').step('o-1', 'acceptance');

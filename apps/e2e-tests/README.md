@@ -48,14 +48,17 @@ the case started, so it does not depend on data written by other tests.
   `409` (`title: Tenant suspended`) once `TenantSuspended` reaches `order-command-service` through
   `tenant-events`, and `201` again after the reactivation. Order creation is polled (up to 15 s)
   because the status travels asynchronously.
+- **(f) Rejection:** a `TENANT_STAFF` rejects a paid order with a reason. `OrderRejected` reaches
+  `order-events` with the reason, `GET /api/v1/orders/{id}` as the customer returns `REJECTED` with
+  `rejectionReason` and `rejectedAt` (polled), and `acceptance` answers `409`.
 
 ## Identity
 
 There is no Kong in Docker Compose, so the tests send the headers Kong would set from the Cognito
 access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
 `tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. `OrderClient` takes the
-identity per call: by default the customer (`CUSTOMER`) creates and cancels and the owner
-(`TENANT_OWNER`) moves the order forward. The k6 load test does the same.
+identity per call: by default the customer (`CUSTOMER`) creates and cancels, the owner
+(`TENANT_OWNER`) moves the order forward and the staff (`TENANT_STAFF`) rejects it. The k6 load test does the same.
 
 ## Dispatch area
 

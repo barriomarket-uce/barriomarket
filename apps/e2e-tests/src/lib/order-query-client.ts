@@ -10,6 +10,8 @@ export interface OrderView {
   orderVersion: number;
   courierId: string | null;
   tripId: string | null;
+  rejectionReason: string | null;
+  rejectedAt: string | null;
 }
 
 export interface OrderPage {

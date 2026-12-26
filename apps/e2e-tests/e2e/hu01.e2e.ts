@@ -183,4 +183,30 @@ describe('HU-01 order to courier assignment', () => {
     await new Promise((resolve) => setTimeout(resolve, QUIET_WINDOW_MS));
     expect(collector.eventsForOrder(orderId).map((event) => event.eventType)).toEqual(['OrderCreated']);
   });
+
+  // (e) is the suspended tenant, in tenants.e2e.ts
+  it('(f) lets the staff reject a paid order and shows the reason to the customer', async () => {
+    const reason = 'E2E: out of stock';
+    const orderId = await createOrder();
+    await advance(orderId, 'payment-confirmation');
+    const rejection = await orders.reject(orderId, reason);
+    expect(rejection.status, 'POST rejection as TENANT_STAFF').toBe(204);
+
+    const rejected = await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderRejected');
+    expect(rejected.key).toBe(tenantId);
+    expect(rejected.value['reason']).toBe(reason);
+    expect(Number(rejected.value['orderVersion'])).toBe(2);
+    expect(rejected.headers['orderId']).toBe(orderId);
+
+    const view = await reads.waitFor(orderId, customer(), (order) => order.status === 'REJECTED', EVENT_TIMEOUT_MS);
+    expect(view.status, 'GET /api/v1/orders/{id} as the customer').toBe(200);
+    expect(view.body?.status).toBe('REJECTED');
+    expect(view.body?.rejectionReason).toBe(reason);
+    expect(view.body?.rejectedAt).toBeTruthy();
+
+    const acceptance = await orders.step(orderId, 'acceptance');
+    expect(acceptance.status).toBe(409);
+    expect(acceptance.contentType).toContain('application/problem+json');
+    expect(acceptance.body?.status).toBe(409);
+  });
 });

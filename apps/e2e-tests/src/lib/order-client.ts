@@ -3,7 +3,7 @@ import { sendJson, type ApiResponse, type ProblemDetail } from './http.js';
 
 export type { ApiResponse, ProblemDetail } from './http.js';
 
-/** Order transitions without a body (POST /api/v1/orders/{id}/<step>); cancellation has its own method. */
+/** Order transitions without a body (POST /api/v1/orders/{id}/<step>); cancellation and rejection have their own methods. */
 export type OrderStep = 'payment-confirmation' | 'acceptance' | 'ready';
 
 export interface CreatedOrder {
@@ -25,6 +25,7 @@ export interface Identity {
 
 export const customer = (userId = 'e2e-customer'): Identity => ({ userId, groups: ['CUSTOMER'] });
 export const owner = (userId = 'e2e-owner'): Identity => ({ userId, groups: ['TENANT_OWNER'] });
+export const staff = (userId = 'e2e-staff'): Identity => ({ userId, groups: ['TENANT_STAFF'] });
 
 /** Body of POST /api/v1/orders with one line, picked up at the given point. */
 export function newOrderRequest(pickup: GeoPoint, dropOff: GeoPoint): Record<string, unknown> {
@@ -39,8 +40,8 @@ export function newOrderRequest(pickup: GeoPoint, dropOff: GeoPoint): Record<str
 
 /**
  * Minimal REST client of order-command-service (native fetch). Each call takes the caller identity;
- * by default the customer places and cancels orders and the merchant owner moves them forward,
- * which is what the RBAC of the service allows.
+ * by default the customer places and cancels orders, the merchant owner moves them forward and the
+ * merchant staff rejects them, which is what the RBAC of the service allows.
  */
 export class OrderClient {
   constructor(
@@ -58,6 +59,10 @@ export class OrderClient {
 
   async cancel(orderId: string, reason: string, as: Identity = customer()): Promise<ApiResponse<ProblemDetail>> {
     return this.post<ProblemDetail>(`/api/v1/orders/${encodeURIComponent(orderId)}/cancellation`, as, { reason });
+  }
+
+  async reject(orderId: string, reason: string, as: Identity = staff()): Promise<ApiResponse<ProblemDetail>> {
+    return this.post<ProblemDetail>(`/api/v1/orders/${encodeURIComponent(orderId)}/rejection`, as, { reason });
   }
 
   private async post<T>(path: string, as: Identity, body?: unknown): Promise<ApiResponse<T>> {

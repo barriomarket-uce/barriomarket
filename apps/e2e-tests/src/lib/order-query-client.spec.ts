@@ -6,7 +6,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const ORDER = { orderId: 'o-1', tenantId: 't-1', customerId: 'c-1', status: 'ASSIGNED', orderVersion: 3, courierId: 'k-1', tripId: 'trip-1' };
+const ORDER = { orderId: 'o-1', tenantId: 't-1', customerId: 'c-1', status: 'ASSIGNED', orderVersion: 3, courierId: 'k-1', tripId: 'trip-1', rejectionReason: null, rejectedAt: null };
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
