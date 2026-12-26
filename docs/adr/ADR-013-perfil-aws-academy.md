@@ -93,7 +93,7 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 
 Como todos los pods podrían heredar los permisos de `LabRole`, se aplican tres medidas para no diluir el mínimo privilegio:
 
-1. Con `enableNetworkPolicy` del VPC CNI activo, la NetworkPolicy `deny-imds-unless-aws-access` (`infra/k8s/academy/netpol-imds.yaml`) bloquea la salida a `169.254.169.254/32` para todos los pods del namespace `bm-apps` excepto los etiquetados `aws-access: "true"`: `tracking-service`, `billing-sri-acl`, `ai-vision-service` y el CronJob de respaldo.
+1. Con `enableNetworkPolicy` del VPC CNI activo, la NetworkPolicy `deny-imds-unless-aws-access` (`infra/k8s/academy/netpol-imds.yaml`) bloquea la salida a `169.254.169.254/32` para todos los pods del namespace `bm-apps` excepto los etiquetados `aws-access: "true"`: `auth-tenant-service`, `billing-sri-acl`, `ai-vision-service`, el CronJob de respaldo y, desde BM-47, `tracking-service`.
 2. Los adaptadores AWS solo existen en esos componentes.
 3. Los entornos no manejan datos personales reales; solo datos sintéticos y de demostración.
 

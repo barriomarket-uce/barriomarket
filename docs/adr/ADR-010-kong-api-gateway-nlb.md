@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -45,6 +45,17 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   | `X-Kong-Request-Id` | Se conserva | Relaciona una respuesta con los logs de Kong |
 
   - **Verificación:** `scripts/academy/test-kong-gateway.mjs` lee el valor de `kong.yaml` y exige que `Server` y `Via` estén ausentes en respuestas reenviadas (GET y POST), 401, 404 sin ruta, 429 y *preflight*, y que se conserven las cabeceras de latencia. `infra/k6/smoke.js` lo repite contra el clúster en una respuesta reenviada y en un 401.
+- **Rutas públicas (BM-46):** el chart `bm-service` admite `ingress.public`, que crea un segundo Ingress, `<release>-public`, para rutas sin access token. En ellas el servicio autoriza cada petición por su cuenta. La primera es `GET /ws/v1/tracking`, con el ticket de [ADR-006](ADR-006-mqtt-mosquitto-websockets.md#seguimiento-en-vivo-bm-46); BM-41 reutilizará el mecanismo.
+
+  | Ingress | Path | Métodos | Plugins |
+  |---|---|---|---|
+  | `tracking-service` | `/api/v1/tracking` (Prefix) | `POST` | `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS |
+  | `tracking-service-public` | `/ws/v1/tracking` (Exact) | `GET` | `bm-strip-identity`, `bm-rate-limit` |
+
+  - **`bm-strip-identity`** (`request-transformer`) borra `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope`. En una ruta protegida las reemplaza `bm-claims`; aquí, sin este plugin, llegarían las que invente el cliente.
+  - **El esquema del chart lo exige:** una ruta pública sin `bm-strip-identity`, o con `bm-jwt` o `bm-claims`, no renderiza.
+  - `bm-rate-limit` cuenta las aperturas, no los mensajes de una conexión abierta.
+  - **Verificación local:** `test-kong-gateway.mjs` hace un *upgrade* real por Kong con cabeceras de identidad falsas, que no llegan al servicio; un 401 al pedir el ticket sin token; y el cierre por inactividad con y sin ping.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:
