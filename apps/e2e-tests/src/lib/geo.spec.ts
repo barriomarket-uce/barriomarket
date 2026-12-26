@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISPATCH_AREA, REUSE_AREA, SEARCH_RADIUS_KM } from './config.js';
+import { DISPATCH_AREA, REUSE_AREA, SEARCH_RADIUS_KM, TRACKING_AREA } from './config.js';
 import { haversineKm, randomPoint } from './geo.js';
 
 describe('haversineKm', () => {
@@ -16,16 +16,20 @@ describe('haversineKm', () => {
 });
 
 describe('test areas', () => {
-  it('keeps the couriers of each area out of the search radius of the other', () => {
-    const distance = haversineKm(
-      { lat: DISPATCH_AREA.centerLat, lon: DISPATCH_AREA.centerLon },
-      { lat: REUSE_AREA.centerLat, lon: REUSE_AREA.centerLon },
-    );
-    expect(distance).toBeGreaterThan(DISPATCH_AREA.radiusKm + REUSE_AREA.radiusKm + SEARCH_RADIUS_KM);
+  it.each([
+    ['dispatch', 'reuse', DISPATCH_AREA, REUSE_AREA],
+    ['dispatch', 'tracking', DISPATCH_AREA, TRACKING_AREA],
+    ['reuse', 'tracking', REUSE_AREA, TRACKING_AREA],
+  ])('keeps the couriers of the %s and %s areas out of the search radius of the other', (_a, _b, a, b) => {
+    const distance = haversineKm({ lat: a.centerLat, lon: a.centerLon }, { lat: b.centerLat, lon: b.centerLon });
+    expect(distance).toBeGreaterThan(a.radiusKm + b.radiusKm + SEARCH_RADIUS_KM);
   });
 
-  it('keeps the courier of the reuse area a candidate wherever it ends its trip', () => {
-    expect(2 * REUSE_AREA.radiusKm).toBeLessThan(SEARCH_RADIUS_KM);
+  it.each([
+    ['reuse', REUSE_AREA],
+    ['tracking', TRACKING_AREA],
+  ])('keeps the only courier of the %s area a candidate wherever it ends its trip', (_name, area) => {
+    expect(2 * area.radiusKm).toBeLessThan(SEARCH_RADIUS_KM);
   });
 });
 

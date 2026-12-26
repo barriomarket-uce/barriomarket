@@ -1,0 +1,19 @@
+# Lint/template scenario: a protected route and a public one, in two Ingress resources (same shape as
+# infra/helm/values/academy/tracking-service.yaml).
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/tracking-service
+  tag: 6f706ef
+ingress:
+  enabled: true
+  paths:
+    - path: /api/v1/tracking
+      pathType: Prefix
+  methods: [POST, OPTIONS]
+  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  public:
+    enabled: true
+    paths:
+      - path: /ws/v1/tracking
+        pathType: Exact
+    methods: [GET]
+    plugins: [bm-strip-identity, bm-rate-limit]

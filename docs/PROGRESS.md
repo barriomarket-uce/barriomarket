@@ -13,11 +13,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `fix/BM-45-grpc-client-test` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-46-tracking-service` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
-- **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
+- **Microservicio en construcción:** `tracking-service` (BM-46), validado en local; falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-25
+- **Última Actualización:** 2026-12-26
 
 ### Decisiones pendientes
 
@@ -619,6 +619,21 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Despliegue gradual:** `fleet-dispatch-engine` antes que `order-command-service` (ADR-003). QA y PROD se crean de cero.
   - **Prueba inestable corregida (`fix/BM-45-grpc-client-test`):** Functional Tests falló en `qa` porque la primera llamada gRPC de la JVM agotó los dos intentos de 400 ms de `GrpcTripCancellerTest`. Con 0,5 CPU fallaba 8 de 8 veces. Ahora hay una llamada previa con plazo amplio, también para las pruebas de integración, y el plazo corto queda solo donde se comprueba. Con el mismo límite: `GrpcTripCancellerTest` 20/20 y `TripCancellationIT` 5/5. El código de producción no cambia.
   - **Matriz:** ningún `[REQ-XX]` se marca. REQ-15 espera su evidencia en QA y PROD.
+- 2026-12-26: REQ-15 (en curso, `feat/BM-46-tracking-service`) — **BM-46, `tracking-service`: posición en vivo.** El dueño de un pedido `IN_TRANSIT` y el personal de su tienda reciben por WebSocket las posiciones del repartidor y el aviso de fin. Nadie más puede conectarse a ese recorrido. BM-47, BM-48 y BM-50 dependen de esto.
+  - **Servicio:** Go 1.27, hexagonal, sin base relacional. MQTT → Redis (Lua y Pub/Sub) → WebSocket. Soporta eventos de viajes repetidos o en desorden y rehace la asociación si Redis la pierde (ADR-004).
+  - **Acceso:** ticket de un solo uso y 30 s, pedido por REST. Las reglas son las de `GET /api/v1/orders/{id}`, consultado por REST como excepción a la regla de gRPC (ADR-004). La reconexión pide otro ticket; `lastEventId` se descarta (ADR-006).
+  - **Suscripción de Pub/Sub:** si se corta, la réplica deja de estar lista aunque Redis responda a `PING`, y la métrica `tracking_dependency_up{dependency="live_feed"}` baja a 0. Al volver, relee el estado de cada viaje conectado.
+  - **Kong y chart:** rutas públicas opcionales (`ingress.public`) con `bm-strip-identity`, que BM-41 reutilizará (ADR-010). Los demás valores y escenarios del chart renderizan igual que antes, comparados con `diff`.
+  - **Despliegue:** `up.sh` crea el Secret MQTT de los dos servicios con un solo bucle. Por lectura, las NetworkPolicy actuales ya permiten llegar a Kafka, Redis, Mosquitto y `order-query-service`; se confirma en el próximo ciclo de QA. `awsAccess: false` hasta BM-47. No se aplicó nada en AWS.
+  - **Validación local:**
+    - `nx affected -t lint test integration-test build --base=origin/qa` en verde (3 proyectos). `tracking-service`: 57 pruebas unitarias y 8 de integración, cobertura de `domain` 100 % (32/32). Unitarias e integración también con `-race` en Linux, y go-arch-lint sin avisos.
+    - `test-kong-gateway.mjs`: 47/47. Con un plazo de inactividad de 1,5 s, el WebSocket con ping cada 0,5 s sigue abierto después de cuatro plazos; sin ping, Kong lo cierra a los 1,7 s.
+    - E2E contra Compose (proyecto `bm46` aparte): 10/10 en 108 s; el caso nuevo (j) tarda 20,6 s, con 12 posiciones por cliente.
+  - **Memoria** (`docker stats`, límite 128 MiB): 7,5 MiB al arrancar, 16–17 MiB con 100 conexiones y hasta 75 MiB con 1000, el máximo por réplica. La conexión 1001 se rechaza.
+  - **Latencia vista por el cliente** (local, orientativa; la medición formal es BM-50): mediana de 2 ms en la E2E; p95 de 11 ms con 100 conexiones y 44 ms con 1000, con 50 posiciones por segundo.
+    - El histograma del servidor no sirve en Docker Desktop: el reloj de la VM se movió entre −0,8 y +1,1 s respecto al de Windows. BM-50 debe medir en el cliente o con relojes sincronizados.
+  - **Limitaciones conocidas:** usuario MQTT compartido entre repartidores, y el mapa espera la primera telemetría al empezar el viaje. La lista completa está en ADR-006.
+  - **Matriz:** ningún `[REQ-XX]` se marca. REQ-15 espera su evidencia en QA y PROD.
 
 ---
 
@@ -707,7 +722,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
     - [ ] 6. `inventory-service` (Java 21) — `feat/inventory-service` (H4)
     - [ ] 7. `catalog-service` (Node 22 / TS + Strapi) — `feat/catalog-service`
     - [ ] 8. `fleet-dispatch-engine` (Go 1.27) — `feat/BM-24-fleet-dispatch-engine` (en curso)
-    - [ ] 9. `tracking-service` (Go 1.27) — `feat/tracking-service`
+    - [ ] 9. `tracking-service` (Go 1.27) — `feat/BM-46-tracking-service`
     - [ ] 10. `billing-sri-acl` (Node 22 / TS) — `feat/billing-sri-acl`
     - [ ] 11. `notification-service` (Python 3.12) — `feat/notification-service`
     - [ ] 12. `reporting-service` (Python 3.12) — `feat/reporting-service`
@@ -743,7 +758,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: Fleet Dispatch Engine (Go), Tracking, MQTT/WS (HU-01, HU-02). Incluye la continuación de **[REQ-16]** (`order-ready-topic` → asignación), contabilizado en H2.
 
-- [ ] **[REQ-15] Comunicaciones:** gRPC (`dispatch.proto`), Kafka con Strimzi (`order-ready-topic`, `order-events`, `billing-events`), RabbitMQ (colas de trabajo con DLQ), WebSockets (tracking al cliente), MQTT 5 con Mosquitto (telemetría y ofertas), REST y GraphQL; esquemas Avro en Apicurio. | Branch: `infra/BM-20-BM-21-platform-and-chart` · `feat/BM-24-fleet-dispatch-engine` · `feat/tracking-service` | Evidencia: `EV-H1-01` (brokers), `EV-H3-01`, `EV-H3-02` | **Estado: en curso** — hecho (BM-20): Kafka con Strimzi 1.3.1 (KRaft, 1 nodo, API `v1`) y los tópicos `order-ready-topic`, `order-events` y `billing-events`; RabbitMQ con el Cluster Operator 2.21.1 (BM-22: 2.22.0+ exige cert-manager); Mosquitto 2.1 con autenticación por contraseña; Apicurio Registry 3.3.6. Validado en vivo en QA (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): Kafka 4.3.2 Ready con los 3 tópicos Ready, RabbitMQ `AllReplicasReady`, publicación y suscripción MQTT con el usuario del Secret, Apicurio `UP`. Hecho (BM-24): tópico `fleet-events` con `CourierAssigned` y `DispatchFailed` en Apicurio; MQTT 5 con suscripciones compartidas (estado, telemetría y respuesta a ofertas) y ofertas QoS 1, con contratos en `libs/contracts/mqtt` validados por JSON Schema. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): Kafka y MQTT operativos en QA con los servicios reales (31 ofertas MQTT QoS 1 aceptadas y 31 `CourierAssigned`, lag 0). Faltan gRPC (`DispatchService` pasa a H3), WebSockets, las colas con DLQ, las pruebas de contrato y las evidencias de H3.
+- [ ] **[REQ-15] Comunicaciones:** gRPC (`dispatch.proto`), Kafka con Strimzi (`order-ready-topic`, `order-events`, `billing-events`), RabbitMQ (colas de trabajo con DLQ), WebSockets (tracking al cliente), MQTT 5 con Mosquitto (telemetría y ofertas), REST y GraphQL; esquemas Avro en Apicurio. | Branch: `infra/BM-20-BM-21-platform-and-chart` · `feat/BM-24-fleet-dispatch-engine` · `feat/BM-45-dispatch-grpc` · `feat/BM-46-tracking-service` | Evidencia: `EV-H1-01` (brokers), `EV-H3-01`, `EV-H3-02` | **Estado: en curso** — hecho (BM-20): Kafka con Strimzi 1.3.1 (KRaft, 1 nodo, API `v1`) y los tópicos `order-ready-topic`, `order-events` y `billing-events`; RabbitMQ con el Cluster Operator 2.21.1 (BM-22: 2.22.0+ exige cert-manager); Mosquitto 2.1 con autenticación por contraseña; Apicurio Registry 3.3.6. Validado en vivo en QA (BM-22, [`EV-H1-01`](https://drive.google.com/file/d/1hUMeU3cqmtVqpzZ2dtZdImcRVK2fDWdN/view?usp=sharing)): Kafka 4.3.2 Ready con los 3 tópicos Ready, RabbitMQ `AllReplicasReady`, publicación y suscripción MQTT con el usuario del Secret, Apicurio `UP`. Hecho (BM-24): tópico `fleet-events` con `CourierAssigned` y `DispatchFailed` en Apicurio; MQTT 5 con suscripciones compartidas (estado, telemetría y respuesta a ofertas) y ofertas QoS 1, con contratos en `libs/contracts/mqtt` validados por JSON Schema. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): Kafka y MQTT operativos en QA con los servicios reales (31 ofertas MQTT QoS 1 aceptadas y 31 `CourierAssigned`, lag 0). Hecho en local (BM-45 y BM-46): gRPC `DispatchService` y el WebSocket de la posición en vivo a través de Kong. Faltan las colas con DLQ, las pruebas de contrato y las evidencias de H3.
   - [ ] QA: pruebas de contrato (`buf breaking`, Pact); tópicos, colas y broker MQTT operativos.
   - [ ] PROD: HU-01 con asignación p99 < 1 s; HU-02 con tracking p95 < 300 ms; lag de Kafka < 1.000 mensajes; DLQ de RabbitMQ sin crecimiento.
 

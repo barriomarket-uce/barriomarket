@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | **Unitarias** | Dominio, casos de uso y adaptadores aislados (fakes, mocks, reglas de arquitectura) | Target `test` de cada proyecto: JUnit 5 + ArchUnit + JaCoCo (Java), `go test` + goleak (Go), Vitest (TypeScript) | Workflow `Unit Tests` (`unit-tests.yml`), check «Unit tests» con el reporte JUnit «Unit test results» | Cada PR hacia `qa` y `main` y cada push a `qa`/`main`, solo en proyectos afectados |
 | **Funcionales** | Cada servicio como caja negra contra infraestructura real (PostGIS con `bm-schemas.sql`, Kafka, Apicurio, Redis, Mosquitto) | Target `integration-test` con Testcontainers: `OrderFlowIT`, `OutboxRelayIT`, `OpenApiDriftIT`… (`order-command-service`); flujo HU-01 completo, oferta vencida, sin candidatos y evento duplicado (`fleet-dispatch-engine`) | Workflow `Functional Tests` (`functional-tests.yml`), check «Functional tests (Testcontainers)» con el reporte JUnit «Functional test results» | Igual que las unitarias |
-| **E2E** | HU-01 a través de varios servicios: REST de `order-command-service` → Kafka/Avro → `fleet-dispatch-engine` → MQTT → courier-sim → `fleet-events` | Proyecto `apps/e2e-tests`, target `e2e` (Vitest + fetch + kafkajs + registry de Apicurio) contra Docker Compose (perfiles `infra` y `apps`) | Workflow `E2E Tests` (`e2e-tests.yml`), check `e2e` | PR hacia `main`, push a `qa`, `workflow_dispatch` |
+| **E2E** | HU-01 y HU-02 a través de varios servicios: REST de `order-command-service` → Kafka/Avro → `fleet-dispatch-engine` → MQTT → courier-sim → `fleet-events` | Proyecto `apps/e2e-tests`, target `e2e` (Vitest + fetch + kafkajs + registry de Apicurio) contra Docker Compose (perfiles `infra` y `apps`) | Workflow `E2E Tests` (`e2e-tests.yml`), check `e2e` | PR hacia `main`, push a `qa`, `workflow_dispatch` |
 | **Carga** | Latencia y errores HTTP bajo tasa constante, y asignación de repartidor para todos los pedidos | k6 (`infra/k6/order-dispatch-load.js`) + `nx run e2e-tests:load-verify` contra Docker Compose | Workflow `Load Tests` (`load-tests.yml`), check `load` | PR hacia `main`, push a `qa`, `workflow_dispatch` |
 | **Carga de PROD** | ≈ 50 RPS por el gateway público con tokens de Cognito; asignación y proyección | k6 (`infra/k6/prod-load.js`) + `nx run e2e-tests:prod-load-verify` con `scripts/academy/prod-load.sh` (§8) | AWS Academy: NLB en PROD; `port-forward` y tasa reducida en QA | Ciclo de PROD (BM-25); en QA solo para validar el script |
 | **Seguridad (DAST)** | Vulnerabilidades de las APIs publicadas por Kong (REQ-05) | OWASP ZAP API scan (`scripts/academy/zap-scan.sh`) sobre la OpenAPI de los servicios Java, con un access token | AWS Academy: Kong por `port-forward` en QA, NLB en PROD | Cada ciclo QA y de PROD |
@@ -21,6 +21,7 @@ El criterio es el mismo en los dos runtimes: **cobertura del paquete `domain` me
 |---|---|---|---|
 | `order-command-service` | JaCoCo 0.8.16 (`prepare-agent`, `report` y `check` en la fase `test`) | Líneas de `ec.barriomarket.order.domain.**` (regla BUNDLE, `LINE COVEREDRATIO ≥ 0.80`) | 89,3 % (167/187 líneas) |
 | `fleet-dispatch-engine` | `go test -coverpkg=./internal/domain/... -coverprofile=coverage.domain.out ./...` + `scripts/check-coverage.mjs` | Statements de `internal/domain` ejercitados por las pruebas de todos los paquetes | 92,3 % (72/78 statements) |
+| `tracking-service` | Igual que `fleet-dispatch-engine` | Statements de `internal/domain` | 100 % (32/32 statements) (BM-46) |
 
 - **Java:** el reporte HTML y XML de todo el servicio queda en `apps/order-command-service/target/site/jacoco` (output del target `test`, guardado en la caché de Nx). El `check` solo incluye el dominio. Con `-DskipTests` (`build`) no hay `jacoco.exec` y el `check` se salta.
 - **Go:** las pruebas corren una sola vez (con `-race` en la configuración `ci`). Con `-coverpkg`, cada binario de prueba reporta los bloques del dominio, así que un mismo bloque aparece varias veces en el perfil. `check-coverage.mjs` (Node, multiplataforma, con sus propias pruebas `node --test`) cuenta cada bloque una vez y lo da por cubierto si algún binario lo ejecutó; el resultado coincide con `go tool cover -func`.
@@ -31,6 +32,7 @@ Cada servicio se prueba como caja negra contra contenedores reales con Testconta
 
 - `order-command-service`: migraciones y repositorio, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, `OrderFlowIT` (flujo REST hasta Kafka), `FleetEventsConsumerIT` (avance del pedido con el viaje, pedido cancelado, conflicto de versión y registry caído), `TripCancellationIT` (cancelación con un servidor gRPC de prueba que responde, tarda, se cae y vuelve; con 409 o 503 no cambian ni el pedido ni el outbox) y drift de OpenAPI.
 - `fleet-dispatch-engine`: migraciones, flujo HU-01 completo (oferta en menos de 1 s y `CourierAssigned` leído con el registry), oferta vencida, `DispatchFailed` sin candidatos, evento duplicado y el ciclo del viaje hasta la entrega (segundo viaje, entrega repetida, repartidor desconectado y entrega procesada antes que el retiro). Para `CancelTrip`: la liberación con un segundo viaje, la cancelación contra la creación del mismo viaje en paralelo y la cancelación justo después de aceptar.
+- `tracking-service`: recorrido completo desde `TripStarted` hasta `ended`; cliente conectado a una réplica que no recibe la telemetría; dos usos simultáneos del mismo ticket; el siguiente viaje del mismo repartidor no llega al cliente del anterior; Redis vaciado a mitad de viaje; corte de la suscripción de Pub/Sub sola (con una ACL de Redis, que sigue respondiendo a `PING`), y apagado. `order-query-service` se simula por HTTP. Los scripts Lua se prueban con los mismos casos en miniredis (unitarias) y en Redis real.
 
 ### Contrato gRPC (BM-45)
 
@@ -38,7 +40,7 @@ Los dos lados generan su código desde el mismo `.proto` y prueban los mismos c�
 
 ## 4. E2E (release gate)
 
-Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondición: Compose con los perfiles `infra` y `apps` y dos courier-sim en marcha (20 repartidores en la zona compartida y 1 en la de reutilización, con tramos de 3 s); el target no los levanta.
+Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondición: Compose con los perfiles `infra` y `apps` y tres courier-sim en marcha (20 repartidores en la zona compartida y 1 en la de reutilización, con tramos de 3 s, y 1 en la de seguimiento, con tramos de 10 s y telemetría cada segundo); el target no los levanta.
 
 - **(a) Camino feliz HU-01:** create → payment-confirmation → acceptance → ready; `CourierAssigned` con ese `orderId` en `fleet-events` en menos de 5 s, y `OrderCreated`, `OrderPaid`, `OrderAccepted` y `OrderReadyForPickup` en orden y con el `tenantId` como clave. El estado leído puede ser `ASSIGNED`, `IN_TRANSIT` o `DELIVERED`, según el ritmo del simulador.
 - **(b) Cancelación:** `OrderCancelled` en `order-events`; `ready` después → 409 con ProblemDetail.
@@ -49,12 +51,15 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(g) Entrega (BM-44):** de `CREATED` a `DELIVERED`, leído por el cliente con todas sus fechas en orden; cada evento del viaje y del pedido aparece una vez, con el `correlationId` de `OrderReadyForPickup`.
 - **(h) Segundo viaje (BM-44):** dos pedidos seguidos en la zona de reutilización van al mismo repartidor, en viajes distintos.
 - **(i) Cancelación de un pedido asignado (BM-45):** el dueño cancela en cuanto llega `CourierAssigned`. Antes de que el simulador termine su primer tramo, Redis ya muestra al repartidor sin viaje, sin carga y sin lock: los avisos tardíos también liberan, así que leerlo después no probaría nada. El pedido queda `CANCELLED`, sin `TripStarted` ni `OrderInTransit`, y un segundo pedido va al mismo repartidor en otro viaje. El simulador no se entera de la cancelación, así que el caso espera a que termine sus dos tramos.
+- **(j) Seguimiento en vivo (BM-46, `tracking.e2e.ts`):** el cliente y el personal de la tienda se conectan por WebSocket, reciben varias posiciones con `ts` creciente y el aviso de fin, y la conexión se cierra con 1000. Otro cliente de la misma tienda recibe 404 y no obtiene ticket. Un ticket usado da 401 y, tras la entrega, pedir otro da 409. Tarda unos 21 s: dos tramos de 10 s más la asignación y el cierre. Escribe en el log la latencia que ve el cliente, sin validarla: la medición de REQ-15 es BM-50.
 
 Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Detalle en `apps/e2e-tests/README.md`.
 
 **Zona de dispatch:** `apps/e2e-tests/dispatch-area.json` es la única fuente del centro (−0,1807, −78,4678, Quito) y del radio (1,5 km) que usan courier-sim, la E2E y k6. Repartidores y puntos de recogida quedan a ≤ 1,5 km del centro, así que cualquier par está a ≤ 3 km, dentro del radio de búsqueda de `fleet-dispatch-engine`. Una prueba unitaria falla si el radio supera 1,5 km.
 
 **Zona de reutilización:** `apps/e2e-tests/reuse-area.json` (−0,2800, −78,5400, radio 0,5 km) tiene un solo repartidor, `reuse-courier-001`. Queda a unos 13 km de la otra, así que ninguna alcanza a la otra y los casos (h) e (i) son deterministas. Una prueba unitaria lo comprueba.
+
+**Zona de seguimiento:** `apps/e2e-tests/tracking-area.json` (−0,0500, −78,4400, radio 0,5 km) tiene un solo repartidor, `tracking-courier-001`, con la misma comprobación. Es otra zona porque sus tramos son más largos: con 3 s habría muy pocas posiciones.
 
 **Snappy:** `fleet-dispatch-engine` produce con franz-go, que comprime los lotes con Snappy por defecto; kafkajs solo trae gzip, por eso `apps/e2e-tests` registra el códec `kafkajs-snappy`. Sin él, el consumidor se cae al leer `fleet-events`, y el colector ahora convierte esa caída en un error de la prueba en lugar de un timeout.
 
@@ -84,7 +89,7 @@ npx nx affected -t lint test integration-test build --base=origin/qa
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait
 
 # courier-sim en otra consola, en la zona de dispatch compartida (20 repartidores para E2E, 200 para carga).
-# La E2E necesita además el de la zona de reutilización: ver apps/e2e-tests/README.md
+# La E2E necesita además los de las zonas de reutilización y de seguimiento: ver apps/e2e-tests/README.md
 $area = Get-Content apps/e2e-tests/dispatch-area.json | ConvertFrom-Json
 $env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept `

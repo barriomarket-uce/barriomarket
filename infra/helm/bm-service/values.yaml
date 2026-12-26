@@ -17,8 +17,9 @@ grpc:
   enabled: false
   port: 9090
 
-# Only tracking-service, billing-sri-acl and ai-vision-service set it to true: the pod may
-# then reach IMDS and use the node credentials (LabRole). See netpol-imds.yaml (ADR-013).
+# Only auth-tenant-service, billing-sri-acl, ai-vision-service and, from BM-47 on (DynamoDB history),
+# tracking-service set it to true: the pod may then reach IMDS and use the node credentials (LabRole).
+# See netpol-imds.yaml (ADR-013).
 awsAccess: false
 
 # Plain environment variables (name: value).
@@ -116,6 +117,15 @@ ingress:
   cors:
     origins: []
     maxAge: 600
+  # Routes without an access token, in an Ingress of their own (<release>-public). The service must
+  # authorize each request by itself (a one-use ticket, a signature) and trust no identity header. The
+  # schema requires bm-strip-identity, which removes the ones a client sends, and rejects bm-jwt and
+  # bm-claims. Independent of ingress.enabled.
+  public:
+    enabled: false
+    paths: []
+    methods: []
+    plugins: []
 
 podSecurityContext:
   runAsNonRoot: true

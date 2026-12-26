@@ -1,10 +1,10 @@
 # e2e-tests
 
-End-to-end and load verification of **HU-01** (order → courier assignment → delivery) and of tenant suspension
+End-to-end and load verification of **HU-01** (order → courier assignment → delivery), **HU-02** (live position) and tenant suspension
 across several services running in Docker Compose: `order-command-service`, `order-query-service`,
-`auth-tenant-service`, Kafka + Apicurio, `fleet-dispatch-engine` and the courier simulator
+`auth-tenant-service`, Kafka + Apicurio, `fleet-dispatch-engine`, `tracking-service` and the courier simulator
 (`apps/fleet-dispatch-engine/cmd/courier-sim`). These checks are the release gate
-for `qa → main` (`.github/workflows/release-gate.yml`, jobs `e2e` and `load`); see
+for `qa → main` (`.github/workflows/e2e-tests.yml` and `load-tests.yml`); see
 `docs/testing-strategy.md`.
 
 - TypeScript on Node 22, Vitest.
@@ -63,6 +63,10 @@ the case started, so it does not depend on data written by other tests.
   3 s ends: the late reports of courier-sim also repeat the release, so a later read would prove nothing. The
   order reads `CANCELLED` and publishes no `OrderInTransit`, nor its trip `TripStarted`. courier-sim is not told about
   the cancellation, so the case waits for its two legs; a second order then goes to the same courier in another trip.
+- **(j) Live tracking** (`e2e/tracking.e2e.ts`, HU-02): in the tracking area, the customer and the staff get a ticket and
+  connect. Both receive several positions with increasing `ts`, then `ended` and the close code 1000. Another customer of
+  the tenant gets `404` and no ticket, a used ticket gets `401`, and a ticket after the delivery gets `409`. It takes about
+  21 s: two legs of 10 s, the assignment and the close. The latency that the client sees is logged, not checked.
 
 ## Identity
 
@@ -84,6 +88,9 @@ fails if the radius grows past 1.5 km.
 0.5 km. A second courier-sim runs a single courier there. A unit test checks that no courier of one area
 can take an order of the other, so the case does not depend on which courier the engine prefers.
 
+[`tracking-area.json`](tracking-area.json) is the area of case (j), about 15 km from the main one, with a radius of 0.5 km. A
+third courier-sim runs its only courier, with legs of 10 s and a position every second. The same unit tests cover it.
+
 ## Configuration
 
 | Variable | Default |
@@ -91,6 +98,7 @@ can take an order of the other, so the case does not depend on which courier the
 | `ORDER_BASE_URL` | `http://localhost:8081` |
 | `ORDER_QUERY_BASE_URL` | `http://localhost:8084` (`order-query-service`) |
 | `TENANTS_BASE_URL` | `http://localhost:8083` (`auth-tenant-service`) |
+| `TRACKING_BASE_URL` | `http://localhost:8086` (`tracking-service`) |
 | `KAFKA_BROKERS` | `localhost:29092` (comma-separated) |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` |
 | `REDIS_URL` | `redis://localhost:6379` (state of the courier, case i) |
@@ -121,6 +129,13 @@ $reuse = Get-Content apps/e2e-tests/reuse-area.json | ConvertFrom-Json
 $env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 1 -mode accept -prefix reuse-courier `
   -center "$($reuse.centerLat),$($reuse.centerLon)" -radius-km $reuse.radiusKm -leg-duration 3s
+
+#    In a fourth console, the only courier of the tracking area (E2E case j)
+$tracking = Get-Content apps/e2e-tests/tracking-area.json | ConvertFrom-Json
+$env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
+go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 1 -mode accept -prefix tracking-courier `
+  -center "$($tracking.centerLat),$($tracking.centerLon)" -radius-km $tracking.radiusKm -leg-duration 10s `
+  -telemetry-interval 1s
 
 # 3a. E2E
 npx nx run e2e-tests:e2e

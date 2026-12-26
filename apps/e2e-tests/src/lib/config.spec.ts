@@ -9,6 +9,7 @@ describe('loadConfig', () => {
       orderBaseUrl: DEFAULTS.ORDER_BASE_URL,
       orderQueryBaseUrl: DEFAULTS.ORDER_QUERY_BASE_URL,
       tenantsBaseUrl: DEFAULTS.TENANTS_BASE_URL,
+      trackingBaseUrl: DEFAULTS.TRACKING_BASE_URL,
       kafkaBrokers: ['localhost:29092'],
       schemaRegistryUrl: DEFAULTS.SCHEMA_REGISTRY_URL,
       fleetMetricsUrl: DEFAULTS.FLEET_METRICS_URL,
@@ -22,6 +23,7 @@ describe('loadConfig', () => {
       ORDER_BASE_URL: 'http://orders:8080/',
       ORDER_QUERY_BASE_URL: 'http://order-query:8080//',
       TENANTS_BASE_URL: 'http://tenants:8080/',
+      TRACKING_BASE_URL: 'http://tracking:8080/',
       KAFKA_BROKERS: 'k1:9092, k2:9092,',
       SCHEMA_REGISTRY_URL: 'http://registry/apis/ccompat/v7/',
       FLEET_METRICS_URL: 'http://fleet:8080/metrics',
@@ -31,6 +33,7 @@ describe('loadConfig', () => {
     expect(config.redisUrl).toBe('redis://redis:6379');
     expect(config.orderBaseUrl).toBe('http://orders:8080');
     expect(config.tenantsBaseUrl).toBe('http://tenants:8080');
+    expect(config.trackingBaseUrl).toBe('http://tracking:8080');
     expect(config.kafkaBrokers).toEqual(['k1:9092', 'k2:9092']);
     expect(config.schemaRegistryUrl).toBe('http://registry/apis/ccompat/v7');
     expect(config.fleetMetricsUrl).toBe('http://fleet:8080/metrics');

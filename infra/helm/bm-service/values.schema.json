@@ -16,6 +16,27 @@
         "timeoutSeconds": { "type": "integer", "minimum": 1 },
         "failureThreshold": { "type": "integer", "minimum": 1 }
       }
+    },
+    "routePaths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "pathType"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "pattern": "^/" },
+          "pathType": { "type": "string", "enum": ["Prefix", "Exact", "ImplementationSpecific"] }
+        }
+      }
+    },
+    "routeMethods": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] }
+    },
+    "routePlugins": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
     }
   },
   "properties": {
@@ -96,27 +117,9 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "className": { "type": "string", "minLength": 1 },
-        "paths": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["path", "pathType"],
-            "additionalProperties": false,
-            "properties": {
-              "path": { "type": "string", "pattern": "^/" },
-              "pathType": { "type": "string", "enum": ["Prefix", "Exact", "ImplementationSpecific"] }
-            }
-          }
-        },
-        "methods": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] }
-        },
-        "plugins": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
-        },
+        "paths": { "$ref": "#/definitions/routePaths" },
+        "methods": { "$ref": "#/definitions/routeMethods" },
+        "plugins": { "$ref": "#/definitions/routePlugins" },
         "cors": {
           "type": "object",
           "required": ["origins", "maxAge"],
@@ -124,6 +127,29 @@
           "properties": {
             "origins": { "type": "array", "items": { "type": "string", "pattern": "^https?://" } },
             "maxAge": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "public": {
+          "type": "object",
+          "required": ["enabled", "paths", "plugins"],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "paths": { "$ref": "#/definitions/routePaths" },
+            "methods": { "$ref": "#/definitions/routeMethods" },
+            "plugins": { "$ref": "#/definitions/routePlugins" }
+          },
+          "if": { "properties": { "enabled": { "const": true } } },
+          "then": {
+            "properties": {
+              "paths": { "minItems": 1 },
+              "plugins": {
+                "allOf": [
+                  { "contains": { "const": "bm-strip-identity" } },
+                  { "not": { "contains": { "enum": ["bm-jwt", "bm-claims"] } } }
+                ]
+              }
+            }
           }
         }
       },

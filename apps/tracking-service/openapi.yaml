@@ -1,0 +1,123 @@
+openapi: 3.1.0
+info:
+  title: tracking-service
+  version: v1
+  description: >-
+    Live position of the courier (HU-02). This API issues the ticket that opens the WebSocket
+    GET /ws/v1/tracking; the messages, the close codes and the reconnection are described in
+    libs/contracts/ws/tracking.md. Errors use RFC 9457 problem details.
+servers:
+  - url: /
+    description: Behind the Kong gateway
+security:
+  - cognitoAccessToken: []
+tags:
+  - name: tracking
+    description: Live tracking
+paths:
+  /api/v1/tracking/orders/{orderId}/tickets:
+    post:
+      tags: [tracking]
+      operationId: issueTrackingTicket
+      summary: Get a ticket to follow an order
+      description: >-
+        A customer follows the orders they placed; TENANT_OWNER and TENANT_STAFF follow every order of
+        their tenant (the rules of GET /api/v1/orders/{orderId}). The order must be IN_TRANSIT. The ticket
+        opens one WebSocket, within 30 s, and works only for the trip of the order.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          description: Tenant of the caller, from the claim tenant_id. Set by Kong; any value sent by the client is replaced.
+          schema: { type: string, maxLength: 64 }
+        - name: X-User-Id
+          in: header
+          required: true
+          description: Caller, from the claim sub. Set by Kong; any value sent by the client is replaced.
+          schema: { type: string, maxLength: 64 }
+        - name: X-User-Groups
+          in: header
+          required: true
+          description: Comma separated Cognito groups, from the claim cognito:groups. Set by Kong; any value sent by the client is replaced.
+          schema: { type: string, maxLength: 512 }
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          description: Correlation id of the request logs; generated when absent.
+          schema: { type: string, maxLength: 128 }
+      responses:
+        "201":
+          description: The ticket
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingTicket" }
+        "400":
+          description: Invalid identity headers
+          content: { application/problem+json: { schema: { $ref: "#/components/schemas/ProblemDetail" } } }
+        "401":
+          description: Missing or invalid access token (answered by Kong)
+        "403":
+          description: The caller is in none of the groups CUSTOMER, TENANT_OWNER, TENANT_STAFF
+          content: { application/problem+json: { schema: { $ref: "#/components/schemas/ProblemDetail" } } }
+        "404":
+          description: No such order for the caller
+          content: { application/problem+json: { schema: { $ref: "#/components/schemas/ProblemDetail" } } }
+        "409":
+          description: The order is not in transit, or its trip already finished; orderStatus has the current status
+          content: { application/problem+json: { schema: { $ref: "#/components/schemas/OrderNotInTransit" } } }
+        "429":
+          description: Too many requests from the same IP (answered by Kong)
+        "503":
+          description: >-
+            Try again after Retry-After. order-query-service or Redis failed, or the trip of an order that
+            has just gone in transit is not visible yet.
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema: { type: integer, example: 1 }
+          content: { application/problem+json: { schema: { $ref: "#/components/schemas/ProblemDetail" } } }
+components:
+  headers:
+    NoStore:
+      description: The answer must not be cached
+      schema: { type: string, const: no-store }
+  schemas:
+    TrackingTicket:
+      type: object
+      required: [ticket, expiresAt]
+      properties:
+        ticket:
+          type: string
+          description: 256 random bits in base64url. It is a secret; send it only in Sec-WebSocket-Protocol.
+          pattern: "^[A-Za-z0-9_-]{43}$"
+        expiresAt: { type: string, format: date-time }
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+    OrderNotInTransit:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetail"
+        - type: object
+          required: [orderStatus]
+          properties:
+            orderStatus:
+              type: string
+              description: Current status of the order
+              example: ASSIGNED
+  securitySchemes:
+    cognitoAccessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito access token (RS256) validated by Kong (ADR-014)

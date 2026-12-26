@@ -1,0 +1,73 @@
+# tracking-service on AWS Academy (chart infra/helm/bm-service).
+# up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml).
+containerPort: 8080
+
+# No AWS API is used yet; BM-47 sets it to true for the DynamoDB history.
+awsAccess: false
+
+env:
+  KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
+  SCHEMA_REGISTRY_URL: http://apicurio-registry.bm-messaging.svc:8080/apis/ccompat/v7
+  REDIS_ADDR: redis.bm-data.svc:6379
+  MQTT_URL: mqtt://mosquitto.bm-messaging.svc:1883
+  # REST, not gRPC: the access rules of an order live in that endpoint (ADR-004)
+  ORDER_QUERY_URL: http://order-query-service.bm-apps.svc
+  # Soft memory limit for the Go runtime, below the 128 MiB container limit
+  GOMEMLIMIT: 100MiB
+
+# mqtt-tracking-service: MQTT_USERNAME, MQTT_PASSWORD (copied from mosquitto-auth by up.sh)
+envFromSecrets:
+  - mqtt-tracking-service
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# Chart defaults: readiness /health/ready (Redis and its Pub/Sub subscription), liveness /health/live.
+# On SIGTERM the service has 20 s to close its connections, inside the 30 s of the pod.
+probes:
+  readiness:
+    initialDelaySeconds: 2
+  liveness:
+    initialDelaySeconds: 10
+
+metrics:
+  enabled: true
+  path: /metrics
+
+# Any replica serves any client: the positions reach all of them through Redis Pub/Sub. The HPA looks at
+# the CPU, not at the open connections.
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  cpuUtilization: 60
+
+# QA: one replica and no PDB (minAvailable 1 would block node drains). PROD: profile-full.yaml.
+pdb:
+  enabled: false
+
+ingress:
+  # The ticket, with the access token (ADR-014)
+  enabled: true
+  paths:
+    - path: /api/v1/tracking
+      pathType: Prefix
+  # OPTIONS for the CORS preflight: no other route covers this path, so without it Kong answers 404
+  methods: [POST, OPTIONS]
+  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  cors:
+    # Development front ends (Vite and Next.js dev servers).
+    origins: ["http://localhost:5173", "http://localhost:3000"]
+  # The WebSocket: browsers cannot send the Authorization header, so the ticket is the authorization
+  # (ADR-006, ADR-015)
+  public:
+    enabled: true
+    paths:
+      - path: /ws/v1/tracking
+        pathType: Exact
+    methods: [GET]
+    plugins: [bm-strip-identity, bm-rate-limit]

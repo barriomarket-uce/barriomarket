@@ -9,18 +9,23 @@
 // (route with methods: [GET], the Ingress annotation konghq.com/methods) and every other method to
 // order-command-service. Each upstream is an echo server that answers with its own name.
 //
+// tracking-service (BM-46) has a protected route for the ticket and a public one for the WebSocket. The
+// upgrade is real, against an upstream that speaks just enough of the protocol: a ping every
+// WS_PING_MS keeps the connection open past the idle timeout of Kong, and without pings Kong cuts it.
+// The routes of that check have a short timeout, so it takes seconds instead of the default minute.
+//
 // KONG_HEADERS comes from env.headers of the cluster values (infra/helm/values/academy/kong.yaml):
 // Server and Via must be absent from every kind of response, and the latency headers present.
 //
-// Requires Docker. Uses host port 18000 (Kong proxy) and two ephemeral ports for the echo
+// Requires Docker. Uses host port 18000 (Kong proxy) and three ephemeral ports for the echo
 // upstreams, reached from the container through host.docker.internal.
 import { execFileSync } from 'node:child_process';
-import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONSUMER, pluginConfigs, RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
+import { CONSUMER, IDENTITY_HEADERS, PLUGIN_NAMES, pluginConfigs, RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
 
 const KONG_VALUES = new URL('../../infra/helm/values/academy/kong.yaml', import.meta.url);
 const KONG_IMAGE = 'kong:3.9.5';
@@ -32,6 +37,10 @@ const API_CLIENT = 'localapiclient0000000000001';
 const ADMIN_CLIENT = 'localadminclient000000000001';
 const TENANT = '4c89b905-7152-43d5-b67d-faed95558432';
 const CORS_ORIGIN = 'http://localhost:5173';
+const WS_SUBPROTOCOL = 'bm.tracking.v1';
+const IDLE_TIMEOUT_MS = 1500; // of the short routes; in the cluster it is the Kong default, 60 s
+const WS_PING_MS = 500; // the service pings every 20 s: the same 1 to 3
+const IDLE_PERIODS = 4;
 const BURST = RATE_LIMIT_PER_SECOND * 3;
 
 const accessKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -111,15 +120,101 @@ function startEcho(service) {
   });
 }
 
-function declarativeConfig(commandPort, queryPort) {
-  const plugins = Object.values(pluginConfigs(API_CLIENT, ADMIN_CLIENT)).map(({ plugin, config }) => ({
-    name: plugin,
-    config,
-  }));
+// Upstream of tracking-service. The first message of a WebSocket is what the service would see of the
+// handshake; the path /quiet never pings.
+async function startTrackingEcho() {
+  const server = await startEcho('tracking-service');
+  server.on('upgrade', (request, socket) => {
+    const accept = createHash('sha1')
+      .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+        `Sec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: ${WS_SUBPROTOCOL}\r\n\r\n`,
+    );
+    const text = Buffer.from(JSON.stringify({ service: 'tracking-service', url: request.url, headers: request.headers }));
+    const header = Buffer.from([0x81, 126, 0, 0]);
+    header.writeUInt16BE(text.length, 2);
+    socket.write(Buffer.concat([header, text]));
+    const ping = request.url.includes('/quiet') ? undefined : setInterval(() => socket.write(Buffer.from([0x89, 0])), WS_PING_MS);
+    socket.on('error', () => {});
+    socket.on('close', () => clearInterval(ping));
+    socket.resume();
+  });
+  return server;
+}
+
+// Handshake by hand: the WebSocket of Node cannot send extra headers. Resolves with the status, the
+// headers of the answer and the first message.
+function upgrade(path, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(`${PROXY}${path}`, {
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        ...headers,
+      },
+      timeout: 5000,
+    });
+    request.on('timeout', () => request.destroy(new Error('upgrade timed out')));
+    request.on('error', reject);
+    request.on('response', (response) => {
+      response.resume();
+      resolve({ status: response.statusCode, headers: new Headers(response.headers) });
+    });
+    request.on('upgrade', (response, socket, head) => {
+      let data = head;
+      const read = () => {
+        if (data.length < 4 || data.length < 4 + data.readUInt16BE(2)) return;
+        socket.destroy();
+        const message = JSON.parse(data.subarray(4, 4 + data.readUInt16BE(2)).toString());
+        resolve({ status: response.statusCode, headers: new Headers(response.headers), message });
+      };
+      socket.on('error', reject);
+      socket.on('data', (chunk) => {
+        data = Buffer.concat([data, chunk]);
+        read();
+      });
+      read();
+    });
+    request.end();
+  });
+}
+
+// Milliseconds that Kong keeps a WebSocket open, or undefined when it is still open after limitMs. The
+// client answers the pings by itself, as a browser does.
+function timeOpen(path, limitMs) {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`${PROXY.replace('http', 'ws')}${path}`, [WS_SUBPROTOCOL]);
+    let opened;
+    let timer;
+    socket.onopen = () => {
+      opened = Date.now();
+      timer = setTimeout(() => {
+        socket.onclose = null;
+        socket.close();
+        resolve(undefined);
+      }, limitMs);
+    };
+    socket.onclose = () => {
+      clearTimeout(timer);
+      if (opened === undefined) reject(new Error(`${path}: the WebSocket did not open`));
+      else resolve(Date.now() - opened);
+    };
+    socket.onerror = () => {};
+  });
+}
+
+function declarativeConfig(commandPort, queryPort, trackingPort) {
+  const configs = pluginConfigs(API_CLIENT, ADMIN_CLIENT);
+  const named = (...names) => names.map((name) => ({ name: configs[name].plugin, config: configs[name].config }));
   const routePlugins = [
-    ...plugins,
+    ...named(PLUGIN_NAMES.jwt, PLUGIN_NAMES.claims, PLUGIN_NAMES.rateLimit),
     { name: 'cors', config: { origins: [CORS_ORIGIN], credentials: false, max_age: 600 } },
   ];
+  const publicPlugins = named(PLUGIN_NAMES.stripIdentity, PLUGIN_NAMES.rateLimit);
   return {
     _format_version: '3.0',
     services: [
@@ -134,6 +229,21 @@ function declarativeConfig(commandPort, queryPort) {
         routes: [
           { name: 'orders-read', paths: ['/api/v1/orders'], methods: ['GET'], strip_path: false, plugins: routePlugins },
         ],
+      },
+      {
+        name: 'tracking-service',
+        url: `http://host.docker.internal:${trackingPort}`,
+        routes: [
+          { name: 'tracking', paths: ['/api/v1/tracking'], methods: ['POST', 'OPTIONS'], strip_path: false, plugins: routePlugins },
+          { name: 'tracking-public', paths: ['~/ws/v1/tracking$'], methods: ['GET'], strip_path: false, plugins: publicPlugins },
+        ],
+      },
+      {
+        name: 'tracking-short-timeout',
+        url: `http://host.docker.internal:${trackingPort}`,
+        read_timeout: IDLE_TIMEOUT_MS,
+        write_timeout: IDLE_TIMEOUT_MS,
+        routes: [{ name: 'idle', paths: ['/idle'], methods: ['GET'], strip_path: false, plugins: publicPlugins }],
       },
     ],
     consumers: [
@@ -169,10 +279,11 @@ async function run() {
   console.log(`KONG_HEADERS: ${kongHeaders ?? '(not set in kong.yaml, Kong default)'}`);
   const echo = await startEcho('order-command-service');
   const queryEcho = await startEcho('order-query-service');
+  const trackingEcho = await startTrackingEcho();
   const dir = mkdtempSync(join(tmpdir(), 'bm-kong-'));
   writeFileSync(
     join(dir, 'kong.json'),
-    JSON.stringify(declarativeConfig(echo.address().port, queryEcho.address().port), null, 2),
+    JSON.stringify(declarativeConfig(echo.address().port, queryEcho.address().port, trackingEcho.address().port), null, 2),
   );
   try {
     execFileSync('docker', [
@@ -259,6 +370,44 @@ async function run() {
     });
     check('CORS preflight of a GET', readPreflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${readPreflight.status}`);
 
+    const ticketUrl = `${PROXY}/api/v1/tracking/orders/${randomUUID()}/tickets`;
+    const anonymousTicket = await fetch(ticketUrl, { method: 'POST' });
+    check('tracking ticket without token -> 401', anonymousTicket.status === 401, `status ${anonymousTicket.status}`);
+    const ticket = await fetch(ticketUrl, { method: 'POST', headers: { Authorization: `Bearer ${reader}`, 'X-User-Id': 'spoofed' } });
+    const ticketBody = await ticket.json();
+    check('tracking ticket with token -> tracking-service with the identity', ticketBody.service === 'tracking-service' && ticketBody.headers['x-user-id'] === sub);
+
+    const ticketPreflight = await fetch(ticketUrl, {
+      method: 'OPTIONS',
+      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization' },
+    });
+    check(
+      'CORS preflight of the tracking ticket',
+      ticketPreflight.status === 200 && ticketPreflight.headers.get('access-control-allow-origin') === CORS_ORIGIN,
+      `status ${ticketPreflight.status}`,
+    );
+    const plainOptions = await fetch(ticketUrl, { method: 'OPTIONS' });
+    check('OPTIONS of the ticket that is not a preflight, without token -> 401', plainOptions.status === 401, `status ${plainOptions.status}`);
+
+    const spoofed = Object.fromEntries(IDENTITY_HEADERS.map((name) => [name, 'spoofed']));
+    const ws = await upgrade('/ws/v1/tracking', {
+      ...spoofed,
+      Origin: 'https://any-site.example',
+      'Sec-WebSocket-Protocol': `${WS_SUBPROTOCOL}, the-ticket`,
+    });
+    check('WebSocket without token -> 101 from tracking-service', ws.status === 101 && ws.message?.service === 'tracking-service', `status ${ws.status}`);
+    check('WebSocket: the subprotocol is negotiated', ws.headers.get('sec-websocket-protocol') === WS_SUBPROTOCOL);
+    check('WebSocket: the ticket reaches the service', ws.message?.headers['sec-websocket-protocol'] === `${WS_SUBPROTOCOL}, the-ticket`);
+    const leaked = IDENTITY_HEADERS.filter((name) => ws.message?.headers[name.toLowerCase()] !== undefined);
+    check('WebSocket: the identity headers of the client are removed', ws.message !== undefined && leaked.length === 0, leaked.join(', ') || 'none left');
+    checkNoServerHeaders('WebSocket 101', 101, ws);
+    check('the public route is only that path -> 404', (await upgrade('/ws/v1/tracking/other')).status === 404);
+
+    const limitMs = IDLE_TIMEOUT_MS * IDLE_PERIODS;
+    const [pinged, quiet] = await Promise.all([timeOpen('/idle/pinged', limitMs), timeOpen('/idle/quiet', limitMs)]);
+    check(`idle WebSocket with pings is open after ${IDLE_PERIODS} timeouts`, pinged === undefined, pinged === undefined ? `${limitMs} ms` : `closed after ${pinged} ms`);
+    check(`idle WebSocket without pings is closed at the ${IDLE_TIMEOUT_MS} ms timeout`, quiet >= IDLE_TIMEOUT_MS - 200 && quiet < IDLE_TIMEOUT_MS * 2, `closed after ${quiet} ms`);
+
     await new Promise((r) => setTimeout(r, 1100));
     const token = sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER'] }));
     const burst = await Promise.all(Array.from({ length: BURST }, () => call(token)));
@@ -275,6 +424,8 @@ async function run() {
     execFileSync('docker', ['rm', '-f', CONTAINER], { stdio: 'ignore' });
     echo.close();
     queryEcho.close();
+    trackingEcho.close();
+    trackingEcho.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });
   }
   const failed = results.filter((r) => !r.ok).length;

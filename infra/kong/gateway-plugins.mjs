@@ -9,6 +9,9 @@
 //   bm-rate-limit rate-limiting: 100 requests/s per client IP, policy local (per Kong
 //                 replica). Above the ~50 RPS that the PROD load test of REQ-08 sends from a
 //                 single machine; the k6 smoke burst exceeds it on purpose to get a 429.
+//   bm-strip-identity request-transformer: removes the four identity headers sent by the client. Only
+//                 for the public routes (ingress.public of the chart), which have no bm-claims to
+//                 replace them.
 //   bm-cognito    consumer with the jwt credential (Secret bm-cognito-jwt).
 //
 // CLI (Node 22, no dependencies), output is a Kubernetes List in JSON for kubectl apply:
@@ -21,7 +24,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const RATE_LIMIT_PER_SECOND = 100;
-export const PLUGIN_NAMES = { jwt: 'bm-jwt', claims: 'bm-claims', rateLimit: 'bm-rate-limit' };
+export const PLUGIN_NAMES = { jwt: 'bm-jwt', claims: 'bm-claims', rateLimit: 'bm-rate-limit', stripIdentity: 'bm-strip-identity' };
+/** Headers that only the gateway may set (infra/kong/claims-to-headers.lua). */
+export const IDENTITY_HEADERS = ['X-Tenant-Id', 'X-User-Id', 'X-User-Groups', 'X-User-Scope'];
 export const CONSUMER = 'bm-cognito';
 export const CREDENTIAL_SECRET = 'bm-cognito-jwt';
 const CLIENT_ID = /^[A-Za-z0-9]{1,128}$/;
@@ -56,6 +61,10 @@ export function pluginConfigs(apiClientId, adminClientId) {
     [PLUGIN_NAMES.rateLimit]: {
       plugin: 'rate-limiting',
       config: { second: RATE_LIMIT_PER_SECOND, policy: 'local', limit_by: 'ip' },
+    },
+    [PLUGIN_NAMES.stripIdentity]: {
+      plugin: 'request-transformer',
+      config: { remove: { headers: IDENTITY_HEADERS } },
     },
   };
 }

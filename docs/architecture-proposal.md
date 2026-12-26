@@ -337,6 +337,8 @@ Figura 3 — Secuencia HU-01: order-ready-topic (Kafka Strimzi) → fleet-dispat
 
 **Criterio Gherkin:** *Given* un repartidor en ruta con pedido IN\_TRANSIT, *When* su app emite coordenadas cada 5 s por MQTT, *Then* el servicio de Tracking las retransmite inmediatamente al cliente por WebSocket, *And* un proceso secundario guarda el historial de forma asíncrona en NoSQL.
 
+**Implementación (BM-46):** el cliente pide un ticket de un solo uso (`POST /api/v1/tracking/orders/{orderId}/tickets`) y abre con él `GET /ws/v1/tracking` a través de Kong. Lo obtienen el cliente dueño del pedido y el personal de su tienda. Recibe la última posición guardada, cada posición nueva y un aviso al terminar el viaje. Las posiciones pasan entre réplicas por Redis Pub/Sub (ADR-006). El historial en DynamoDB llega en BM-47.
+
 
 Figura 4 — Secuencia HU-02: telemetría MQTT → tracking-service → WebSocket al cliente y escritura asíncrona en DynamoDB bm-tracking-history.
 
@@ -776,7 +778,7 @@ Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strim
 | **gRPC** | Request/response, streaming bidireccional | Síncrona, con deadlines y reintentos | < 5 ms intra-clúster | Protobuf binario | Order ↔ Fleet, Order ↔ Inventory, AI vision | Contratos tipados, HTTP/2, baja latencia |
 | **Kafka (Strimzi, KRaft)** | Pub/Sub log persistente | At-least-once; exactly-once con transacciones | 5–20 ms | Avro + Apicurio Registry | Eventos de dominio (order-ready-topic, order-events, billing-events) | Replay, orden por partición, alto throughput |
 | **RabbitMQ (Cluster Operator)** | Colas de trabajo, routing | At-least-once con ACK y DLQ | 1–5 ms | JSON | Jobs de OCR, envío de emails, reintentos con prioridad | Enrutamiento flexible, colas con TTL y DLQ |
-| **WebSockets** | Full-duplex persistente | Sin garantía nativa (reconexión con lastEventId) | < 50 ms | JSON | Tracking al cliente, alertas de pedidos al comercio | Push en navegadores y apps |
+| **WebSockets** | Full-duplex persistente | Sin garantía nativa (al reconectar se envía la última posición) | < 50 ms | JSON | Tracking al cliente, alertas de pedidos al comercio | Push en navegadores y apps |
 | **MQTT 5 (Mosquitto)** | Pub/Sub ligero | QoS 0/1/2, sesiones persistentes | < 30 ms | JSON compacto / Protobuf | Telemetría GPS y ofertas de viaje a repartidores | Bajo consumo de batería y datos en redes móviles intermitentes |
 | **REST (OpenAPI 3.1)** | Request/response | Síncrona, idempotencia por Idempotency-Key | 20–100 ms | JSON | APIs públicas de cliente, webhooks de proveedores | Universal, cacheable, documentable |
 | **GraphQL** | Query/mutation/subscription | Síncrona | 30–150 ms | JSON | BFF para comercio y admin; reportes para n8n | Consultas flexibles, evita over/under-fetching |

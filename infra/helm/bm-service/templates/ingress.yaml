@@ -35,3 +35,37 @@ spec:
                   name: http
           {{- end }}
 {{- end }}
+{{- with .Values.ingress.public }}
+{{- if .enabled }}
+---
+# Public route through Kong: no access token is asked for, so the service authorizes each request itself.
+# values.schema.json requires the plugin that removes the identity headers sent by the client.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $.Release.Name }}-public
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "bm-service.labels" $ | nindent 4 }}
+  annotations:
+    konghq.com/strip-path: "false"
+    {{- if .methods }}
+    konghq.com/methods: {{ join "," .methods | quote }}
+    {{- end }}
+    konghq.com/plugins: {{ join "," .plugins | quote }}
+spec:
+  ingressClassName: {{ $.Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $.Release.Name }}
+                port:
+                  name: http
+          {{- end }}
+{{- end }}
+{{- end }}

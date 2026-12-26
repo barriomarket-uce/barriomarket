@@ -1,7 +1,7 @@
 # ADR-004 — Go para Fleet Dispatch y Tracking
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (ciclo del viaje el 2026-12-25, BM-44; servidor gRPC el 2026-12-26, BM-45)
+- **Fecha:** 2026-11-17 (ciclo del viaje el 2026-12-25, BM-44; servidor gRPC, BM-45, y `tracking-service`, BM-46, el 2026-12-26)
 - **Requerimientos relacionados:** REQ-02, REQ-15
 
 ## Contexto
@@ -18,7 +18,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 `fleet-dispatch-engine` y `tracking-service` se implementan en **Go 1.27** (versión fijada en `go.work` y en la imagen `golang:1.27-alpine`; antes Go 1.23, actualizada en BM-24):
 
 - `fleet-dispatch-engine`: consumidor Kafka de `order-ready-topic`, servidor gRPC (`dispatch.proto`), índice Redis Geo y publicación de ofertas por MQTT; la asignación usa fan-out/fan-in con goroutines (`internal/app/dispatch_service.go`) y estrategias de puntuación intercambiables (`scoreFn`).
-- `tracking-service`: suscriptor MQTT y servidor WebSocket hacia el cliente; guarda el historial de forma asíncrona en DynamoDB `bm-tracking-history`.
+- `tracking-service`: suscriptor MQTT y servidor WebSocket hacia el cliente ([BM-46](#tracking-service-bm-46)); el historial asíncrono en DynamoDB `bm-tracking-history` llega en BM-47.
 - Estructura hexagonal en `internal/domain`, `internal/ports` e `internal/app` (ADR-002); verificación con go-arch-lint y `go test -race`.
 - Imágenes distroless multi-arquitectura con objetivo < 25 MB (REQ-09).
 
@@ -109,3 +109,33 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 - La app del repartidor no recibe aviso de la cancelación. Puede seguir hacia la tienda, y sus avisos de ese viaje se ignoran. El motor ya lo considera libre y puede ofrecerle otro viaje mientras conduce.
 - Si Redis falla justo después de `MarkAssigned` y se agotan los 3 intentos, el repartidor queda ocupado hasta que envíe el siguiente aviso de ese viaje. Queda un WARN.
+
+## tracking-service (BM-46)
+
+`apps/tracking-service` es un módulo propio, con las mismas reglas que el motor. El detalle está en su README; el ticket y el WebSocket, en [ADR-006](ADR-006-mqtt-mosquitto-websockets.md#seguimiento-en-vivo-bm-46).
+
+- **Viajes activos en Redis.** Consume `fleet-events` con su propio grupo. Los viajes de un repartidor pueden ser de tiendas distintas y llegar por particiones distintas, así que el orden no está garantizado:
+  - un viaje más antiguo no reemplaza a uno más nuevo, aunque el nuevo ya haya terminado;
+  - terminar un viaje borra la asociación solo si sigue siendo ese viaje;
+  - un viaje terminado deja una marca de 48 h, y un `TripStarted` tardío no lo reabre.
+- **Reconstrucción.** Si Redis pierde la asociación, la siguiente petición de ticket la rehace con los datos de `order-query-service`. Los viajes se ordenan por `assignedAt`, que usa el reloj del motor igual que `TripStarted`. `inTransitAt` no sirve: lo pone `order-command-service` más tarde, y un viaje viejo podría parecer más nuevo que el siguiente.
+- **Librería nueva:** `github.com/coder/websocket`, sin dependencias y con soporte de `context`.
+
+### Excepción: consulta REST a order-query-service
+
+La regla del proyecto es gRPC entre servicios. Para emitir un ticket, `tracking-service` llama a `GET /api/v1/orders/{orderId}` por REST, con las cabeceras de identidad de quien pide y 1 s de plazo.
+
+- **Motivo:** quién puede ver un pedido ya lo decide ese endpoint (cliente dueño del pedido, o personal de su tienda). Un método gRPC nuevo repetiría esas reglas en otro sitio, y una diferencia entre los dos dejaría ver un recorrido ajeno.
+- **Alcance:** solo esta consulta. Las llamadas nuevas entre servicios siguen siendo gRPC.
+- **Costo:** sin `order-query-service` no se emiten tickets (503). Las conexiones abiertas siguen funcionando.
+
+### Código duplicado con el motor
+
+No se extrajo una librería en BM-46.
+
+| Duplicado | ¿Extraerlo? |
+|---|---|
+| Consumidor por partición con commit manual y serde Avro | Sí, cuando lo necesite un tercer servicio Go o cambie esa lógica: un error ahí pierde eventos. Llevaría al motor la distinción entre un esquema inexistente (se salta) y un registro caído (se reintenta) |
+| Cliente MQTT con workers y validación JSON Schema | Quizá, junto con lo anterior |
+| Lectura del entorno, salud y métricas HTTP | No: es poco código |
+| `check-coverage.mjs` y `check-adapter-imports.mjs` | Sí, a `tools/`, en un issue de mantenimiento |

@@ -11,6 +11,7 @@
 # started directly; its pid is written to <log file>.pid, so the caller can stop exactly that process.
 # Usage: bash .github/scripts/start-courier-sim.sh <couriers> <log file> [courier id prefix]
 #          [area file, relative to the repository root] [duration of each leg, such as 3s]
+#          [time between positions, such as 1s]
 set -euo pipefail
 
 couriers="$1"
@@ -19,6 +20,7 @@ prefix="${3:-sim-courier}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 area="${root}/${4:-apps/e2e-tests/dispatch-area.json}"
 leg_duration="${5:-15s}"
+telemetry_interval="${6:-5s}"
 # node reads the JSON (always present: Nx needs it), so the script does not depend on jq
 center="$(node -p 'const a = require(process.argv[1]); a.centerLat + "," + a.centerLon' "$area")"
 radius="$(node -p 'require(process.argv[1]).radiusKm' "$area")"
@@ -27,7 +29,8 @@ bin="$(cd "$(dirname "$log")" && pwd)/$(basename "$log" .log)"
 case "$(go env GOOS)" in windows) bin="${bin}.exe" ;; esac
 (cd "${root}/apps/fleet-dispatch-engine" && go build -o "$bin" ./cmd/courier-sim)
 nohup "$bin" -couriers "$couriers" -mode accept -prefix "$prefix" \
-  -center "$center" -radius-km "$radius" -leg-duration "$leg_duration" -report-every 2s >"$log" 2>&1 &
+  -center "$center" -radius-km "$radius" \
+  -leg-duration "$leg_duration" -telemetry-interval "$telemetry_interval" -report-every 2s >"$log" 2>&1 &
 pid=$!
 echo "$pid" >"${log}.pid"
 echo "courier-sim started (pid ${pid}): ${couriers} couriers within ${radius} km of ${center}, ${leg_duration} per leg"
