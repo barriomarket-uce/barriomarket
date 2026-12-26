@@ -33,6 +33,8 @@ type fakeMetrics struct {
 	mu          sync.Mutex
 	positions   []ports.RecordOutcome
 	tickets     []ports.TicketResult
+	history     map[ports.HistoryResult]int
+	tracks      []ports.TrackResult
 	latencies   []time.Duration
 	connections int
 	feedUp      bool
@@ -44,15 +46,26 @@ func (m *fakeMetrics) Ticket(r ports.TicketResult) {
 	defer m.mu.Unlock()
 	m.tickets = append(m.tickets, r)
 }
+func (m *fakeMetrics) History(r ports.HistoryResult, n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.history[r] += n
+}
+func (m *fakeMetrics) Track(r ports.TrackResult) { m.tracks = append(m.tracks, r) }
 func (m *fakeMetrics) Connections(n int)         { m.connections = n }
 func (m *fakeMetrics) Delivered(d time.Duration) { m.latencies = append(m.latencies, d) }
 func (m *fakeMetrics) FeedUp(up bool)            { m.feedUp = up }
+
+type fakeRecorder struct{ trips []string }
+
+func (r *fakeRecorder) Add(tripID string, _ domain.Position) { r.trips = append(r.trips, tripID) }
 
 // fakeStore answers what the test sets.
 type fakeStore struct {
 	started  []domain.Trip
 	outcome  ports.TripOutcome
 	recorded int
+	record   ports.RecordOutcome // recorded when empty
 	snapshot func(domain.Trip) (ports.TripSnapshot, error)
 	tickets  map[domain.Ticket]domain.Trip
 	err      error // of every operation
@@ -66,9 +79,12 @@ func (s *fakeStore) StartTrip(_ context.Context, t domain.Trip) (ports.TripOutco
 func (s *fakeStore) CompleteTrip(context.Context, domain.Trip) (ports.TripOutcome, error) {
 	return s.outcome, s.err
 }
-func (s *fakeStore) RecordPosition(context.Context, string, domain.Position) (ports.RecordOutcome, error) {
+func (s *fakeStore) RecordPosition(context.Context, string, domain.Position) (ports.RecordResult, error) {
 	s.recorded++
-	return ports.PositionRecorded, s.err
+	if s.record != "" && s.record != ports.PositionRecorded {
+		return ports.RecordResult{Outcome: s.record}, s.err
+	}
+	return ports.RecordResult{Outcome: ports.PositionRecorded, TripID: tripA.TripID}, s.err
 }
 func (s *fakeStore) Snapshot(_ context.Context, t domain.Trip) (ports.TripSnapshot, error) {
 	if s.snapshot == nil {
@@ -136,7 +152,7 @@ func TestTripServiceRejectsInvalidEvents(t *testing.T) {
 
 func TestTelemetryDropsPositionsFromTheFuture(t *testing.T) {
 	store, metrics := &fakeStore{}, &fakeMetrics{}
-	s := NewTelemetryService(store, fixedClock{now}, metrics)
+	s := NewTelemetryService(store, &fakeRecorder{}, fixedClock{now}, metrics)
 	ahead := now.Add(domain.MaxClockLead)
 	if err := s.RecordPosition(t.Context(), "c-1", domain.Position{Ts: ahead.UnixMilli() + 1}); err != nil {
 		t.Fatal(err)
@@ -196,7 +212,7 @@ func TestIssueTicket(t *testing.T) {
 			store := &fakeStore{outcome: c.outcome, err: c.storeErr, saveErr: c.saveErr, tickets: map[domain.Ticket]domain.Trip{}}
 			orders, metrics := &fakeOrders{order: c.order, err: c.orderErr}, &fakeMetrics{}
 			s := NewTicketService(orders, store, store, fixedClock{now}, bytes.NewReader(bytes.Repeat([]byte{7}, 32)), metrics)
-			got, err := s.Issue(t.Context(), ports.TicketRequest{OrderID: "order-a", Caller: ports.Identity{Groups: c.groups}})
+			got, err := s.Issue(t.Context(), ports.OrderRequest{OrderID: "order-a", Caller: ports.Identity{Groups: c.groups}})
 
 			if len(metrics.tickets) != 1 || metrics.tickets[0] != c.wantResult {
 				t.Errorf("metric = %v, want %v", metrics.tickets, c.wantResult)

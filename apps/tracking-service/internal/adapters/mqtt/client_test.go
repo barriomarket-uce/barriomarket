@@ -42,6 +42,8 @@ type countingMetrics struct {
 	positions map[ports.RecordOutcome]int
 }
 
+func (m *countingMetrics) History(ports.HistoryResult, int) {}
+func (m *countingMetrics) Track(ports.TrackResult)          {}
 func (m *countingMetrics) Position(o ports.RecordOutcome) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -115,6 +117,26 @@ func TestAFullQueueDropsAndNeverBlocks(t *testing.T) {
 		t.Fatalf("handled %d", len(useCase.got))
 	}
 	c.enqueue(job{"c-1", nil}) // after the close it is ignored
+}
+
+func TestDrainDoesNotWaitForever(t *testing.T) {
+	useCase := &fakeTelemetry{hold: make(chan struct{})}
+	c, _ := newClient(t, useCase, 1)
+	c.wg.Add(1)
+	go c.work(c.queues[0])
+	c.enqueue(job{"c-1", []byte(`{"lat":0,"lon":0,"ts":1}`)})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := c.drain(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("with a worker that does not end: %v", err)
+	}
+	close(useCase.hold)
+	c.wg.Wait()
+
+	c, _ = newClient(t, useCase, 1)
+	if err := c.drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPositionsOfACourierStayInOneQueue(t *testing.T) {

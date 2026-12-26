@@ -22,7 +22,7 @@ var (
 	ErrUnavailable = errors.New("temporarily unavailable")
 )
 
-// NotTrackableError: the order is not in transit.
+// NotTrackableError: the status of the order does not allow the request.
 type NotTrackableError struct{ Status domain.OrderStatus }
 
 func (e *NotTrackableError) Error() string { return "order is " + string(e.Status) }
@@ -59,8 +59,8 @@ type Identity struct {
 	Groups   []domain.Group
 }
 
-// TicketRequest asks for a ticket to follow an order.
-type TicketRequest struct {
+// OrderRequest asks for something about an order on behalf of a caller.
+type OrderRequest struct {
 	OrderID       string
 	Caller        Identity
 	CorrelationID string
@@ -75,7 +75,30 @@ type IssuedTicket struct {
 // TicketUseCase issues the tickets. It returns ErrForbidden, ErrOrderNotFound, *NotTrackableError or
 // ErrUnavailable.
 type TicketUseCase interface {
-	Issue(ctx context.Context, req TicketRequest) (IssuedTicket, error)
+	Issue(ctx context.Context, req OrderRequest) (IssuedTicket, error)
+}
+
+// TrackRequest asks for a page of the route of an order.
+type TrackRequest struct {
+	OrderRequest
+	After int64 // only later points; negative for the first page
+	Limit int   // 1 to domain.MaxTrackPage
+}
+
+// Track is a page of the route of an order.
+type Track struct {
+	OrderID string
+	TripID  string
+	Status  domain.OrderStatus
+	Points  []domain.Position // in order of ts
+	// NextAfter is the After of the next page; nil in the last one.
+	NextAfter *int64
+}
+
+// TrackUseCase reads the route of an order, during the trip and after it. It returns the same errors as
+// TicketUseCase.
+type TrackUseCase interface {
+	Track(ctx context.Context, req TrackRequest) (Track, error)
 }
 
 // UpdateKind is what a connected client is told.

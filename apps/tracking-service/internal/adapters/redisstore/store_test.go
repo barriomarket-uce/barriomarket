@@ -90,21 +90,22 @@ func storeContract(t *testing.T, newStore func(*testing.T) *Store) {
 	t.Run("positions", func(t *testing.T) {
 		s := newStore(t)
 		speed, heading := 22.5, 0.0
-		record := func(p domain.Position, want ports.RecordOutcome) {
+		record := func(p domain.Position, outcome ports.RecordOutcome, trip string) {
 			t.Helper()
+			want := ports.RecordResult{Outcome: outcome, TripID: trip}
 			if got, err := s.RecordPosition(t.Context(), "c-1", p); err != nil || got != want {
 				t.Fatalf("ts %d: got %v %v, want %v", p.Ts, got, err, want)
 			}
 		}
-		record(domain.Position{Ts: 5}, ports.PositionNoTrip)
+		record(domain.Position{Ts: 5}, ports.PositionNoTrip, "")
 		if snap, err := s.Snapshot(t.Context(), a); err != nil || snap.State != ports.TripUnknown {
 			t.Fatalf("a position without a trip was stored: %+v %v", snap, err)
 		}
 		mustStart(t, s, a)
 		full := domain.Position{Lat: -0.18071234567891, Lon: -78.46781234567891, Ts: 1766750400123, Speed: &speed, Heading: &heading}
-		record(full, ports.PositionRecorded)
-		record(domain.Position{Ts: full.Ts}, ports.PositionStale)
-		record(domain.Position{Ts: full.Ts - 1}, ports.PositionStale)
+		record(full, ports.PositionRecorded, a.TripID)
+		record(domain.Position{Ts: full.Ts}, ports.PositionStale, "")
+		record(domain.Position{Ts: full.Ts - 1}, ports.PositionStale, "")
 		snap, err := s.Snapshot(t.Context(), a)
 		if err != nil || snap.Position == nil {
 			t.Fatalf("%+v %v", snap, err)
@@ -121,11 +122,11 @@ func storeContract(t *testing.T, newStore func(*testing.T) *Store) {
 		if snap, _ := s.Snapshot(t.Context(), b); snap.State != ports.TripActive || snap.Position != nil {
 			t.Fatalf("the next trip starts with %+v", snap)
 		}
-		record(domain.Position{Ts: 7}, ports.PositionRecorded)
+		record(domain.Position{Ts: 7}, ports.PositionRecorded, b.TripID)
 		if _, err := s.CompleteTrip(t.Context(), b); err != nil {
 			t.Fatal(err)
 		}
-		record(domain.Position{Ts: full.Ts + 1}, ports.PositionNoTrip)
+		record(domain.Position{Ts: full.Ts + 1}, ports.PositionNoTrip, "")
 	})
 
 	t.Run("ticket works once", func(t *testing.T) {

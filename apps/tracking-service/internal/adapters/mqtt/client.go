@@ -168,25 +168,38 @@ func (c *Client) subscribe(ctx context.Context, cm *autopaho.ConnectionManager) 
 	}
 }
 
-// Close disconnects and stops the workers after the queued positions.
+// Close disconnects and stops the workers after the queued positions, or when ctx ends.
 func (c *Client) Close(ctx context.Context) error {
 	if c.cm == nil {
 		return nil
 	}
 	err := c.cm.Disconnect(ctx)
+	pending := c.drain(ctx)
+	c.cancel()
+	c.up.Set(0)
+	if errors.Is(err, autopaho.ConnectionDownError) {
+		err = nil
+	}
+	return errors.Join(err, pending)
+}
+
+// drain closes the queues and waits for the workers. With a Redis that does not answer they could take
+// minutes, and the rest of the shutdown needs that time.
+func (c *Client) drain(ctx context.Context) error {
 	c.mu.Lock()
 	c.closing = true
 	for _, q := range c.queues {
 		close(q)
 	}
 	c.mu.Unlock()
-	c.wg.Wait()
-	c.cancel()
-	c.up.Set(0)
-	if errors.Is(err, autopaho.ConnectionDownError) {
+	drained := make(chan struct{})
+	go func() { c.wg.Wait(); close(drained) }()
+	select {
+	case <-drained:
 		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("positions still queued: %w", ctx.Err())
 	}
-	return err
 }
 
 // courierOf returns the courier of couriers/{courierId}/telemetry.

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 
@@ -29,17 +28,18 @@ func NewTicketService(orders ports.OrderReader, trips ports.TripStore, tickets p
 }
 
 // Issue returns a ticket for the trip of an order that the caller can see and that is in transit.
-func (s *TicketService) Issue(ctx context.Context, req ports.TicketRequest) (ports.IssuedTicket, error) {
+func (s *TicketService) Issue(ctx context.Context, req ports.OrderRequest) (ports.IssuedTicket, error) {
 	issued, err := s.issue(ctx, req)
-	s.metrics.Ticket(ticketResult(err))
+	result := ports.TicketIssued
+	if err != nil {
+		result = ports.TicketResult(refusal(err))
+	}
+	s.metrics.Ticket(result)
 	return issued, err
 }
 
-func (s *TicketService) issue(ctx context.Context, req ports.TicketRequest) (ports.IssuedTicket, error) {
-	if !domain.MayTrack(req.Caller.Groups) {
-		return ports.IssuedTicket{}, ports.ErrForbidden
-	}
-	order, err := s.orders.Order(ctx, req.OrderID, req.Caller, req.CorrelationID)
+func (s *TicketService) issue(ctx context.Context, req ports.OrderRequest) (ports.IssuedTicket, error) {
+	order, err := visibleOrder(ctx, s.orders, req)
 	if err != nil {
 		return ports.IssuedTicket{}, err
 	}
@@ -70,20 +70,4 @@ func (s *TicketService) issue(ctx context.Context, req ports.TicketRequest) (por
 		return ports.IssuedTicket{}, fmt.Errorf("%w: %w", ports.ErrUnavailable, err)
 	}
 	return ports.IssuedTicket{Ticket: ticket, ExpiresAt: expiresAt}, nil
-}
-
-func ticketResult(err error) ports.TicketResult {
-	var notTrackable *ports.NotTrackableError
-	switch {
-	case err == nil:
-		return ports.TicketIssued
-	case errors.Is(err, ports.ErrForbidden):
-		return ports.TicketForbidden
-	case errors.Is(err, ports.ErrOrderNotFound):
-		return ports.TicketNotFound
-	case errors.As(err, &notTrackable):
-		return ports.TicketNotTrackable
-	default:
-		return ports.TicketUnavailable
-	}
 }

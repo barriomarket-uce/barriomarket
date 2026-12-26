@@ -65,8 +65,8 @@ const (
 	GroupTenantStaff Group = "TENANT_STAFF"
 )
 
-// MayTrack reports whether one of the groups may ask for a ticket. Which orders the caller can see is
-// decided by order-query-service.
+// MayTrack reports whether one of the groups may ask for a ticket or a route. Which orders the caller can
+// see is decided by order-query-service.
 func MayTrack(groups []Group) bool {
 	for _, g := range groups {
 		switch g {
