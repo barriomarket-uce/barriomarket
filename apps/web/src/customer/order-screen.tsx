@@ -1,0 +1,117 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Cancellation } from '../orders/cancellation';
+import { isCancellableByCustomer, statusView } from '../orders/order-status';
+import { OrderWatcher } from '../orders/order-watcher';
+import { useObservable } from '../state/use-observable';
+import { Banner } from '../ui/banner';
+import { ButtonLink } from '../ui/button';
+import { EmptyState } from '../ui/empty-state';
+import { Skeleton } from '../ui/skeleton';
+import { TopBar } from '../ui/top-bar';
+import { CancelDialog, CANCELLATION_MESSAGES } from './cancel-dialog';
+import { useCustomer } from './customer';
+import { OrderDetail } from './order-detail';
+import { OrderWaiting } from './order-waiting';
+import page from './page.module.css';
+import { ORDERS_PATH } from './paths';
+
+/** Follows an order while the screen is open and chooses the view of its status: CUS-11 or CUS-15. */
+export function OrderScreen({ id }: { id: string }) {
+  const { orders } = useCustomer();
+  const [{ watcher, cancellation }] = useState(() => {
+    const watcher = new OrderWatcher((signal) => orders.get(id, signal));
+    const cancellation = new Cancellation(
+      (reason) => orders.cancel(id, reason),
+      () => watcher.refresh(),
+    );
+    return { watcher, cancellation };
+  });
+  const watched = useObservable(watcher);
+  const cancelling = useObservable(cancellation);
+  const [asking, setAsking] = useState(false);
+
+  useEffect(() => {
+    watcher.start();
+    return () => watcher.stop();
+  }, [watcher]);
+
+  if (watched.status === 'not-found') return <OrderNotFound />;
+  if (watched.status !== 'ready') {
+    return (
+      <main className={page.screen}>
+        <TopBar title="Tu pedido" back={ORDERS_PATH} />
+        <div className={page.body}>
+          {watched.status === 'unavailable' && (
+            <Banner tone="warning" role="status">
+              No pudimos cargar tu pedido. Lo intentaremos de nuevo en unos segundos.
+            </Banner>
+          )}
+          <Skeleton rows={3} label="Buscando tu pedido" />
+        </div>
+      </main>
+    );
+  }
+
+  const { order, stale, changed } = watched;
+  const { label, note, phase } = statusView(order.status);
+  const cancellable = isCancellableByCustomer(order.status);
+  // 204: until the read side shows it
+  const isCancelling = cancelling.step === 'confirming' && phase !== 'final';
+  const announcement = isCancelling ? 'Cancelando tu pedido' : changed ? `Tu pedido cambió: ${label}${note ? `. ${note}` : ''}` : '';
+
+  const ask = () => {
+    cancellation.open();
+    setAsking(true);
+  };
+  const notices = (
+    <>
+      {stale && (
+        <Banner tone="warning" role="status">
+          No pudimos actualizar tu pedido. Mostramos lo último que sabemos.
+        </Banner>
+      )}
+      {!asking && cancelling.step === 'failed' && phase !== 'final' && (
+        <Banner tone="error" role="alert">
+          {CANCELLATION_MESSAGES[cancelling.reason]}
+        </Banner>
+      )}
+    </>
+  );
+
+  return (
+    <main className={page.screen}>
+      {/* It says each change once: the text is the same while the status is */}
+      <p className="visually-hidden" aria-live="polite">
+        {announcement}
+      </p>
+      {phase === 'waiting' ? (
+        <OrderWaiting order={order} notices={notices} cancelling={isCancelling} onCancel={ask} />
+      ) : (
+        <OrderDetail order={order} notices={notices} />
+      )}
+      {asking && !isCancelling && phase !== 'final' && (
+        <CancelDialog
+          cancellation={cancellation}
+          cancellable={cancellable}
+          onClose={() => {
+            cancellation.open();
+            setAsking(false);
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+/** Also for the order of another customer: the API gives the same answer. */
+export function OrderNotFound() {
+  return (
+    <main className={page.screen}>
+      <EmptyState icon="search" heading="h1" title="No encontramos este pedido" text="Revisa el enlace o búscalo en tu lista de pedidos.">
+        <ButtonLink href={ORDERS_PATH}>Ver mis pedidos</ButtonLink>
+      </EmptyState>
+    </main>
+  );
+}

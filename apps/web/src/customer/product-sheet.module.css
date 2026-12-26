@@ -1,0 +1,15 @@
+.price {
+  font-weight: 700;
+}
+
+.description {
+  color: var(--text-secondary);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 12px;
+}

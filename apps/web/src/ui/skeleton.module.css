@@ -1,0 +1,27 @@
+/* It appears only when the answer takes more than 300 ms */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: appear 0.1s 0.3s backwards;
+}
+
+.row {
+  height: 72px;
+  border-radius: var(--radius-button);
+  background: linear-gradient(90deg, var(--bg-surface-alt), var(--border-default), var(--bg-surface-alt));
+  background-size: 200% 100%;
+  animation: slide 1.6s linear infinite;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide {
+  from {
+    background-position: 200% 0;
+  }
+}

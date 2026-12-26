@@ -1,0 +1,78 @@
+/* Screens of one column, with the main action at the bottom on a phone */
+.screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 20px 20px;
+}
+
+.foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px 24px;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-surface);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-2);
+}
+
+.flat {
+  border: 1px solid var(--border-default);
+  box-shadow: none;
+}
+
+.overline {
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.muted {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+@media (min-width: 1024px) {
+  .screen {
+    padding: 24px 0 48px;
+  }
+
+  .body {
+    flex: none;
+  }
+
+  .foot {
+    position: static;
+    margin: 0 20px;
+    padding: 20px 0 0;
+    background: none;
+  }
+}

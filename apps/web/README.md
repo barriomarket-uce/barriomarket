@@ -1,9 +1,9 @@
 # web
 
 Web app of customers and merchants (REQ-03, ADR-015): Next.js 16 static export served by nginx, on the
-same address as the API, behind Kong. This is the base (BM-41): sign-in with Cognito, session, zones by
-role and the shared screens SHR-01, SHR-02, SHR-07 and SHR-08. The screens of each zone come with BM-42,
-BM-43 and BM-48.
+same address as the API, behind Kong. It has the base (BM-41): sign-in with Cognito, session, zones by
+role and the shared screens SHR-01, SHR-02, SHR-07 and SHR-08; and the zone of the customer (BM-42). The
+zone of the store comes with BM-43, and the live map with BM-48.
 
 ## Routes
 
@@ -11,7 +11,11 @@ BM-43 and BM-48.
 |---|---|---|
 | `/` | everyone | SHR-01, then the home of the role or `/login` |
 | `/login` | no session | SHR-02. `?volver=` holds the route that asked for the session |
-| `/cliente` | `CUSTOMER` | the session, until BM-42 |
+| `/cliente` | `CUSTOMER` | CUS-06, the store, and CUS-07, the product, over it |
+| `/cliente/carrito` | `CUSTOMER` | CUS-08 |
+| `/cliente/confirmar` | `CUSTOMER` | CUS-09 |
+| `/cliente/pedidos` | `CUSTOMER` | CUS-14 |
+| `/cliente/pedido?id=<uuid>` | `CUSTOMER` | CUS-11 and CUS-12.m1 until the store answers, then CUS-15 |
 | `/comercio` | `TENANT_OWNER`, `TENANT_STAFF` | the session, until BM-43 |
 | `/acceso-denegado` | any session | SHR-08. The only screen of `COURIER` and `GLOBAL_ADMIN` |
 
@@ -25,9 +29,12 @@ route of a zone that the role may enter (`destinationAfterSignIn` in `src/sessio
 src/config    GET /api/v1/config and the address of the server
 src/session   Cognito client, session, roles and zones
 src/api       the only HTTP client of the API
-src/ui        screens and components; texts in Spanish
+src/shop      demonstration catalog, money in cents, cart and checkout
+src/orders    order, status map, periodic reads, cancellation and history; BM-43 and BM-48 use it too
+src/customer  screens of the customer
+src/ui        shared screens and components; texts in Spanish
 src/app       routes
-scripts       design tokens, CSP hashes and check of the build
+scripts       design tokens, CSP hashes, check of the build and orders of the local stack
 nginx         configuration of the image
 e2e           Playwright
 ```
@@ -39,6 +46,20 @@ e2e           Playwright
   they differ. No `style` attributes: the CSP blocks them, and the image build fails if a page has one.
 - `crypto.subtle` and `crypto.randomUUID` do not exist here: the environments of AWS Academy are plain
   HTTP, which is not a secure context.
+
+- **Links** use `src/ui/link.tsx`, which does not load the next screen in advance: Kong allows 100 requests
+  per second to each IP.
+
+## Zone of the customer
+
+- The catalog, the addresses and the payment are for demonstration, and the screens say so. Nothing else
+  is simulated: the orders are real, and their totals are the ones of the server.
+- The cart lives in `sessionStorage`, by user, and signing out empties it. Only a 201 empties it at the
+  checkout.
+- `POST /orders` has no idempotency key. The app sends it once and never repeats it by itself; without an
+  answer, it sends the customer to the list of orders. A reload during the request loses the answer.
+- An open order is read every 5 s while the page is visible. `src/orders/order-status.ts` is the only place
+  that knows what each status means.
 
 ## Session
 
@@ -68,6 +89,19 @@ Kong serves the web app, the API and a development token issuer at `/dev/cognito
 
 The issuer creates its key on start. If it restarts, run the `up` command again so that Kong gets the new
 one.
+
+### Move an order as its store
+
+Until the web of the store exists (BM-43), a script acts as `demo-owner`. It refuses any address that is
+not this computer. The id is the one in the address of the order, `/cliente/pedido?id=<uuid>`:
+
+```powershell
+$id = '<uuid>'
+node apps/web/scripts/order.mjs pay $id
+node apps/web/scripts/order.mjs accept $id
+node apps/web/scripts/order.mjs ready $id
+node apps/web/scripts/order.mjs reject $id 'Se nos acabó el pan'   # only a paid order
+```
 
 To see changes at once, with the stack running:
 

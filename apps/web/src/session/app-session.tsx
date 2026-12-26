@@ -2,9 +2,10 @@
 
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiClient } from '../api/api-client';
-import { type Fetch, NetworkError } from '../api/errors';
+import { type Fetch, NetworkError, TimeoutError } from '../api/errors';
 import { loadPublicConfig } from '../config/public-config';
 import { serverUrl } from '../config/server-url';
+import { forgetCarts } from '../shop/cart';
 import { SplashScreen } from '../ui/splash-screen';
 import { UnavailableScreen } from '../ui/unavailable-screen';
 import { CognitoClient } from './cognito';
@@ -18,6 +19,9 @@ interface Services {
 
 const ServicesContext = createContext<Services | undefined>(undefined);
 
+/** "Sin conexión" is only for when there is no network. */
+const reasonOf = (error: unknown) => (error instanceof NetworkError && !(error instanceof TimeoutError) ? 'offline' : 'server');
+
 type Start = { status: 'starting' } | { status: 'failed'; reason: 'offline' | 'server'; retrying: boolean } | { status: 'ready'; services: Services };
 
 const browserFetch: Fetch = (url, init) => window.fetch(url, init);
@@ -28,6 +32,11 @@ async function start(): Promise<Services> {
   const config = await loadPublicConfig(server, browserFetch);
   const session = new Session(new CognitoClient(config.cognito, browserFetch), window.sessionStorage);
   await session.restore();
+  // From any screen. A session that expires keeps the cart: the same user comes back to it
+  session.subscribe(() => {
+    const state = session.getState();
+    if (state.status === 'signed-out' && state.ended === 'by-user') forgetCarts(window.sessionStorage);
+  });
   return { session, api: new ApiClient(server, session, browserFetch) };
 }
 
@@ -40,7 +49,7 @@ export function AppSessionProvider({ children }: { children: ReactNode }) {
       (services) => isCurrent() && setState({ status: 'ready', services }),
       (error: unknown) =>
         isCurrent() &&
-        setState({ status: 'failed', reason: error instanceof NetworkError ? 'offline' : 'server', retrying: false }),
+        setState({ status: 'failed', reason: reasonOf(error), retrying: false }),
     );
   }, []);
 
