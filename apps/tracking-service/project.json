@@ -1,0 +1,99 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "tracking-service",
+  "projectType": "application",
+  "sourceRoot": "apps/tracking-service",
+  "tags": ["scope:fleet", "type:app", "lang:go"],
+  "namedInputs": {
+    "wsContract": ["{workspaceRoot}/libs/contracts/ws/**/*"]
+  },
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "goShared", "wsContract"],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go build -trimpath -o dist/ ./cmd/tracking"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["build"],
+      "inputs": ["default", "goShared", "wsContract"],
+      "outputs": ["{projectRoot}/coverage.domain.out"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "parallel": false,
+        "commands": [
+          "go test -count=1 -coverpkg=./internal/domain/... -coverprofile=coverage.domain.out ./...",
+          "node scripts/check-coverage.mjs coverage.domain.out 80",
+          "node --test scripts/check-coverage.test.mjs"
+        ]
+      },
+      "configurations": {
+        "ci": {
+          "commands": [
+            "go test -count=1 -race -coverpkg=./internal/domain/... -coverprofile=coverage.domain.out ./...",
+            "node scripts/check-coverage.mjs coverage.domain.out 80",
+            "node --test scripts/check-coverage.test.mjs"
+          ],
+          "env": { "CGO_ENABLED": "1" }
+        }
+      }
+    },
+    "integration-test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["test"],
+      "inputs": ["default", "goShared", "wsContract"],
+      "outputs": ["{projectRoot}/coverage.integration.out"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go test -tags=integration -count=1 -p=1 -timeout=15m -run=Integration -coverprofile=coverage.integration.out ./..."
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "goShared"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "parallel": false,
+        "commands": [
+          "go vet ./...",
+          "go vet -tags=integration ./...",
+          "go tool -modfile=tools.mod go-arch-lint check --project-path .",
+          "node scripts/check-adapter-imports.mjs"
+        ],
+        "env": { "GOWORK": "off" }
+      }
+    },
+    "generate": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go generate ./...",
+        "env": { "GOWORK": "off" }
+      }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/tracking-service/Dockerfile -t barriomarket/tracking-service:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/tracking-service/Dockerfile -t ${ECR_REGISTRY}/barriomarket/tracking-service:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}
