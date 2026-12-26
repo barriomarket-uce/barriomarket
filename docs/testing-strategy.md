@@ -39,6 +39,9 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(a) Camino feliz HU-01:** create → payment-confirmation → acceptance → ready; `CourierAssigned` con ese `orderId` en `fleet-events` en menos de 5 s, y `OrderCreated`, `OrderPaid`, `OrderAccepted` y `OrderReadyForPickup` en orden y con el `tenantId` como clave.
 - **(b) Cancelación:** `OrderCancelled` en `order-events`; `ready` después → 409 con ProblemDetail.
 - **(c) Transición inválida:** `ready` sin acceptance → 409 y ningún evento nuevo durante 3 s.
+- **(d) RBAC y aislamiento:** un `CUSTOMER` en `payment-confirmation` → 403; el dueño de otro tenant → 404.
+- **(e) Tenant suspendido** (`tenants.e2e.ts`): crear un pedido → 409; tras la reactivación, 201.
+- **(f) Rechazo (BM-38):** pedido pagado y rechazado por `TENANT_STAFF` → `OrderRejected` en `order-events`; el cliente lee `REJECTED` con el motivo en `order-query-service`, y `acceptance` después → 409.
 
 Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Detalle en `apps/e2e-tests/README.md`.
 
