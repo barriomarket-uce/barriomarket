@@ -37,6 +37,15 @@
     "routePlugins": {
       "type": "array",
       "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
+    },
+    "routeCors": {
+      "type": "object",
+      "required": ["origins", "maxAge"],
+      "additionalProperties": false,
+      "properties": {
+        "origins": { "type": "array", "items": { "type": "string", "pattern": "^https?://" } },
+        "maxAge": { "type": "integer", "minimum": 0 }
+      }
     }
   },
   "properties": {
@@ -120,15 +129,7 @@
         "paths": { "$ref": "#/definitions/routePaths" },
         "methods": { "$ref": "#/definitions/routeMethods" },
         "plugins": { "$ref": "#/definitions/routePlugins" },
-        "cors": {
-          "type": "object",
-          "required": ["origins", "maxAge"],
-          "additionalProperties": false,
-          "properties": {
-            "origins": { "type": "array", "items": { "type": "string", "pattern": "^https?://" } },
-            "maxAge": { "type": "integer", "minimum": 0 }
-          }
-        },
+        "cors": { "$ref": "#/definitions/routeCors" },
         "public": {
           "type": "object",
           "required": ["enabled", "paths", "plugins"],
@@ -137,7 +138,8 @@
             "enabled": { "type": "boolean" },
             "paths": { "$ref": "#/definitions/routePaths" },
             "methods": { "$ref": "#/definitions/routeMethods" },
-            "plugins": { "$ref": "#/definitions/routePlugins" }
+            "plugins": { "$ref": "#/definitions/routePlugins" },
+            "cors": { "$ref": "#/definitions/routeCors" }
           },
           "if": { "properties": { "enabled": { "const": true } } },
           "then": {

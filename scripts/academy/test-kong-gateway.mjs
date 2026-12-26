@@ -1,9 +1,13 @@
 // Local test of the Kong gateway configuration (ADR-014) with kong:3.9.5 in Docker, DB-less.
 // No AWS involved: a throw-away RSA key pair plays the Cognito access-token key, a second one
-// the ID-token key. The plugins come from infra/kong/gateway-plugins.mjs, so the Lua of the
-// post-function is the same file the cluster loads (infra/kong/claims-to-headers.lua).
+// the ID-token key. The routes come from infra/kong/declarative-config.mjs, which a unit test compares with
+// the Helm values, and the plugins from infra/kong/gateway-plugins.mjs, so the Lua of the post-function is
+// the same file the cluster loads (infra/kong/claims-to-headers.lua).
 //
 //   node scripts/academy/test-kong-gateway.mjs
+//
+// The web app takes "/" (BM-41): what no API route covers. Kong prefers the route with more conditions, so
+// the checks ask every API route for each kind of request and require its own service, never the web.
 //
 // Two routes share /api/v1/orders as in the cluster (ADR-010): GET goes to order-query-service
 // (route with methods: [GET], the Ingress annotation konghq.com/methods) and every other method to
@@ -14,20 +18,22 @@
 // WS_PING_MS keeps the connection open past the idle timeout of Kong, and without pings Kong cuts it.
 // The routes of that check have a short timeout, so it takes seconds instead of the default minute.
 //
-// KONG_HEADERS comes from env.headers of the cluster values (infra/helm/values/academy/kong.yaml):
+// The settings of Kong (router, headers and Lua sandbox) come from env of the cluster values
+// (infra/helm/values/academy/kong.yaml):
 // Server and Via must be absent from every kind of response, and the latency headers present.
 //
-// Requires Docker. Uses host port 18000 (Kong proxy) and three ephemeral ports for the echo
-// upstreams, reached from the container through host.docker.internal.
+// Requires Docker. Uses host port 18000 (Kong proxy) and one ephemeral port per echo
+// upstream, reached from the container through host.docker.internal.
 import { execFileSync } from 'node:child_process';
 import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONSUMER, IDENTITY_HEADERS, PLUGIN_NAMES, pluginConfigs, RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
+import { clusterKongEnv } from '../../infra/kong/cluster-env.mjs';
+import { declarativeConfig, DEV_ORIGINS } from '../../infra/kong/declarative-config.mjs';
+import { IDENTITY_HEADERS, PLUGIN_NAMES, RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
 
-const KONG_VALUES = new URL('../../infra/helm/values/academy/kong.yaml', import.meta.url);
 const KONG_IMAGE = 'kong:3.9.5';
 const CONTAINER = `bm-kong-test-${process.pid}`;
 const PROXY_PORT = 18000;
@@ -36,7 +42,7 @@ const ISSUER = 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_LocalTest'
 const API_CLIENT = 'localapiclient0000000000001';
 const ADMIN_CLIENT = 'localadminclient000000000001';
 const TENANT = '4c89b905-7152-43d5-b67d-faed95558432';
-const CORS_ORIGIN = 'http://localhost:5173';
+const [CORS_ORIGIN] = DEV_ORIGINS;
 const WS_SUBPROTOCOL = 'bm.tracking.v1';
 const IDLE_TIMEOUT_MS = 1500; // of the short routes; in the cluster it is the Kong default, 60 s
 const WS_PING_MS = 500; // the service pings every 20 s: the same 1 to 3
@@ -78,12 +84,6 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
 }
 
-// env.headers of the chart values, or undefined when it is not set. In that case KONG_HEADERS is not
-// passed either and Kong uses its default, as it would in the cluster.
-function clusterHeaders() {
-  return /^ {2}headers: "([^"]*)"\r?$/m.exec(readFileSync(KONG_VALUES, 'utf8'))?.[1];
-}
-
 // ZAP rule 10036. The echo upstreams send neither header, so any value comes from the gateway.
 function checkNoServerHeaders(name, status, response) {
   const server = response?.headers.get('server') ?? null;
@@ -108,6 +108,59 @@ async function call(token, headers = {}) {
     body = text;
   }
   return { status: response.status, body, headers: response.headers };
+}
+
+/** Name of the service that receives a request, or the status when Kong answers by itself. */
+async function serviceOf(method, path, token) {
+  const response = await fetch(`${PROXY}${path}`, { method, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  return (await response.json().catch(() => ({}))).service ?? response.status;
+}
+
+// GET /api/v1/config (BM-41): read before the sign-in, also from the development servers.
+async function checkPublicConfig(spoofed) {
+  const url = `${PROXY}/api/v1/config`;
+  const config = await fetch(url, { headers: spoofed });
+  const body = await config.json();
+  check('public configuration without token -> 200 from auth-tenant-service', config.status === 200 && body.service === 'auth-tenant-service', `status ${config.status}, ${body.service}`);
+  check('public configuration: the identity headers of the client are removed', IDENTITY_HEADERS.every((name) => body.headers[name.toLowerCase()] === undefined));
+  checkNoServerHeaders('public configuration', 200, config);
+  for (const origin of DEV_ORIGINS) {
+    const cors = await fetch(url, { headers: { Origin: origin } });
+    check(`public configuration from ${origin}`, cors.status === 200 && cors.headers.get('access-control-allow-origin') === origin);
+  }
+  const foreign = await fetch(url, { headers: { Origin: 'https://any-site.example' } });
+  check('public configuration from another origin is not allowed', foreign.headers.get('access-control-allow-origin') !== 'https://any-site.example' && foreign.headers.get('access-control-allow-origin') !== '*');
+  const preflight = await fetch(url, { method: 'OPTIONS', headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'GET' } });
+  check('CORS preflight of the public configuration', preflight.status === 200 && preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+}
+
+async function checkWebRoute(token, spoofed) {
+  const order = `/api/v1/orders/${randomUUID()}`;
+  const tracking = `/api/v1/tracking/orders/${randomUUID()}`;
+  const tenant = `/api/v1/tenants/${TENANT}`;
+  for (const [method, path, service] of [
+    ['GET', '/api/v1/orders', 'order-query-service'],
+    ['GET', order, 'order-query-service'],
+    ['POST', '/api/v1/orders', 'order-command-service'],
+    ['POST', `${order}/cancellation`, 'order-command-service'],
+    // The one that "/" with methods: [GET] would take
+    ['GET', tenant, 'auth-tenant-service'],
+    ['POST', '/api/v1/tenants', 'auth-tenant-service'],
+    ['PUT', `${tenant}/plan`, 'auth-tenant-service'],
+    ['GET', `${tracking}/track`, 'tracking-service'],
+    ['POST', `${tracking}/tickets`, 'tracking-service'],
+  ]) {
+    const name = `${method} ${path.replace(/[0-9a-f-]{36}/, '{id}')}`;
+    const [anonymous, served] = [await serviceOf(method, path), await serviceOf(method, path, token)];
+    check(`"/" does not take ${name}`, anonymous === 401 && served === service, `without token: ${anonymous}, with token: ${served}`);
+  }
+  for (const path of ['/', '/login', '/comercio', '/_next/static/chunks/app.js', '/api/v2/anything', '/api/v1/configuration']) {
+    const service = await serviceOf('GET', path);
+    check(`GET ${path} -> web, without token`, service === 'web', String(service));
+  }
+  const page = await (await fetch(`${PROXY}/login`, { headers: spoofed })).json();
+  check('web: the identity headers of the client are removed', IDENTITY_HEADERS.every((name) => page.headers[name.toLowerCase()] === undefined));
+  check('web: Kong keeps the host of the browser', page.headers.host === `localhost:${PROXY_PORT}`, page.headers.host);
 }
 
 function startEcho(service) {
@@ -207,65 +260,40 @@ function timeOpen(path, limitMs) {
   });
 }
 
-function declarativeConfig(commandPort, queryPort, trackingPort) {
-  const configs = pluginConfigs(API_CLIENT, ADMIN_CLIENT);
-  const named = (...names) => names.map((name) => ({ name: configs[name].plugin, config: configs[name].config }));
-  const routePlugins = [
-    ...named(PLUGIN_NAMES.jwt, PLUGIN_NAMES.claims, PLUGIN_NAMES.rateLimit),
-    { name: 'cors', config: { origins: [CORS_ORIGIN], credentials: false, max_age: 600 } },
-  ];
-  const publicPlugins = named(PLUGIN_NAMES.stripIdentity, PLUGIN_NAMES.rateLimit);
-  return {
-    _format_version: '3.0',
-    services: [
-      {
-        name: 'order-command-service',
-        url: `http://host.docker.internal:${commandPort}`,
-        routes: [{ name: 'orders', paths: ['/api/v1/orders'], strip_path: false, plugins: routePlugins }],
-      },
-      {
-        name: 'order-query-service',
-        url: `http://host.docker.internal:${queryPort}`,
-        routes: [
-          { name: 'orders-read', paths: ['/api/v1/orders'], methods: ['GET'], strip_path: false, plugins: routePlugins },
-        ],
-      },
-      {
-        name: 'tracking-service',
-        url: `http://host.docker.internal:${trackingPort}`,
-        routes: [
-          { name: 'tracking', paths: ['/api/v1/tracking'], methods: ['GET', 'POST', 'OPTIONS'], strip_path: false, plugins: routePlugins },
-          { name: 'tracking-public', paths: ['~/ws/v1/tracking$'], methods: ['GET'], strip_path: false, plugins: publicPlugins },
-        ],
-      },
+// The routes of the cluster (infra/kong/declarative-config.mjs) and one more with a short timeout.
+function gatewayConfig(ports) {
+  const url = (service) => `http://host.docker.internal:${ports[service]}`;
+  return declarativeConfig({
+    upstreams: Object.fromEntries(Object.keys(ports).map((service) => [service, url(service)])),
+    issuer: ISSUER,
+    publicKey: accessKey.publicKey.export({ type: 'spki', format: 'pem' }),
+    apiClientId: API_CLIENT,
+    adminClientId: ADMIN_CLIENT,
+    extraServices: (pluginsOf) => [
       {
         name: 'tracking-short-timeout',
-        url: `http://host.docker.internal:${trackingPort}`,
+        url: url('tracking-service'),
         read_timeout: IDLE_TIMEOUT_MS,
         write_timeout: IDLE_TIMEOUT_MS,
-        routes: [{ name: 'idle', paths: ['/idle'], methods: ['GET'], strip_path: false, plugins: publicPlugins }],
-      },
-    ],
-    consumers: [
-      {
-        username: CONSUMER,
-        jwt_secrets: [
+        routes: [
           {
-            key: ISSUER,
-            algorithm: 'RS256',
-            rsa_public_key: accessKey.publicKey.export({ type: 'spki', format: 'pem' }),
+            name: 'idle',
+            paths: ['/idle'],
+            methods: ['GET'],
+            strip_path: false,
+            plugins: pluginsOf([PLUGIN_NAMES.stripIdentity, PLUGIN_NAMES.rateLimit]),
           },
         ],
       },
     ],
-  };
+  });
 }
 
 async function waitForKong() {
   for (let i = 0; i < 60; i += 1) {
     try {
       const response = await fetch(`${PROXY}/`);
-      if (response.status === 404) return;
+      if (response.status === 200) return;
     } catch {
       // not listening yet
     }
@@ -275,16 +303,22 @@ async function waitForKong() {
 }
 
 async function run() {
-  const kongHeaders = clusterHeaders();
-  console.log(`KONG_HEADERS: ${kongHeaders ?? '(not set in kong.yaml, Kong default)'}`);
+  const kongEnv = Object.entries(clusterKongEnv()).map(([name, value]) => `${name}=${value}`);
+  console.log(kongEnv.join('\n'));
   const echo = await startEcho('order-command-service');
   const queryEcho = await startEcho('order-query-service');
+  const tenantEcho = await startEcho('auth-tenant-service');
+  const webEcho = await startEcho('web');
   const trackingEcho = await startTrackingEcho();
+  const ports = {
+    'order-command-service': echo.address().port,
+    'order-query-service': queryEcho.address().port,
+    'auth-tenant-service': tenantEcho.address().port,
+    'tracking-service': trackingEcho.address().port,
+    web: webEcho.address().port,
+  };
   const dir = mkdtempSync(join(tmpdir(), 'bm-kong-'));
-  writeFileSync(
-    join(dir, 'kong.json'),
-    JSON.stringify(declarativeConfig(echo.address().port, queryEcho.address().port, trackingEcho.address().port), null, 2),
-  );
+  writeFileSync(join(dir, 'kong.json'), JSON.stringify(gatewayConfig(ports), null, 2));
   try {
     execFileSync('docker', [
       'run', '-d', '--name', CONTAINER, '-p', `${PROXY_PORT}:8000`,
@@ -292,9 +326,8 @@ async function run() {
       '-v', `${dir}:/kong:ro`,
       '-e', 'KONG_DATABASE=off',
       '-e', 'KONG_DECLARATIVE_CONFIG=/kong/kong.json',
-      '-e', 'KONG_UNTRUSTED_LUA_SANDBOX_REQUIRES=cjson.safe',
       '-e', 'KONG_PROXY_ERROR_LOG=/dev/stderr',
-      ...(kongHeaders === undefined ? [] : ['-e', `KONG_HEADERS=${kongHeaders}`]),
+      ...kongEnv.flatMap((setting) => ['-e', setting]),
       KONG_IMAGE,
     ], { stdio: 'ignore' });
     await waitForKong();
@@ -331,7 +364,9 @@ async function run() {
     const anonymousRead = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`);
     check('GET without token -> 401', anonymousRead.status === 401);
     checkNoServerHeaders('401', 401, anonymousRead);
-    checkNoServerHeaders('404 without a route', 404, await fetch(`${PROXY}/no-such-route`));
+    const unknown = await fetch(`${PROXY}/no-such-route`);
+    checkNoServerHeaders('path without an API route', 200, unknown);
+    check('path without an API route -> web', (await unknown.json()).service === 'web');
     const create = await fetch(`${PROXY}/api/v1/orders`, { method: 'POST', headers: { Authorization: `Bearer ${reader}` } });
     check('POST /api/v1/orders -> order-command-service', (await create.json())?.service === 'order-command-service');
 
@@ -424,7 +459,10 @@ async function run() {
     const leaked = IDENTITY_HEADERS.filter((name) => ws.message?.headers[name.toLowerCase()] !== undefined);
     check('WebSocket: the identity headers of the client are removed', ws.message !== undefined && leaked.length === 0, leaked.join(', ') || 'none left');
     checkNoServerHeaders('WebSocket 101', 101, ws);
-    check('the public route is only that path -> 404', (await upgrade('/ws/v1/tracking/other')).status === 404);
+    check('the public route is only that path', (await serviceOf('GET', '/ws/v1/tracking/other')) === 'web');
+
+    await checkPublicConfig(spoofed);
+    await checkWebRoute(reader, spoofed);
 
     const limitMs = IDLE_TIMEOUT_MS * IDLE_PERIODS;
     const [pinged, quiet] = await Promise.all([timeOpen('/idle/pinged', limitMs), timeOpen('/idle/quiet', limitMs)]);
@@ -447,6 +485,8 @@ async function run() {
     execFileSync('docker', ['rm', '-f', CONTAINER], { stdio: 'ignore' });
     echo.close();
     queryEcho.close();
+    tenantEcho.close();
+    webEcho.close();
     trackingEcho.close();
     trackingEcho.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });

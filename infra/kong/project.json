@@ -1,0 +1,22 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "kong-config",
+  "projectType": "library",
+  "sourceRoot": "infra/kong",
+  "tags": ["scope:edge", "type:lib", "lang:ts"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "default",
+        "{workspaceRoot}/infra/helm/values/academy/**/*",
+        "{workspaceRoot}/infra/helm/bm-service/templates/kongplugin-cors.yaml"
+      ],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "node --test infra/kong/declarative-config.test.mjs"
+      }
+    }
+  }
+}

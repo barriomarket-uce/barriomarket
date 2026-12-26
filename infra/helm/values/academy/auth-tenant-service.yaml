@@ -1,7 +1,7 @@
 # auth-tenant-service on AWS Academy (chart infra/helm/bm-service).
 # up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml),
-# and env.USER_POOL_ID and env.DEMO_TENANT_ID from the outputs of the persistent Terraform stack
-# (the service refuses to start without them).
+# and env.USER_POOL_ID, env.BM_API_CLIENT_ID and env.DEMO_TENANT_ID from the outputs of the persistent
+# Terraform stack (the service refuses to start without them).
 containerPort: 8080
 
 env:
@@ -83,3 +83,13 @@ ingress:
   cors:
     # Development front ends (Vite and Next.js dev servers).
     origins: ["http://localhost:5173", "http://localhost:3000"]
+  # Cognito settings that the applications read before the sign-in (BM-41). It is public data: no token.
+  public:
+    enabled: true
+    paths:
+      - path: /api/v1/config
+        pathType: Exact
+    methods: [GET, OPTIONS]
+    plugins: [bm-strip-identity, bm-rate-limit]
+    cors:
+      origins: ["http://localhost:5173", "http://localhost:3000"]

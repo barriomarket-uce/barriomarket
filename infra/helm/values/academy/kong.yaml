@@ -6,6 +6,10 @@
 # reached with kubectl port-forward.
 env:
   database: "off"
+  # Default of the chart, declared so that the local gateways (test-kong-gateway.mjs and Compose) read
+  # the same value: the image alone defaults to traditional_compatible. Among the routes that match,
+  # this router prefers the one with more conditions and only then the longest path (ADR-010).
+  router_flavor: "traditional"
   # The post-function bm-claims (infra/kong/claims-to-headers.lua) runs in the default
   # sandbox (untrusted_lua = sandbox), which already exposes kong and ngx
   # (ngx.decode_base64). Decoding the token payload also needs JSON, so cjson.safe is the

@@ -1,0 +1,41 @@
+# Web app of customers and merchants on AWS Academy (chart infra/helm/bm-service): static files served
+# by nginx, without a backend of its own (ADR-015).
+# up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml).
+containerPort: 8080
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+
+# Chart defaults: /health/ready and /health/live, answered by nginx itself.
+probes:
+  readiness:
+    initialDelaySeconds: 1
+  liveness:
+    initialDelaySeconds: 5
+
+# nginx exposes no Prometheus metrics
+metrics:
+  enabled: false
+
+# Static files: one replica is far from its limit. PROD runs two (profile-full.yaml).
+hpa:
+  enabled: false
+
+# QA: one replica and no PDB (minAvailable 1 would block node drains). PROD: profile-full.yaml.
+pdb:
+  enabled: false
+
+ingress:
+  # Everything that no API route takes, on the same address as the API (ADR-010). No methods here: Kong
+  # prefers the route with more conditions, so "/" with GET would take the GET of the API routes that
+  # list no methods, such as /api/v1/tenants. test-kong-gateway.mjs covers it.
+  public:
+    enabled: true
+    paths:
+      - path: /
+        pathType: Prefix
+    plugins: [bm-strip-identity, bm-rate-limit]
