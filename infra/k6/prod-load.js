@@ -9,9 +9,9 @@
 //   list        16/s  GET /api/v1/orders?limit=20, alternating TENANT_OWNER and CUSTOMER
 //   create      10/s  POST /api/v1/orders (CUSTOMER); the order stays CREATED
 //   flow         1/s  create -> payment-confirmation -> acceptance -> ready (4 requests): about
-//                     4 requests/s and 120 orders in 2 minutes. Until TripCompleted exists (H3)
-//                     each simulated courier takes a single trip, so courier-sim needs at least
-//                     as many couriers as flows (prod-load.sh starts 200).
+//                     4 requests/s and 120 orders in 2 minutes. A courier is busy
+//                     until it delivers, so courier-sim runs at least as many couriers as flows
+//                     (prod-load.sh starts 200) and no order waits for a delivery.
 // Most of the traffic reads order-query-service, as in production; reads are 72 % of it.
 //
 // How responses are classified (the REQ-08 PROD limit is < 0.1 % errors, about 6 of 6,000):

@@ -4,12 +4,12 @@
 #   1. Kong: the NLB with --profile full; a kubectl port-forward with --profile integration (QA
 #      only validates the script, at a reduced SCALE).
 #   2. courier-sim on this machine against Mosquitto through a port-forward, with the credentials
-#      of the mosquitto-auth Secret and a courier id prefix of its own per run (each courier takes
-#      a single trip until TripCompleted exists).
+#      of the mosquitto-auth Secret and a courier id prefix of its own per run (at least
+#      one courier per flow, so no order waits for a delivery).
 #   3. k6 with Cognito tokens of demo-customer and demo-owner (passwords from SSM, never printed).
 #   4. One port-forward per pod of fleet-dispatch-engine and order-query-service, so the verifier
 #      adds the histograms of every replica (2 in PROD).
-#   5. The verifier: every completed flow ASSIGNED, dispatch p99 < 1 s, projection lag p95 < 500 ms,
+#   5. The verifier: every completed flow with a courier, dispatch p99 < 1 s, projection lag p95 < 500 ms,
 #      HTTP errors < 0.1 % and p95 < 500 ms.
 # Every process it starts (port-forwards, courier-sim) is stopped on exit. Reports and logs go to
 # ~/.bm-academy/prod-load/<timestamp>/ (outside the repository).

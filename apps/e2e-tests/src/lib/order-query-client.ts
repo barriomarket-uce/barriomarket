@@ -12,6 +12,13 @@ export interface OrderView {
   tripId: string | null;
   rejectionReason: string | null;
   rejectedAt: string | null;
+  createdAt: string | null;
+  paidAt: string | null;
+  acceptedAt: string | null;
+  readyAt: string | null;
+  assignedAt: string | null;
+  inTransitAt: string | null;
+  deliveredAt: string | null;
 }
 
 export interface OrderPage {
