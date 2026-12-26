@@ -75,6 +75,7 @@ type itEnv struct {
 	app      *autopaho.ConnectionManager // the courier apps
 	redis    *redis.Client
 	orders   *orderQuery
+	lastTs   int64 // of the last position reported
 }
 
 var (
@@ -394,10 +395,16 @@ func (e *itEnv) tripCompleted(t *testing.T, d delivery) {
 	e.publish(t, d.tenant, event.Schema(), event)
 }
 
-// report publishes a position of the courier app and returns its time.
+// report publishes a position of the courier app and returns its time. The time is always later than the
+// one of the previous call: on a fast machine two calls fit in one millisecond, and the service drops a
+// repeated ts.
 func (e *itEnv) report(t *testing.T, courier string, lat float64) int64 {
 	t.Helper()
+	for time.Now().UnixMilli() <= e.lastTs {
+		time.Sleep(100 * time.Microsecond)
+	}
 	ts := time.Now().UnixMilli()
+	e.lastTs = ts
 	payload := fmt.Sprintf(`{"lat":%g,"lon":-78.44,"ts":%d,"speed":20,"heading":90,"battery":77}`, lat, ts)
 	if _, err := e.app.Publish(t.Context(), &paho.Publish{Topic: "couriers/" + courier + "/telemetry", Payload: []byte(payload)}); err != nil {
 		t.Fatal(err)
