@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCreatedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderPaidFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderRejectedFact;
 import ec.barriomarket.orderquery.domain.model.GeoPoint;
 import ec.barriomarket.orderquery.domain.model.OrderLineView;
 import ec.barriomarket.orderquery.ports.in.ProjectEventUseCase;
@@ -102,6 +103,12 @@ class KeysetPaginationIT extends AbstractIntegrationTest {
         List<String> ids = createOrders(6, "customer-1");
         projection.project(new ProjectionCommand(ids.get(5), tenant, new OrderPaidFact(1, t0.plusSeconds(10))));
 
+        assertThat(readAllPages("&status=PAID", "owner-1", "TENANT_OWNER", 1)).containsExactly(ids.get(5));
+        projection.project(new ProjectionCommand(ids.get(4), tenant, new OrderPaidFact(1, t0.plusSeconds(10))));
+        projection.project(new ProjectionCommand(ids.get(4), tenant,
+                new OrderRejectedFact(2, t0.plusSeconds(11), "out of stock")));
+        assertThat(readAllPages("&status=REJECTED", "owner-1", "TENANT_OWNER", 1)).containsExactly(ids.get(4));
+        assertThat(readAllPages("&status=REJECTED", "customer-1", "CUSTOMER", 1)).containsExactly(ids.get(4));
         assertThat(readAllPages("&status=PAID", "owner-1", "TENANT_OWNER", 1)).containsExactly(ids.get(5));
         // Orders 2 and 3 were created at t0 + 1 s, 4 and 5 at t0 + 2 s
         String window = "&from=" + t0.plusSeconds(1) + "&to=" + t0.plusSeconds(2);

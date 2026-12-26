@@ -40,7 +40,7 @@ serializes the three consumers that can touch the same order at the same time.
 
 | Topic | Events | Columns |
 |---|---|---|
-| `order-events` | `OrderCreated`, `OrderPaid`, `OrderAccepted`, `OrderCancelled` | order data and status |
+| `order-events` | `OrderCreated`, `OrderPaid`, `OrderAccepted`, `OrderCancelled`, `OrderRejected` | order data and status |
 | `order-ready-topic` | `OrderReadyForPickup` | order status |
 | `fleet-events` | `CourierAssigned`, `DispatchFailed` | assignment only |
 
@@ -55,8 +55,10 @@ Rules (all in `OrderView`, tested with every arrival order of the life cycle):
   `assignedAt` and the dispatch failure, and only with a newer trip version. They never touch the
   order columns.
 - **Derived status:** `ASSIGNED` when the order status is `READY_FOR_PICKUP` and there is a courier;
-  otherwise the order status. A cancelled order never goes back to `ASSIGNED`, and a
+  otherwise the order status. A cancelled or rejected order never becomes `ASSIGNED`, and a
   `CourierAssigned` that arrives before `OrderReadyForPickup` shows up once the ready event arrives.
+- **Rejection:** `OrderRejected` sets `rejectionReason` and `rejectedAt`, apart from the cancellation
+  columns, so the customer can read why the merchant declined the order.
 - **`DispatchFailed` is data only:** reason, offers made and time; the status does not change.
 - **Partial rows:** a fleet event that arrives before `OrderCreated` creates a row without customer.
   The API never returns it (`404`), and `OrderCreated` completes it without overwriting the
@@ -98,7 +100,8 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 - **Pagination** is keyset (no offsets) on `(created_at DESC, order_id DESC)`. `limit` is 1 to 100
   (default 20). `nextCursor` is an opaque base64url token of the last row; pass it back as `cursor`
   with the same filters. It is `null` on the last page. An invalid cursor → `400`.
-- **Filters:** `status` (`CREATED`, `PAID`, `ACCEPTED`, `READY_FOR_PICKUP`, `ASSIGNED`, `CANCELLED`),
+- **Filters:** `status` (`CREATED`, `PAID`, `ACCEPTED`, `READY_FOR_PICKUP`, `ASSIGNED`, `CANCELLED`,
+  `REJECTED`),
   `from` (inclusive) and `to` (exclusive) on the creation time, ISO-8601. `from` must be before `to`.
 - **Indexes:** `(tenant_id, status, created_at, order_id)`, `(tenant_id, customer_id, created_at,
   order_id)` and `(tenant_id, created_at, order_id)` for the unfiltered owner list. There is no
@@ -179,10 +182,12 @@ npx nx run order-query-service:docker-build       # barriomarket/order-query-ser
 - **Integration tests:** PostGIS 16 with the real `infra/sql/bm-schemas.sql`, Kafka 4.3.2 and
   Apicurio 3.3.6; events are produced with the real `KafkaAvroSerializer`.
   - `ProjectionFlowIT`: the life cycle → `GET` returns `ASSIGNED` with the courier and the visibility rules; repeated
-    and out-of-order events; cancellation against a late assignment; `DispatchFailed`; metrics.
+    and out-of-order events; cancellation against a late assignment; rejection with its reason;
+    `DispatchFailed`; metrics.
   - `ProjectionConsumerIT` (own group): events published before the start are projected, a
     transient error is retried until applied, and a corrupt record is skipped.
   - `KeysetPaginationIT`: several pages without gaps or duplicates, customer scope and filters.
+  - `OrderViewStoreIT`: every field is written to and read from its own column.
   - `FlywayMigrationIT`: owner `svc_order_qry`, indexes, no access to `order_write`.
 - **Contract drift:** `OpenApiDriftIT` fails when `openapi.yaml` differs from the generated document.
   Regenerate it with:

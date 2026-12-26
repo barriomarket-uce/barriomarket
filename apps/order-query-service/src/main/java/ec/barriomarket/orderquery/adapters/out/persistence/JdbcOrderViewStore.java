@@ -34,9 +34,10 @@ public class JdbcOrderViewStore implements OrderViewStore {
 
     private static final String COLUMNS = """
             order_id, tenant_id, customer_id, status, order_status, order_version, currency, lines, delivery_fee,
-            discount, total, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, cancellation_reason, trip_id,
-            courier_id, trip_version, dispatch_failure_reason, dispatch_offers_made, dispatch_failed_at, created_at,
-            paid_at, accepted_at, ready_at, cancelled_at, assigned_at, updated_at""";
+            discount, total, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, cancellation_reason,
+            rejection_reason, trip_id, courier_id, trip_version, dispatch_failure_reason, dispatch_offers_made,
+            dispatch_failed_at, created_at, paid_at, accepted_at, ready_at, cancelled_at, rejected_at, assigned_at,
+            updated_at""";
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
@@ -84,6 +85,7 @@ public class JdbcOrderViewStore implements OrderViewStore {
         params.put("dropoffLat", s.dropoff() == null ? null : s.dropoff().lat());
         params.put("dropoffLon", s.dropoff() == null ? null : s.dropoff().lon());
         params.put("cancellationReason", s.cancellationReason());
+        params.put("rejectionReason", s.rejectionReason());
         params.put("tripId", s.tripId());
         params.put("courierId", s.courierId());
         params.put("tripVersion", s.tripVersion());
@@ -96,6 +98,7 @@ public class JdbcOrderViewStore implements OrderViewStore {
         params.put("acceptedAt", timestamp(s.acceptedAt()));
         params.put("readyAt", timestamp(s.readyAt()));
         params.put("cancelledAt", timestamp(s.cancelledAt()));
+        params.put("rejectedAt", timestamp(s.rejectedAt()));
         params.put("assignedAt", timestamp(s.assignedAt()));
         params.put("updatedAt", Timestamp.from(s.updatedAt()));
         jdbc.sql("""
@@ -103,12 +106,13 @@ public class JdbcOrderViewStore implements OrderViewStore {
                             order_version = :orderVersion, currency = :currency, lines = CAST(:lines AS jsonb),
                             delivery_fee = :deliveryFee, discount = :discount, total = :total,
                             pickup_lat = :pickupLat, pickup_lon = :pickupLon, dropoff_lat = :dropoffLat,
-                            dropoff_lon = :dropoffLon, cancellation_reason = :cancellationReason, trip_id = :tripId,
-                            courier_id = :courierId, trip_version = :tripVersion,
+                            dropoff_lon = :dropoffLon, cancellation_reason = :cancellationReason,
+                            rejection_reason = :rejectionReason, trip_id = :tripId, courier_id = :courierId,
+                            trip_version = :tripVersion,
                             dispatch_failure_reason = :failureReason, dispatch_offers_made = :offersMade,
                             dispatch_failed_at = :failedAt, created_at = :createdAt, paid_at = :paidAt,
                             accepted_at = :acceptedAt, ready_at = :readyAt, cancelled_at = :cancelledAt,
-                            assigned_at = :assignedAt, updated_at = :updatedAt
+                            rejected_at = :rejectedAt, assigned_at = :assignedAt, updated_at = :updatedAt
                         WHERE order_id = :orderId
                         """)
                 .params(params)
@@ -178,6 +182,7 @@ public class JdbcOrderViewStore implements OrderViewStore {
                 point(rs, "pickup_lat", "pickup_lon"),
                 point(rs, "dropoff_lat", "dropoff_lon"),
                 rs.getString("cancellation_reason"),
+                rs.getString("rejection_reason"),
                 rs.getString("trip_id"),
                 rs.getString("courier_id"),
                 rs.getLong("trip_version"),
@@ -187,6 +192,7 @@ public class JdbcOrderViewStore implements OrderViewStore {
                 instant(rs, "accepted_at"),
                 instant(rs, "ready_at"),
                 instant(rs, "cancelled_at"),
+                instant(rs, "rejected_at"),
                 instant(rs, "assigned_at"),
                 instant(rs, "updated_at")));
     }
