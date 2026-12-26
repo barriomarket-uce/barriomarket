@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '../ui/link';
 import type { ReactNode } from 'react';
 import { MOMENTS, type Order, shortNumber } from '../orders/order';
 import { MOMENT_NAMES, statusView } from '../orders/order-status';
@@ -44,7 +44,7 @@ export function OrderDetail({ order, notices }: { order: Order; notices: ReactNo
           <b className={styles.name}>{STORE.name}</b>
           <Icon name="forward" size={18} />
         </Link>
-        <section className={page.card} aria-label="Productos y total">
+        <section className={`${page.card} ${page.flat}`} aria-label="Productos y total">
           <OrderAmounts order={order} />
         </section>
         <section className={styles.history} aria-labelledby="historia">

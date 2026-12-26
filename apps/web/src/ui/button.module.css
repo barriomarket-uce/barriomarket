@@ -79,8 +79,11 @@
   color: var(--text-link);
   font-size: 15px;
   font-weight: 700;
-  text-decoration: underline;
   cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
 }
 
 .spinner {

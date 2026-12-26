@@ -15,9 +15,11 @@
   width: var(--size-touch-min);
   height: var(--size-touch-min);
   border-radius: 14px;
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-1);
   color: var(--text-primary);
+}
+
+.back:hover {
+  background: var(--bg-surface);
 }
 
 .title {

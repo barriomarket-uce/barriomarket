@@ -32,7 +32,7 @@
   color: var(--text-secondary);
 }
 
-.summary {
+.body .summary {
   display: block;
   width: 100%;
   max-width: 480px;

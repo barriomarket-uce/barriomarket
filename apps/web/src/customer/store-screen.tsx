@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '../ui/link';
 import { useState } from 'react';
 import { MAX_QUANTITY } from '../shop/cart';
 import { type Product, SECTIONS, STORE } from '../shop/catalog';
@@ -15,12 +15,14 @@ import { CART_PATH, CHECKOUT_PATH } from './paths';
 import { ProductSheet } from './product-sheet';
 import { storeBrand, StoreLogo } from './store-brand';
 import styles from './store-screen.module.css';
+import { useSectionInView } from './use-section-in-view';
 
 /** CUS-06, and CUS-07 over it. On a computer, the cart is next to the menu. */
 export function StoreScreen() {
   const { cart, showToast } = useCustomer();
   const { items, count, subtotal } = useCartSummary();
   const [open, setOpen] = useState<Product>();
+  const section = useSectionInView();
 
   function addOne(product: Product) {
     if (cart.quantityOf(product.id) >= MAX_QUANTITY) return showToast({ text: `El máximo es ${MAX_QUANTITY} por producto` });
@@ -46,7 +48,7 @@ export function StoreScreen() {
         </div>
         <nav className={styles.tabs} aria-label="Secciones del menú">
           {SECTIONS.map(({ id, name }) => (
-            <a key={id} href={`#${id}`} className={styles.tab}>
+            <a key={id} href={`#${id}`} className={styles.tab} aria-current={id === section ? 'true' : undefined}>
               {name}
             </a>
           ))}

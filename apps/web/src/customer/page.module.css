@@ -41,6 +41,11 @@
   box-shadow: var(--shadow-2);
 }
 
+.flat {
+  border: 1px solid var(--border-default);
+  box-shadow: none;
+}
+
 .overline {
   color: var(--text-secondary);
   font-family: var(--font-body);
@@ -58,6 +63,10 @@
 @media (min-width: 1024px) {
   .screen {
     padding: 24px 0 48px;
+  }
+
+  .body {
+    flex: none;
   }
 
   .foot {

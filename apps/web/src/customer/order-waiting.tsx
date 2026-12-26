@@ -38,7 +38,7 @@ export function OrderWaiting({ order, notices, cancelling, onCancel }: OrderWait
               ? 'Es un pago de demostración: lo confirma la tienda. Esta pantalla cambia sola.'
               : 'Esta pantalla cambia sola cuando la tienda responda.'}
         </p>
-        <details className={`${page.card} ${styles.summary}`}>
+        <details className={`${page.card} ${page.flat} ${styles.summary}`}>
           <summary className={styles.toggle}>
             Ver pedido ({units} {units === 1 ? 'producto' : 'productos'})
             <Icon name="down" size={18} />

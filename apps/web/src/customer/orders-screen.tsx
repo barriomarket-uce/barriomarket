@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '../ui/link';
 import { useEffect, useState } from 'react';
 import { type Order, shortNumber, unitsOf } from '../orders/order';
 import { OrderList } from '../orders/order-list';

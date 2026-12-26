@@ -89,8 +89,11 @@
   text-decoration: none;
 }
 
-.tab:hover,
-.tab:focus-visible {
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.tab[aria-current] {
   border-bottom-color: var(--brand-primary);
   color: var(--text-primary);
 }
