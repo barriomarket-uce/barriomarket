@@ -73,7 +73,23 @@
 - **Crear un pedido no es idempotente:** `POST /orders` no tiene `Idempotency-Key`. La app envía una sola vez aunque se toque dos veces o se cambie de pantalla, y nunca reintenta sola. Sin respuesta, avisa que no sabe si el pedido llegó y lleva a Pedidos. **Limitación:** si se recarga la página con el envío en camino, la respuesta se pierde y el carrito sigue lleno; solo una clave de idempotencia en el servicio lo resuelve.
 - **Sin precarga de rutas:** cada enlace carga su pantalla al usarse. Kong admite 100 solicitudes por segundo por IP, y la precarga sumaba una cuarta parte de las de una visita.
 
+## Implementación (BM-48)
+
+- **Mapa con Leaflet 1.9.4 e imágenes de OpenStreetMap.** No pide cuenta, clave ni tarjeta. Leaflet se descarga solo en la página del pedido (45 KB comprimidos); la tienda no lo carga y el build lo comprueba.
+- **Límites del proveedor:** `tile.openstreetmap.org` es un servicio comunitario sin garantía y puede retirar el acceso. Exige la atribución visible, la dirección exacta y un `Referer` válido, y prohíbe la descarga anticipada. Alcanza para una demostración; un uso comercial necesita un proveedor con contrato o imágenes propias.
+- **Privacidad:** el proveedor ve la IP del usuario y la zona del mapa que consulta, es decir, alrededor de la tienda y del destino. No recibe el pedido, el usuario ni las coordenadas exactas. La página sigue con `Referrer-Policy: no-referrer`; solo las imágenes del mapa envían el origen, sin ruta ni id del pedido.
+- **Cómo cambiarlo:** la dirección, la atribución y el `Referer` están en `apps/web/src/map/tiles.ts`, y el origen permitido, en `img-src` de `nginx.conf`. Son dos líneas y una imagen nueva. No es configurable en ejecución: la CSP tendría que cambiar a la vez.
+- **Si las imágenes no llegan,** el mapa queda con fondo liso, y la tienda, el destino, la ruta, el repartidor y el texto siguen funcionando.
+- **"En vivo" depende de la posición, no del WebSocket.** Tras un corte, o 30 s sin una posición nueva, el aviso "Actualizando…" se mantiene hasta recibir una posición posterior a la última conocida. Cada reconexión pide otro ticket y espera más, hasta 30 s; solo una posición nueva reinicia esa espera. Si el teléfono del repartidor pierde la señal, la pantalla no parpadea y el servidor no recibe reconexiones seguidas.
+- **El estado del pedido sigue saliendo de la consulta cada 5 s.** El WebSocket solo da posiciones; su aviso de fin adelanta la siguiente lectura.
+- **Con la pestaña oculta se cierra la conexión.** Al volver se pide otro ticket y el tramo que faltó del recorrido.
+- **Sin hora de llegada:** nadie la calcula. Se muestra la distancia en línea recta, que no es la de las calles, y la hora de la última posición.
+
 ## Alternativas consideradas
+
+- **Google Maps o Mapbox:** descartados por ahora. Piden una cuenta con tarjeta y una clave visible en la app.
+- **MapLibre con mapas vectoriales:** descartado. Pesa varias veces más que Leaflet, necesita WebGL y un proveedor de datos.
+- **Imágenes de mapa en el clúster:** descartadas. No caben en la memoria ni en el presupuesto de AWS Academy.
 
 - **Construir todas las apps al final, en H5:** descartada. Los errores de diseño aparecerían tarde y la presentación dependería de un solo tramo de trabajo.
 - **Fijar la URL del backend en cada build:** descartada. El NLB cambia en cada ciclo.
