@@ -20,7 +20,7 @@
       "executor": "nx:run-commands",
       "cache": true,
       "dependsOn": ["typecheck"],
-      "inputs": ["default", "{workspaceRoot}/docs/ux/propuesta/tokens.json"],
+      "inputs": ["default", "{workspaceRoot}/docs/ux/propuesta/tokens.json", "{workspaceRoot}/apps/e2e-tests/dispatch-area.json"],
       "options": { "cwd": "{projectRoot}", "command": "vitest run" }
     },
     "build": {

@@ -5,6 +5,7 @@ import { ApiClient } from '../api/api-client';
 import { type Fetch, NetworkError, TimeoutError } from '../api/errors';
 import { loadPublicConfig } from '../config/public-config';
 import { serverUrl } from '../config/server-url';
+import { forgetCarts } from '../shop/cart';
 import { SplashScreen } from '../ui/splash-screen';
 import { UnavailableScreen } from '../ui/unavailable-screen';
 import { CognitoClient } from './cognito';
@@ -31,6 +32,11 @@ async function start(): Promise<Services> {
   const config = await loadPublicConfig(server, browserFetch);
   const session = new Session(new CognitoClient(config.cognito, browserFetch), window.sessionStorage);
   await session.restore();
+  // From any screen. A session that expires keeps the cart: the same user comes back to it
+  session.subscribe(() => {
+    const state = session.getState();
+    if (state.status === 'signed-out' && state.ended === 'by-user') forgetCarts(window.sessionStorage);
+  });
   return { session, api: new ApiClient(server, session, browserFetch) };
 }
 
