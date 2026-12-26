@@ -157,7 +157,7 @@ Un grupo no permitido recibe 403 (ProblemDetail). El cliente de la orden es siem
 
 **Operaciones de `GLOBAL_ADMIN` entre tenants:** fuera de BM-32. El admin no tiene `tenant_id` y no puede operar órdenes. Las primeras operaciones entre tenants, con auditoría, llegaron con BM-33 (ver la sección siguiente).
 
-**Desarrollo local (cierra el punto 6):** en Docker Compose no hay Kong ni Cognito. Los servicios reciben directamente las cabeceras `X-Tenant-Id`, `X-User-Id` y `X-User-Groups`, que envían las pruebas E2E y la prueba de carga. La validación JWT se prueba en local con `scripts/academy/test-kong-gateway.mjs` (`kong:3.9.5` y un par RSA de prueba, sin AWS) y en QA con `infra/k6/smoke.js` contra el pool real. Cómo obtener tokens: `docs/identidad-tokens-desarrollo.md`.
+**Desarrollo local (cierra el punto 6; ampliado en "Implementación (BM-41)"):** en los perfiles `infra` y `apps` de Docker Compose no hay Kong ni Cognito. Los servicios reciben directamente las cabeceras `X-Tenant-Id`, `X-User-Id` y `X-User-Groups`, que envían las pruebas E2E y la prueba de carga. La validación JWT se prueba en local con `scripts/academy/test-kong-gateway.mjs` (`kong:3.9.5` y un par RSA de prueba, sin AWS) y en QA con `infra/k6/smoke.js` contra el pool real. Cómo obtener tokens: `docs/identidad-tokens-desarrollo.md`.
 
 ## Implementación (BM-33)
 
@@ -177,6 +177,12 @@ Rama `feat/BM-33-auth-tenant-service`: `auth-tenant-service` implementa el conte
 **Suspensión.** `order-command-service` consume `tenant-events` y responde 409 al crear un pedido de un tenant `SUSPENDED` (§3.2.1).
 
 **Pendiente de verificar en vivo (BM-35):** que `LabRole` tenga permiso para `cognito-idp:AdminCreateUser`, `AdminAddUserToGroup` y `ListUsers`. Sin ese permiso, la asignación de usuarios responde 503 y el resto del servicio sigue funcionando.
+
+## Implementación (BM-41)
+
+- **La web entra directo a Cognito** con `InitiateAuth` (`USER_PASSWORD_AUTH` y `REFRESH_TOKEN_AUTH`) y cierra sesión con `RevokeToken`. Lee el client y el endpoint de `GET /api/v1/config` (`auth-tenant-service`), que es público. Detalle en [ADR-015](ADR-015-apps-cliente-y-dominio.md).
+- **Mensajes del login:** contraseña incorrecta y usuario inexistente dan el mismo texto. Cognito informa el bloqueo por intentos como `NotAuthorizedException` ("Password attempts exceeded"), así que se distingue por el mensaje. `bm-global-admin` recibe primero el reto `SOFTWARE_TOKEN_MFA` y, si lo completara, el rechazo de la Lambda: los dos muestran que administración no entra por la web.
+- **Desarrollo local:** el perfil `web` de Docker Compose agrega Kong, con las rutas y los plugins del clúster, y un emisor de prueba (`deploy/compose/token-issuer`) con las claims y los errores de Cognito. Crea su par RSA al arrancar. No tiene imagen, ECR ni values, y `auth-tenant-service` no arranca con un endpoint alternativo si el perfil `academy` está activo. Las pruebas E2E y de carga siguen llamando a los servicios sin pasar por Kong.
 
 ## Alternativas consideradas
 
@@ -198,7 +204,8 @@ Rama `feat/BM-33-auth-tenant-service`: `auth-tenant-service` implementa el conte
 
 - Depende de un servicio que no figura en el Readme del laboratorio, así que podría restringirse; antes de cada hito se revisa como el resto de restricciones (ADR-013).
 - Al cambiar de laboratorio hay que recrear el pool con `bootstrap.sh`, cargar de nuevo los usuarios semilla y actualizar la clave pública del consumer de Kong.
-- La paridad local es limitada: en Docker Compose no se valida el JWT (ver "Implementación (BM-32)").
+- La paridad local es limitada: en Docker Compose el JWT solo se valida con el perfil `web`, contra un emisor de prueba (ver "Implementación (BM-41)").
+- Cerrar sesión revoca el refresh token, pero Kong solo mira la firma y `exp`: un access token ya emitido sirve hasta que vence (1 h como máximo).
 - La propagación de claims depende de un `post-function` con código Lua en la configuración de Kong, que hay que probar y mantener.
 - Las claims del access token (`cognito:groups`, `tenant_id` de la Lambda v2, `scope`) y el MFA obligatorio de `GLOBAL_ADMIN` dependían de una verificación en vivo; BM-32 la hizo y todas cumplieron, así que no hubo que volver a evaluar Keycloak.
 - Sin configuración de SES, Cognito envía como máximo 50 correos al día, así que las invitaciones de usuarios nuevos están limitadas (suficiente para la demostración).

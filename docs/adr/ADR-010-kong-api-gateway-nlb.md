@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -59,6 +59,18 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **Verificación local:** `test-kong-gateway.mjs` hace un *upgrade* real por Kong con cabeceras de identidad falsas, que no llegan al servicio; un 401 al pedir el ticket sin token; y el cierre por inactividad con y sin ping.
 - **Ruta del recorrido (BM-47):** `GET /api/v1/tracking/orders/{orderId}/track`, en `tracking-service`. El plan del sprint decía `GET /api/v1/orders/{id}/track`, pero `GET /api/v1/orders` (Prefix) es de `order-query-service`. Separarla pedía una ruta con expresión regular sobre el path de otro servicio, y un error en ella desviaría lecturas de pedidos. Con el prefijo propio basta añadir `GET` a los métodos.
   - `test-kong-gateway.mjs` comprueba el recorrido con token e identidad, el 401 sin token, el *preflight* y que `GET /api/v1/orders/{id}` sigue llegando a `order-query-service`.
+- **Web y configuración pública (BM-41):** dos rutas públicas más.
+
+  | Ingress | Path | Métodos | Plugins |
+  |---|---|---|---|
+  | `auth-tenant-service-public` | `/api/v1/config` (Exact) | `GET`, `OPTIONS` | `bm-strip-identity`, `bm-rate-limit` y CORS |
+  | `web-public` | `/` (Prefix) | todos (sin anotación) | `bm-strip-identity`, `bm-rate-limit` |
+
+  - **`/` no lleva métodos.** Kong prefiere la ruta con más condiciones antes que la más larga. Con `methods: [GET]`, `/` se quedaría con `GET /api/v1/tenants/{id}`, cuya ruta no declara métodos. `test-kong-gateway.mjs` falla si alguien los agrega.
+  - **Router explícito:** `kong.yaml` fija `env.router_flavor: "traditional"`, que el clúster ya usaba por ser el valor por defecto del chart. La prueba local y el Kong de Compose lo leen de ahí; antes, la prueba corría con el valor por defecto de la imagen (`traditional_compatible`). Ninguna de sus 51 comprobaciones cambió de resultado.
+  - **CORS público:** `ingress.public.cors` es opcional y solo permite `GET`, sin `Authorization`. Lo usa `/api/v1/config` para los servidores de desarrollo. La web no necesita CORS, porque comparte dirección con la API.
+  - **Lo que ninguna ruta toma llega a la web,** así que Kong ya no responde su propio 404. nginx devuelve 404 en JSON para `/api/*` y `/ws/*`, nunca una página.
+  - **Una sola tabla de rutas fuera del clúster:** `infra/kong/declarative-config.mjs`, que usan la prueba local y el Kong de Compose. Una prueba unitaria la compara con los values de Helm y falla si difieren.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:

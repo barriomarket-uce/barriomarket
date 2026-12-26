@@ -56,6 +56,16 @@
 - En enero, el dominio será un CNAME del profesor en Cloudflare hacia un nombre de DNS dinámico, que `up.sh` actualizará en cada ciclo.
 - Workflows de build de las apps que adjuntan los artefactos a cada release. El despliegue del backend sigue siendo manual, con `up.sh` y `down.sh`.
 
+## Implementación (BM-41)
+
+- **Una sola app, `apps/web`,** con una zona por rol: `/cliente` (`CUSTOMER`) y `/comercio` (`TENANT_OWNER` y `TENANT_STAFF`). Las dos zonas comparten sesión, cliente HTTP y componentes; una app por actor los duplicaría y sumaría otro pod. La del administrador se decide cuando se construya. `COURIER` y `GLOBAL_ADMIN` ven "Acceso denegado". Esconder una pantalla no es seguridad: cada servicio sigue comprobando el rol.
+- **Exportación estática servida por nginx:** no hay Node en el clúster. Medido: 3 MiB de memoria, con un límite de 64 MiB.
+- **Login sin HTTPS:** `InitiateAuth` con usuario y contraseña, por `fetch` directo a Cognito, que siempre es HTTPS. No usa `crypto.subtle`, así que funciona en un origen HTTP que no es `localhost`; una prueba de Playwright lo comprueba con `isSecureContext` en `false`. Amplify se descartó: su flujo SRP necesita `crypto.subtle`.
+- **Sesión:** el access token vive en memoria y el refresh token en `sessionStorage`, que se borra al cerrar la pestaña. Un ataque XSS podría leerlo; lo mitiga una CSP sin `unsafe-inline`, con el hash de cada script. Una cookie `HttpOnly` pediría un backend propio, que no existe hasta el BFF.
+- **Configuración pública:** `GET /api/v1/config`, en `auth-tenant-service`, entrega región, pool, client `bm-api` y endpoint de Cognito. Nada de `bm-admin`, de la cuenta ni de secretos.
+- **Servidor:** la web usa la dirección de su propia página. La pantalla "Servidor" solo existe en `next dev`; el build falla si aparece.
+- **Riesgo mientras no haya HTTPS:** la contraseña viaja cifrada hasta Cognito, pero la página y el access token hacia Kong van en claro. Solo se usan usuarios de demostración.
+
 ## Alternativas consideradas
 
 - **Construir todas las apps al final, en H5:** descartada. Los errores de diseño aparecerían tarde y la presentación dependería de un solo tramo de trabajo.
@@ -73,13 +83,12 @@
 
 **Negativas**
 
-- La web ocupa memoria en un clúster de QA ajustado; su consumo se mide al construirla.
+- La web ocupa memoria en un clúster de QA ajustado: 32 MiB reservados por réplica (BM-41).
 - Hay que mantener al día la tabla de cobertura de `docs/ux/README.md`.
 - Mientras no haya HTTPS, las pruebas contra el NLB viajan en claro: solo se usan usuarios de demostración.
 
 ## Queda abierto
 
-- **Login sin HTTPS.** Los navegadores limitan `crypto.subtle` a HTTPS y `localhost`, y Cognito exige HTTPS en las URLs de retorno, salvo `localhost`. El login del cliente y del comercio debe probarse contra el NLB por HTTP en BM-41. El de `bm-admin` solo funcionará en `localhost` hasta tener el dominio.
-- **Estructura web.** Una sola app Next.js con rutas por rol, o una por actor con librerías compartidas. Se decide en el plan de BM-41.
+- **Login del administrador sin HTTPS.** Cognito exige HTTPS en las URLs de retorno, salvo `localhost`, así que el de `bm-admin` solo funcionará en `localhost` hasta tener el dominio. El del cliente y del comercio quedó resuelto en BM-41; falta probarlo contra el Cognito real y el NLB (BM-50 y BM-51).
 - **DNS dinámico.** deSEC es el candidato preferido; falta verificar que acepte un CNAME hacia el NLB y pedir el CNAME al profesor.
 - **App del repartidor.** Mosquitto solo es accesible dentro del clúster y usa un usuario compartido. Falta decidir cómo exponerlo, con credenciales por repartidor.

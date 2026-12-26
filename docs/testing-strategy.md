@@ -64,6 +64,16 @@ Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offse
 
 **Snappy:** `fleet-dispatch-engine` produce con franz-go, que comprime los lotes con Snappy por defecto; kafkajs solo trae gzip, por eso `apps/e2e-tests` registra el códec `kafkajs-snappy`. Sin él, el consumidor se cae al leer `fleet-events`, y el colector ahora convierte esa caída en un error de la prueba en lugar de un timeout.
 
+### Web por Kong (BM-41)
+
+`nx run web:e2e` prueba la web con Playwright y Chromium contra el perfil `web` de Compose: la imagen de producción detrás de un Kong con las rutas del clúster. Corre en el mismo job, después de la E2E de servicios, que sigue sin pasar por Kong. Cada caso se ejecuta a 390×844 y a 1440×900 y falla si la CSP bloquea algo.
+
+- **Roles:** el cliente ve `/cliente` y recibe "Acceso denegado" en `/comercio`; dueño y personal, al revés; el repartidor solo ve la explicación.
+- **Sesión:** recargar la mantiene, salir la termina y revoca el refresh token, y tras el login se vuelve a la ruta pedida solo si es interna y del rol.
+- **Origen sin HTTPS:** login desde `http://barriomarket.test` con `isSecureContext` en `false`, como con el NLB.
+- **Gateway:** `GET /api/v1/orders` da 200 con el token y 401 sin él; las rutas de API desconocidas dan 404 en JSON.
+- **Accesibilidad:** axe sin problemas graves ni críticos en las pantallas SHR, en claro y oscuro, y login solo con teclado.
+
 ## 5. Carga (release gate)
 
 - `infra/k6/order-dispatch-load.js` (no `smoke.js`, que `up.sh` ejecuta contra Kong y llega con sus rutas): escenario `constant-arrival-rate` de **3 flujos/s durante 60 s**, cada flujo con 4 requests (create → payment-confirmation → acceptance → ready): ≈ 180 pedidos y ≈ 12 req/s. Thresholds: `http_req_failed < 1 %` y `p(95)` de `http_req_duration < 500 ms`.
@@ -98,6 +108,10 @@ go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept
 
 # E2E
 npx nx run e2e-tests:e2e
+
+# Web por Kong: agregar --profile web al "up" (http://localhost:8088)
+npx playwright install chromium
+npx nx run web:e2e
 
 # Carga: Compose limpio (down -v y up) y courier-sim con -couriers 200
 k6 run -e RUN_ID=local1 infra/k6/order-dispatch-load.js

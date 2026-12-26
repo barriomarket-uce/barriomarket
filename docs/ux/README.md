@@ -47,18 +47,18 @@ Las piezas que no aparecen se ubican cuando se construya su servicio.
 
 ## Cobertura por app
 
-La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación), BM-38 (rechazo), BM-44 (viaje hasta la entrega) y BM-46 (posición en vivo). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
+La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación), BM-38 (rechazo), BM-41 (base web), BM-44 (viaje hasta la entrega) y BM-46 (posición en vivo). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
 
 | App | Cubierto | Incompleto | Conflicto | Total |
 |---|---|---|---|---|
-| Compartidas | 2 | 0 | 6 | 8 |
+| Compartidas | 4 | 0 | 4 | 8 |
 | Cliente | 2 | 21 | 4 | 27 |
 | Repartidor | 1 | 10 | 3 | 14 |
 | Comercio | 1 | 16 | 3 | 20 |
 | Administrador | 0 | 14 | 1 | 15 |
-| **Total** | **6** | **61** | **17** | **84** |
+| **Total** | **8** | **61** | **15** | **84** |
 
-De las 61 incompletas, 36 no tienen hoy ningún endpoint. De las 26 piezas P0, 2 están cubiertas, 19 incompletas y 5 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
+De las 61 incompletas, 36 no tienen hoy ningún endpoint. De las 26 piezas P0, 4 están cubiertas, 19 incompletas y 3 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
 
 Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mismo PR.
 
@@ -66,14 +66,14 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 
 | Pantalla | Servicio | Endpoint que existe hoy | Estado | Qué falta o choca |
 |---|---|---|---|---|
-| SHR-01 · Arranque · P0 | Cognito | Refresh token (cliente `bm-api`) | Conflicto | El ZIP pide `/token/refresh` en auth-tenant y el claim `role`. ADR-014: auth-tenant no emite tokens y el rol viene en `cognito:groups`. |
-| SHR-02 · Iniciar sesión · P0 | Cognito | `InitiateAuth` (SRP o contraseña) | Conflicto | El ZIP pide `POST /auth/login`. La pantalla sirve igual: la app habla directo con Cognito. |
+| SHR-01 · Arranque · P0 | auth-tenant, Cognito | `GET /config`, refresh token (cliente `bm-api`) | Cubierto | Construida en `apps/web` (BM-41). La sesión se renueva en Cognito y el rol sale de `cognito:groups`, no de `/token/refresh` ni de `role`. |
+| SHR-02 · Iniciar sesión · P0 | Cognito | `InitiateAuth` (usuario y contraseña) | Cubierto | Construida en `apps/web` (BM-41), directo con Cognito. El campo es "Usuario o correo", porque los usuarios de demostración no son correos. Sin registro ni recuperación hasta que existan. |
 | SHR-03 · Crear cuenta · P1 | Cognito, auth-tenant | — | Conflicto | El pool solo permite altas por administrador. Además, "Quiero repartir" deja que el usuario elija su propio rol. |
 | SHR-04 · Verificar código · P1 | Cognito | — | Conflicto | Depende del autorregistro, hoy desactivado (`confirmSignUp`). |
 | SHR-05 · Recuperar contraseña · P1 | Cognito | — | Conflicto | La recuperación está en `admin_only`: el usuario no puede pedir el código. |
 | SHR-06 · Segundo factor (MFA) · P1 | Cognito | Managed login de `bm-admin` con TOTP | Conflicto | El admin ya hace el MFA en la página de Cognito. Esta pantalla propia sobra o exige cambiar el cliente. |
-| SHR-07 · Sin conexión / error global · P1 | Local | No necesita backend | Cubierto | — |
-| SHR-08 · Acceso denegado · P1 | Local | 403 de los servicios | Cubierto | Leer `cognito:groups`, no `role`. |
+| SHR-07 · Sin conexión / error global · P1 | Local | No necesita backend | Cubierto | Construida en `apps/web` (BM-41). |
+| SHR-08 · Acceso denegado · P1 | Local | 403 de los servicios | Cubierto | Construida en `apps/web` (BM-41). Lee `cognito:groups`, no `role`. Agrega el rótulo "Acceso denegado"; repartidor y administrador no tienen "Ir al inicio". |
 
 ### Cliente
 
