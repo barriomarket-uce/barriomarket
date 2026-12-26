@@ -13,9 +13,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `feat/BM-41-web-base` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-42-customer-web` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** `apps/web` (BM-41: base, login y zonas por rol), validada en local; siguen BM-42, BM-48 y BM-43. `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
+- **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente), validada en local; siguen BM-48 y BM-43. `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-26
 
@@ -679,6 +679,23 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **UX:** SHR-01 y SHR-02 pasan a Cubierto. Total: 8 cubiertas, 61 incompletas y 15 en conflicto.
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
+- 2026-12-26: REQ-03 (en curso, `feat/BM-42-customer-web`) — **BM-42, web del cliente.** Un cliente de demostración compra en local por Kong, ve cómo cambia su pedido, lo cancela y consulta su historial. No cambió ningún servicio.
+  - **Pantallas:** CUS-06, CUS-07, CUS-08, CUS-09, CUS-11, CUS-12.m1, CUS-14 y CUS-15, en móvil y escritorio, claro y oscuro. Catálogo, direcciones y pago son de demostración y la app lo indica.
+  - **Estado:** consulta periódica de `GET /orders/{id}` cada 5 s, con pausa si la pestaña está oculta (ADR-015). Un solo mapa de estados, `src/orders/order-status.ts`, para BM-43 y BM-48.
+  - **Pedido sin idempotencia:** un solo envío aunque se toque dos veces, sin reintento automático. Sin respuesta, avisa y lleva a Pedidos. Recargar con el envío en camino pierde la respuesta (ADR-015).
+  - **Arreglo de BM-41:** un tiempo agotado ya no se muestra como "Sin conexión".
+  - **Límite de Kong:** una carga de la tienda hacía 28 solicitudes, 7 de ellas de precarga de rutas de Next, y Playwright recibió 429 (100/s por IP). Se quitó la precarga; la suite final no recibió ninguno.
+  - **Script de desarrollo:** `apps/web/scripts/order.mjs` mueve un pedido como la tienda, solo en `localhost`.
+  - **Diseño:** cada pantalla se comparó con el prototipo a 390×844. `CLAUDE.md` incluye ahora esa regla para las pantallas siguientes.
+  - **Validación local:**
+    - `nx affected -t lint typecheck test integration-test build` en verde (solo `web`); 193 pruebas unitarias.
+    - E2E de los servicios en verde con los simuladores.
+    - Playwright por Kong: 84/84 (42 casos en móvil y escritorio) en 1,6 min, sin problemas graves de axe ni bloqueos de la CSP.
+  - **Capturas:** `docs/evidence/BM-42/`.
+  - **Pendiente:** el ciclo de QA (BM-50) y el mapa en vivo (BM-48).
+  - **UX:** CUS-09, CUS-11, CUS-14 y CUS-15 pasan de Conflicto a Incompleto. Total: 8 cubiertas, 65 incompletas y 11 en conflicto.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
+
 ---
 
 ## 2. Entornos (QA y PROD en AWS Academy)
@@ -824,7 +841,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: observabilidad, pruebas de carga, respaldos hacia on-premise, clientes multiplataforma.
 
-- [ ] **[REQ-03] Multiplataforma:** `apps/web` (Next.js, cliente y comercio), `apps/mobile-customer` y `apps/mobile-courier` (Flutter), `apps/desktop-merchant` (Electron), `apps/web-admin`; RBAC por claims JWT + BFF por canal. | Branch: `feat/BM-41-web-base` · `feat/mobile-courier` · `feat/desktop-merchant` | Evidencia: `EV-H5-03` | **Estado: en curso** — hecho (BM-41): base de la web con login de Cognito y zonas por rol. Playwright verifica en local el acceso denegado de cliente, dueño, personal y repartidor. Faltan las pantallas de cada zona, las apps móviles y el escritorio.
+- [ ] **[REQ-03] Multiplataforma:** `apps/web` (Next.js, cliente y comercio), `apps/mobile-customer` y `apps/mobile-courier` (Flutter), `apps/desktop-merchant` (Electron), `apps/web-admin`; RBAC por claims JWT + BFF por canal. | Branch: `feat/BM-41-web-base` · `feat/BM-42-customer-web` · `feat/mobile-courier` · `feat/desktop-merchant` | Evidencia: `EV-H5-03` | **Estado: en curso** — hecho (BM-41): base de la web con login de Cognito y zonas por rol. Playwright verifica en local el acceso denegado de cliente, dueño, personal y repartidor. Hecho (BM-42): zona del cliente, con tienda, carrito, checkout, estado, cancelación e historial. Faltan la zona del comercio, el mapa en vivo, las apps móviles y el escritorio.
   - [ ] QA: matriz E2E (Playwright / Flutter integration) por rol con accesos denegados verificados.
   - [ ] PROD: web, emulador móvil y desktop operando contra el NLB de PROD; errores reportados en Sentry.
 - [ ] **[REQ-08] Testing:** Pirámide de pruebas (JUnit 5 + Testcontainers, `go test -race`, Vitest, Pytest) + carga con k6 y JMeter. | Branch: `test/BM-26-release-gate` · `test/k6-load-scenarios` | Evidencia: `EV-H2-04`, `EV-H5-01` | **Estado: en curso** — hecho (BM-26): las 4 pruebas exigidas quedan definidas en [`docs/testing-strategy.md`](testing-strategy.md). Unitarias (`test`) con cobertura de `domain` ≥ 80 % que bloquea el PR: JaCoCo en `order-command-service` (89,3 % de líneas) y `-coverpkg` + `check-coverage.mjs` en `fleet-dispatch-engine` (92,3 % de statements). Funcionales (`integration-test`, Testcontainers) en cada PR. E2E de HU-01 (`apps/e2e-tests`) y carga k6 contra Docker Compose como release gate (`release-gate.yml`, jobs `e2e` y `load`). Faltan los checks `e2e` y `load` como obligatorios en la protección de `main` y el k6 contra Kong en cada ciclo QA (`infra/k6/smoke.js`, con las rutas de Kong).

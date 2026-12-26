@@ -20,7 +20,7 @@ Cuando el material y este documento se contradicen, vale este documento. Cuando 
 | # | Tema | Cómo está hoy | Qué pide el diseño | Decisión | Estado |
 |---|---|---|---|---|---|
 | 1 | Cliente y tiendas | El token del cliente trae una sola tienda (`tenant_id`). Sin ella no puede pedir ni ver pedidos. | Comprar en varias tiendas. | Una sola tienda por ahora. Con el catálogo (H4), el cliente indica la tienda en cada pedido y consulta sus pedidos por su propio id. | Acordado; el diseño de H4 está propuesto |
-| 2 | Estados del pedido | CREATED, PAID, ACCEPTED, READY_FOR_PICKUP, CANCELLED y REJECTED se alcanzan por API; IN_TRANSIT y DELIVERED, con los avisos del repartidor; ASSIGNED se deriva en la lectura. | Pendiente, Preparando, Listo, En camino, Entregado, Rechazado. | REJECTED (BM-38), IN_TRANSIT y DELIVERED (BM-44) ya existen, con sus fechas en `GET /orders/{id}`. En pantalla, PAID es "Pendiente" y ACCEPTED es "Preparando". | Acordado; los nombres en pantalla están propuestos |
+| 2 | Estados del pedido | CREATED, PAID, ACCEPTED, READY_FOR_PICKUP, CANCELLED y REJECTED se alcanzan por API; IN_TRANSIT y DELIVERED, con los avisos del repartidor; ASSIGNED se deriva en la lectura. | Pendiente, Preparando, Listo, En camino, Entregado, Rechazado. | REJECTED (BM-38), IN_TRANSIT y DELIVERED (BM-44) ya existen, con sus fechas en `GET /orders/{id}`. En pantalla, PAID es "Pendiente" y ACCEPTED es "Preparando"; READY_FOR_PICKUP y ASSIGNED son "Listo", y un estado que la app no conoce es "En proceso". | Acordado (BM-42) |
 | 3 | Seguimiento por WebSocket | Kong solo lee el token de la cabecera `Authorization`, y un navegador no puede enviarla al abrir un WebSocket. | Mapa en vivo en la web. | Ticket de un solo uso y 30 s: `POST /tracking/orders/{id}/tickets` con el token, y después el WebSocket `/ws/v1/tracking` con el ticket. Al reconectar se pide otro y llega la última posición (`libs/contracts/ws/tracking.md`). | Hecho (BM-46) |
 | 4 | Registro | Altas y recuperación de contraseña solo por administrador. | Registro libre de clientes, repartidores y comercios. | Usuarios de demostración ahora; más adelante, abierto solo a clientes. CUR-01, MER-01 y ADM-04 pasan a P2. | Acordado; el cambio a P2 está propuesto |
 | 5 | Efectivo | Un pedido se acepta solo si ya está pagado. | Pago contra entrega en P0. | "Próximamente", hasta que exista payment-service. | Acordado |
@@ -47,18 +47,18 @@ Las piezas que no aparecen se ubican cuando se construya su servicio.
 
 ## Cobertura por app
 
-La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación), BM-38 (rechazo), BM-41 (base web), BM-44 (viaje hasta la entrega) y BM-46 (posición en vivo). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
+La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación), BM-38 (rechazo), BM-41 (base web), BM-42 (web del cliente), BM-44 (viaje hasta la entrega) y BM-46 (posición en vivo). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
 
 | App | Cubierto | Incompleto | Conflicto | Total |
 |---|---|---|---|---|
 | Compartidas | 4 | 0 | 4 | 8 |
-| Cliente | 2 | 21 | 4 | 27 |
+| Cliente | 2 | 25 | 0 | 27 |
 | Repartidor | 1 | 10 | 3 | 14 |
 | Comercio | 1 | 16 | 3 | 20 |
 | Administrador | 0 | 14 | 1 | 15 |
-| **Total** | **8** | **61** | **15** | **84** |
+| **Total** | **8** | **65** | **11** | **84** |
 
-De las 61 incompletas, 36 no tienen hoy ningún endpoint. De las 26 piezas P0, 4 están cubiertas, 19 incompletas y 3 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
+De las 65 incompletas, 36 no tienen hoy ningún endpoint. De las 26 piezas P0, 4 están cubiertas, 21 incompletas y 1 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
 
 Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mismo PR.
 
@@ -85,18 +85,18 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 | CUS-03.m1 · Mis direcciones (sheet) · P0 | auth-tenant | — | Incompleto | No existen direcciones guardadas en ningún servicio. |
 | CUS-04 · Búsqueda · P1 | catalog | — | Incompleto | `search(q)`. |
 | CUS-05 · Listado por categoría · P1 | catalog, merchant-ops | — | Incompleto | `stores(category, filters)`, abierto o cerrado, distancia. |
-| CUS-06 · Tienda · P0 | catalog, inventory | — | Incompleto | `store(slug)` y `menu(storeId)`. Sin catálogo no hay `productId` ni precio reales. |
-| CUS-07 · Detalle de producto (sheet) · P0 | catalog, inventory | — | Incompleto | `product(id)` con opciones. `POST /orders` tampoco acepta opciones ni nota. |
-| CUS-08 · Carrito · P0 | Local, fleet | — | Incompleto | Falta `deliveryQuote` (diseñado como gRPC `QuoteDelivery`). El borrador en order-command no existe: conviene carrito local. |
+| CUS-06 · Tienda · P0 | catalog, inventory | — | Incompleto | `store(slug)` y `menu(storeId)`. Sin catálogo no hay `productId` ni precio reales. Construida con un catálogo de demostración, que la app indica (BM-42). |
+| CUS-07 · Detalle de producto (sheet) · P0 | catalog, inventory | — | Incompleto | `product(id)` con opciones. `POST /orders` tampoco acepta opciones ni nota: la hoja no las muestra (BM-42). |
+| CUS-08 · Carrito · P0 | Local, fleet | — | Incompleto | Falta `deliveryQuote` (diseñado como gRPC `QuoteDelivery`). El carrito es local, por usuario, en `sessionStorage`; el envío es fijo, $0,90 (BM-42). |
 | CUS-08.m1 · Cambiar de tienda (diálogo) · P0 | Local | No necesita backend | Cubierto | — |
-| CUS-09 · Checkout · P0 | order-command | `POST /orders` | Conflicto | La tienda sale del token del cliente, así que solo puede comprar en una. No acepta efectivo, propina, tarifa de servicio ni datos de factura, y no tiene `Idempotency-Key`. |
+| CUS-09 · Checkout · P0 | order-command | `POST /orders` | Incompleto | Construida para una sola tienda (decisión 1), con direcciones y pago de demostración (BM-42). La API no acepta efectivo, propina, tarifa de servicio ni datos de factura, y no tiene `Idempotency-Key`. |
 | CUS-10 · Pago · P0 | payment | `POST /orders/{id}/payment-confirmation` (interino, solo TENANT_OWNER) | Incompleto | No existe payment-service: el cliente no puede pagar. |
-| CUS-11 · Pedido enviado · P0 | order-query, tracking | `GET /orders/{id}` | Conflicto | Mismo límite de una tienda por cliente. No hay autocancelación a los 3 min ni WS `orderStatus`. "Pendiente" son dos estados reales: CREATED y PAID. |
+| CUS-11 · Pedido enviado · P0 | order-query, tracking | `GET /orders/{id}` | Incompleto | Construida con consulta cada 5 s (BM-42). No hay autocancelación a los 3 min, así que no muestra cuenta regresiva, ni WS `orderStatus`. "Pendiente" son dos estados reales: CREATED y PAID. |
 | CUS-12 · Seguimiento en vivo · P0 | tracking | `POST /tracking/orders/{id}/tickets`, WS `/ws/v1/tracking` (sin el prefijo) | Incompleto | ETA. Al empezar el viaje no hay posición hasta la siguiente telemetría. Sin servicio para llamar ni chatear. Datos del repartidor: solo `courierId`. |
-| CUS-12.m1 · Cancelar pedido (diálogo) · P0 | order-command | `POST /orders/{id}/cancellation` | Incompleto | Falta el reembolso completo (payment-service). La regla del backend ya es la acordada (decisión 6): 404 si el pedido es de otro cliente y 409 desde ACCEPTED. |
+| CUS-12.m1 · Cancelar pedido (diálogo) · P0 | order-command | `POST /orders/{id}/cancellation` | Incompleto | Construida sin prometer reembolso (BM-42): falta payment-service. La regla del backend ya es la acordada (decisión 6): 404 si el pedido es de otro cliente y 409 desde ACCEPTED. |
 | CUS-13 · Pedido entregado · P1 | order-query, tracking, ai-vision | `GET /orders/{id}` (DELIVERED y `deliveredAt`), `GET /tracking/orders/{id}/track` | Incompleto | Falta la foto y nadie es dueño de las calificaciones. |
-| CUS-14 · Mis pedidos · P1 | order-query | `GET /orders` | Conflicto | Lista solo los pedidos de la tienda del token. Falta el nombre de la tienda. |
-| CUS-15 · Detalle de pedido · P1 | order-query, tracking, billing | `GET /orders/{id}`, `GET /tracking/orders/{id}/track` | Conflicto | Mismo límite de tienda. Faltan factura (RIDE), propina, número corto y nombre de la tienda. |
+| CUS-14 · Mis pedidos · P1 | order-query | `GET /orders` | Incompleto | Construida para una sola tienda (BM-42). Falta el nombre de la tienda en la respuesta. `status` filtra por un solo estado: "En curso" y "Anteriores" se separan en la app, página por página. |
+| CUS-15 · Detalle de pedido · P1 | order-query, tracking, billing | `GET /orders/{id}`, `GET /tracking/orders/{id}/track` | Incompleto | Construida sin recorrido (BM-42); el número corto son los 8 primeros caracteres del id. Faltan factura (RIDE), propina, nombre de la tienda, dirección escrita, referencia y subtotal en la respuesta. |
 | CUS-16 · Reportar un problema · P1 | merchant-ops | — | Incompleto | `openDispute`. Las disputas no tienen servicio dueño en la propuesta. |
 | CUS-17 · Favoritos · P2 | Sin dueño | — | Incompleto | Favoritos y repetir pedido no están en ningún contexto. |
 | CUS-18 · Promos y puntos · P2 | Sin dueño | — | Incompleto | Promos y puntos no están en la arquitectura. |
