@@ -26,8 +26,8 @@ env:
   # Development credentials of the Compose Mosquitto (mosquitto-init), used by courier-sim
   MQTT_USERNAME: bm-dev
   MQTT_PASSWORD: dev_mqtt
-  # Nx Cloud remote cache in read-only mode: the gate never writes to the cache.
-  NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN_READ_ONLY }}
+  # No Nx Cloud: the targets of the gate are not cached, and every connected run spends credits (ADR-001).
+  NX_NO_CLOUD: "true"
 
 jobs:
   e2e:
