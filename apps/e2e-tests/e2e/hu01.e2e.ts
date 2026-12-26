@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DISPATCH_AREA, loadConfig, REUSE_AREA, REUSE_COURIER_ID, type DispatchArea } from '../src/lib/config.js';
+import { CourierStateReader } from '../src/lib/courier-state.js';
 import { EventCollector, type CollectedEvent } from '../src/lib/event-collector.js';
 import { randomPoint } from '../src/lib/geo.js';
-import { customer, newOrderRequest, OrderClient, type OrderStep } from '../src/lib/order-client.js';
+import { customer, newOrderRequest, OrderClient, owner, type OrderStep } from '../src/lib/order-client.js';
 import { OrderQueryClient, type OrderView } from '../src/lib/order-query-client.js';
 
 // HU-01 end to end across order-command-service, Kafka + Apicurio, fleet-dispatch-engine and
 // order-query-service, with courier-sim answering the offers and driving each trip up to the delivery.
-// A second courier-sim runs the only courier of the reuse area, for case (h). Preconditions in README.md.
+// A second courier-sim runs the only courier of the reuse area, for cases (h) and (i). Preconditions in README.md.
 
 const ORDER_EVENTS = 'order-events';
 const ORDER_READY = 'order-ready-topic';
@@ -19,6 +20,10 @@ const EVENT_TIMEOUT_MS = 10_000;
 const QUIET_WINDOW_MS = 3_000;
 /** From ready to DELIVERED in the read model: two simulated legs of 3 s plus the relays, with margin. */
 const DELIVERY_TIMEOUT_MS = 25_000;
+/** Duration of each of the two legs of courier-sim (-leg-duration 3s): to the pickup and to the drop-off. */
+const LEG_MS = 3_000;
+/** From the end of the last leg until the reports of courier-sim are handled and any event is published. */
+const LATE_REPORTS_MS = 2_000;
 /** Statuses of an order with a courier. The trip goes on while a test reads, at the pace of courier-sim. */
 const WITH_COURIER = ['ASSIGNED', 'IN_TRANSIT', 'DELIVERED'];
 /** What the trip adds to order-events after the assignment, in this order. */
@@ -288,6 +293,50 @@ describe('HU-01 order to courier assignment', () => {
       const assigned = await waitForOrderEvent(order.orderId, FLEET_EVENTS, 'CourierAssigned');
       expect(assigned.value['courierId']).toBe(REUSE_COURIER_ID);
       expect(assigned.value['tripId']).toBe(order.tripId);
+    }
+  });
+
+  it('(i) frees the courier when the owner cancels an assigned order', async () => {
+    const couriers = await CourierStateReader.connect(config.redisUrl);
+    try {
+      const orderId = await createOrder(REUSE_AREA);
+      await advance(orderId, 'payment-confirmation', 'acceptance', 'ready');
+      const assigned = await waitForOrderEvent(orderId, FLEET_EVENTS, 'CourierAssigned');
+      expect(assigned.value['courierId']).toBe(REUSE_COURIER_ID);
+
+      // At once, without waiting for the read model: the courier picks the order up after one leg.
+      const cancellation = await orders.cancel(orderId, 'E2E: the store closes early', owner());
+      expect(cancellation.status, 'POST cancellation as TENANT_OWNER').toBe(204);
+
+      // The cancellation itself frees the courier. It is read before the first leg ends, because the
+      // late reports of courier-sim also repeat the release and would hide a CancelTrip that does not.
+      const state = await couriers.read(REUSE_COURIER_ID);
+      const sinceAssignment = Date.now() - Number(assigned.value['occurredAt']);
+      expect(state, 'courier in Redis after the cancellation').toEqual({ trip: null, load: '0', lock: null });
+      expect(sinceAssignment, 'the courier was read before the end of the first leg').toBeLessThan(LEG_MS);
+
+      await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderCancelled');
+      const view = await reads.waitFor(orderId, customer(), (order) => order.status === 'CANCELLED', EVENT_TIMEOUT_MS);
+      expect(view.body?.status).toBe('CANCELLED');
+
+      // The app is not told about the cancellation: courier-sim drives both legs, reports them and rejects
+      // offers meanwhile.
+      const lateReportsHandled = Number(assigned.value['occurredAt']) + 2 * LEG_MS + LATE_REPORTS_MS;
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, lateReportsHandled - Date.now())));
+
+      const second = await deliverOrder(REUSE_AREA);
+      expect(second.courierId).toBe(REUSE_COURIER_ID);
+      expect(second.tripId).toBeTruthy();
+      expect(second.tripId).not.toBe(assigned.value['tripId']);
+
+      const events = collector.eventsForOrder(orderId);
+      for (const type of ['TripStarted', 'TripCompleted', ...TRIP_PROGRESS]) {
+        expect(ofType(events, type), `${type} of the cancelled order`).toHaveLength(0);
+      }
+      expect(ofType(events, 'OrderCancelled')).toHaveLength(1);
+      expect((await reads.get(orderId, customer())).body?.status).toBe('CANCELLED');
+    } finally {
+      await couriers.close();
     }
   });
 });

@@ -7,6 +7,7 @@
   "type": "module",
   "devDependencies": {
     "@kafkajs/confluent-schema-registry": "4.1.0",
+    "@redis/client": "6.4.0",
     "@types/node": "22.20.8",
     "kafkajs": "2.2.4",
     "kafkajs-snappy": "1.1.0",

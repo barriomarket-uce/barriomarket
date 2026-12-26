@@ -58,6 +58,11 @@ the case started, so it does not depend on data written by other tests.
   `OrderDelivered` appear once each with the `correlationId` of `OrderReadyForPickup`.
 - **(h) Second trip:** two orders in the reuse area, the second created once the first reads `DELIVERED`.
   Both go to `reuse-courier-001`, the only courier there, in different trips.
+- **(i) Cancellation of an assigned order:** in the reuse area, the owner cancels as soon as `CourierAssigned`
+  arrives and gets `204`. Redis already shows the courier without trip, load or lock, before its first leg of
+  3 s ends: the late reports of courier-sim also repeat the release, so a later read would prove nothing. The
+  order reads `CANCELLED` and publishes no `OrderInTransit`, nor its trip `TripStarted`. courier-sim is not told about
+  the cancellation, so the case waits for its two legs; a second order then goes to the same courier in another trip.
 
 ## Identity
 
@@ -75,7 +80,7 @@ center `-0.1807,-78.4678` (Quito) and a radius of 1.5 km. Any courier–pickup p
 apart, inside the search radius of `fleet-dispatch-engine` (`DISPATCH_RADIUS_KM`, 3 km). A unit test
 fails if the radius grows past 1.5 km.
 
-[`reuse-area.json`](reuse-area.json) is the area of case (h), about 13 km away and with a radius of
+[`reuse-area.json`](reuse-area.json) is the area of cases (h) and (i), about 13 km away and with a radius of
 0.5 km. A second courier-sim runs a single courier there. A unit test checks that no courier of one area
 can take an order of the other, so the case does not depend on which courier the engine prefers.
 
@@ -88,6 +93,7 @@ can take an order of the other, so the case does not depend on which courier the
 | `TENANTS_BASE_URL` | `http://localhost:8083` (`auth-tenant-service`) |
 | `KAFKA_BROKERS` | `localhost:29092` (comma-separated) |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` |
+| `REDIS_URL` | `redis://localhost:6379` (state of the courier, case i) |
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
 | `ORDER_QUERY_METRICS_URL` | `http://localhost:8084/actuator/prometheus` (`load-verify`) |
 | `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
@@ -110,7 +116,7 @@ $env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept `
   -center "$($area.centerLat),$($area.centerLon)" -radius-km $area.radiusKm -leg-duration 3s
 
-#    In a third console, the only courier of the reuse area (E2E case h)
+#    In a third console, the only courier of the reuse area (E2E cases h and i)
 $reuse = Get-Content apps/e2e-tests/reuse-area.json | ConvertFrom-Json
 $env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 1 -mode accept -prefix reuse-courier `
