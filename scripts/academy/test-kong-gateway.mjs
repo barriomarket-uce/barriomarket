@@ -9,7 +9,7 @@
 // (route with methods: [GET], the Ingress annotation konghq.com/methods) and every other method to
 // order-command-service. Each upstream is an echo server that answers with its own name.
 //
-// tracking-service (BM-46) has a protected route for the ticket and a public one for the WebSocket. The
+// tracking-service (BM-46) has a protected route for the ticket and the route of an order (BM-47), and a public one for the WebSocket. The
 // upgrade is real, against an upstream that speaks just enough of the protocol: a ping every
 // WS_PING_MS keeps the connection open past the idle timeout of Kong, and without pings Kong cuts it.
 // The routes of that check have a short timeout, so it takes seconds instead of the default minute.
@@ -114,7 +114,7 @@ function startEcho(service) {
   return new Promise((resolve) => {
     const server = createServer((request, response) => {
       response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify({ service, method: request.method, headers: request.headers }));
+      response.end(JSON.stringify({ service, method: request.method, url: request.url, headers: request.headers }));
     });
     server.listen(0, '0.0.0.0', () => resolve(server));
   });
@@ -234,7 +234,7 @@ function declarativeConfig(commandPort, queryPort, trackingPort) {
         name: 'tracking-service',
         url: `http://host.docker.internal:${trackingPort}`,
         routes: [
-          { name: 'tracking', paths: ['/api/v1/tracking'], methods: ['POST', 'OPTIONS'], strip_path: false, plugins: routePlugins },
+          { name: 'tracking', paths: ['/api/v1/tracking'], methods: ['GET', 'POST', 'OPTIONS'], strip_path: false, plugins: routePlugins },
           { name: 'tracking-public', paths: ['~/ws/v1/tracking$'], methods: ['GET'], strip_path: false, plugins: publicPlugins },
         ],
       },
@@ -386,6 +386,29 @@ async function run() {
       ticketPreflight.status === 200 && ticketPreflight.headers.get('access-control-allow-origin') === CORS_ORIGIN,
       `status ${ticketPreflight.status}`,
     );
+    const trackPath = `/api/v1/tracking/orders/${randomUUID()}/track?after=5&limit=10`;
+    const anonymousTrack = await fetch(`${PROXY}${trackPath}`);
+    check('route of an order without token -> 401', anonymousTrack.status === 401, `status ${anonymousTrack.status}`);
+    const track = await fetch(`${PROXY}${trackPath}`, { headers: { Authorization: `Bearer ${reader}`, 'X-User-Id': 'spoofed' } });
+    const trackBody = await track.json();
+    check(
+      'route of an order with token -> tracking-service with the identity',
+      trackBody.service === 'tracking-service' && trackBody.headers['x-user-id'] === sub && trackBody.headers['x-tenant-id'] === TENANT,
+      trackBody.service,
+    );
+    check('route of an order: the path and the query arrive unchanged', trackBody.url === trackPath, trackBody.url);
+    const trackPreflight = await fetch(`${PROXY}${trackPath}`, {
+      method: 'OPTIONS',
+      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
+    });
+    check(
+      'CORS preflight of the route of an order',
+      trackPreflight.status === 200 &&
+        trackPreflight.headers.get('access-control-allow-origin') === CORS_ORIGIN &&
+        /\bGET\b/.test(trackPreflight.headers.get('access-control-allow-methods') ?? ''),
+      `status ${trackPreflight.status}`,
+    );
+
     const plainOptions = await fetch(ticketUrl, { method: 'OPTIONS' });
     check('OPTIONS of the ticket that is not a preflight, without token -> 401', plainOptions.status === 401, `status ${plainOptions.status}`);
 

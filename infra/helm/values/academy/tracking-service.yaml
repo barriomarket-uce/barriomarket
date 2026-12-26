@@ -2,8 +2,8 @@
 # up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml).
 containerPort: 8080
 
-# No AWS API is used yet; BM-47 sets it to true for the DynamoDB history.
-awsAccess: false
+# The route of each trip goes to DynamoDB with the credentials of the node (LabRole, through IMDS).
+awsAccess: true
 
 env:
   KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
@@ -12,6 +12,8 @@ env:
   MQTT_URL: mqtt://mosquitto.bm-messaging.svc:1883
   # REST, not gRPC: the access rules of an order live in that endpoint (ADR-004)
   ORDER_QUERY_URL: http://order-query-service.bm-apps.svc
+  # TRACKING_TABLE is set by up.sh from the output tracking_table of the persistent stack
+  AWS_REGION: us-east-1
   # Soft memory limit for the Go runtime, below the 128 MiB container limit
   GOMEMLIMIT: 100MiB
 
@@ -27,7 +29,8 @@ resources:
     memory: 128Mi
 
 # Chart defaults: readiness /health/ready (Redis and its Pub/Sub subscription), liveness /health/live.
-# On SIGTERM the service has 20 s to close its connections, inside the 30 s of the pod.
+# DynamoDB is not part of the readiness. On SIGTERM the service has 20 s to close its connections and 5 s
+# more to save the history, inside the 30 s of the pod.
 probes:
   readiness:
     initialDelaySeconds: 2
@@ -51,13 +54,13 @@ pdb:
   enabled: false
 
 ingress:
-  # The ticket, with the access token (ADR-014)
+  # The ticket and the route of an order, with the access token (ADR-014)
   enabled: true
   paths:
     - path: /api/v1/tracking
       pathType: Prefix
   # OPTIONS for the CORS preflight: no other route covers this path, so without it Kong answers 404
-  methods: [POST, OPTIONS]
+  methods: [GET, POST, OPTIONS]
   plugins: [bm-jwt, bm-claims, bm-rate-limit]
   cors:
     # Development front ends (Vite and Next.js dev servers).

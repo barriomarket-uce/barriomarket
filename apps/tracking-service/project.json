@@ -5,7 +5,11 @@
   "sourceRoot": "apps/tracking-service",
   "tags": ["scope:fleet", "type:app", "lang:go"],
   "namedInputs": {
-    "wsContract": ["{workspaceRoot}/libs/contracts/ws/**/*"]
+    "wsContract": ["{workspaceRoot}/libs/contracts/ws/**/*"],
+    "historyTable": [
+      "{workspaceRoot}/infra/terraform/envs/academy-persistent/main.tf",
+      "{workspaceRoot}/deploy/compose/docker-compose.yml"
+    ]
   },
   "targets": {
     "build": {
@@ -23,7 +27,7 @@
       "executor": "nx:run-commands",
       "cache": true,
       "dependsOn": ["build"],
-      "inputs": ["default", "goShared", "wsContract"],
+      "inputs": ["default", "goShared", "wsContract", "historyTable"],
       "outputs": ["{projectRoot}/coverage.domain.out"],
       "options": {
         "cwd": "{projectRoot}",
@@ -49,7 +53,7 @@
       "executor": "nx:run-commands",
       "cache": true,
       "dependsOn": ["test"],
-      "inputs": ["default", "goShared", "wsContract"],
+      "inputs": ["default", "goShared", "wsContract", "historyTable"],
       "outputs": ["{projectRoot}/coverage.integration.out"],
       "options": {
         "cwd": "{projectRoot}",
