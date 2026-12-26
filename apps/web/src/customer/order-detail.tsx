@@ -1,27 +1,29 @@
 import Link from '../ui/link';
 import type { ReactNode } from 'react';
 import { MOMENTS, type Order, shortNumber } from '../orders/order';
-import { MOMENT_NAMES, statusView } from '../orders/order-status';
+import { deliveryStep, MOMENT_NAMES, statusView } from '../orders/order-status';
 import { STORE } from '../shop/catalog';
 import { Banner } from '../ui/banner';
 import { formatDay, formatTime } from '../ui/dates';
 import { Icon } from '../ui/icon';
 import { StatusChip } from '../ui/status-chip';
 import { TopBar } from '../ui/top-bar';
+import { DeliveredRoute } from './delivered-route';
 import { OrderAmounts } from './order-amounts';
 import styles from './order-detail.module.css';
 import page from './page.module.css';
-import { ORDERS_PATH, SHOP_PATH } from './paths';
+import { orderPath, ORDERS_PATH, SHOP_PATH } from './paths';
 import { RepeatButton } from './repeat-button';
 import { StoreLogo } from './store-brand';
 
-/** CUS-15: from the moment the store answers. */
+/** CUS-15: once the order is over, and before that when the user asks for it from the map. */
 export function OrderDetail({ order, notices }: { order: Order; notices: ReactNode }) {
   const { createdAt } = order.dates;
   const { note } = statusView(order.status);
+  const hasMap = deliveryStep(order.status) !== undefined;
   return (
     <>
-      <TopBar title={`Pedido ${shortNumber(order.id)}`} back={ORDERS_PATH} />
+      <TopBar title={`Pedido ${shortNumber(order.id)}`} back={hasMap ? orderPath(order.id) : ORDERS_PATH} />
       <div className={page.body}>
         {notices}
         <div className={styles.status}>
@@ -39,6 +41,7 @@ export function OrderDetail({ order, notices }: { order: Order; notices: ReactNo
         {order.status === 'CANCELLED' && (
           <Banner tone="error">Pedido cancelado{order.cancellationReason ? `: ${order.cancellationReason}` : '.'}</Banner>
         )}
+        {order.status === 'DELIVERED' && <DeliveredRoute order={order} />}
         <Link href={SHOP_PATH} className={styles.store}>
           <StoreLogo />
           <b className={styles.name}>{STORE.name}</b>

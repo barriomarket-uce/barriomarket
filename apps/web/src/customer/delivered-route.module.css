@@ -1,0 +1,21 @@
+.route {
+  position: relative;
+  flex: none;
+  height: 180px;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card);
+}
+
+.attribution {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  line-height: 1;
+}
+
+@media (min-width: 1024px) {
+  .route {
+    height: 260px;
+  }
+}
