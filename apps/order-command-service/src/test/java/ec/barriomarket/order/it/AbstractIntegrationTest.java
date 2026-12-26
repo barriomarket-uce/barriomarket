@@ -57,6 +57,7 @@ public abstract class AbstractIntegrationTest {
 
     static {
         ENGINE.start();
+        ENGINE.warmUp(); // the tests use the deadline of production
         Startables.deepStart(POSTGRES, KAFKA, APICURIO).join();
         createSchemasAndRoles();
         createTopics();
