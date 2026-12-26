@@ -11,5 +11,8 @@ export default function config(phase: string): NextConfig {
     images: { unoptimized: true },
     poweredByHeader: false,
     reactStrictMode: true,
+    // Without these two, next dev writes an instructions file in the project
+    agentRules: false,
+    experimental: { agentUpgrade: false },
   };
 }

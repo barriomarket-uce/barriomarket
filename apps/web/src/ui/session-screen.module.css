@@ -36,3 +36,7 @@
   font-weight: 700;
   overflow-wrap: anywhere;
 }
+
+.role::first-letter {
+  text-transform: uppercase;
+}

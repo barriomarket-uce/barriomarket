@@ -1,4 +1,4 @@
-import '@fontsource-variable/bricolage-grotesque/wght.css';
+import '@fontsource-variable/bricolage-grotesque/opsz.css';
 import '@fontsource-variable/nunito-sans/wght.css';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';

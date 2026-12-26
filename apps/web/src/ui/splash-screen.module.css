@@ -39,9 +39,12 @@
   animation: slide 1.4s ease-in-out infinite alternate;
 }
 
-/* Keeps its place, so nothing moves when the text appears */
+/* Takes no room, so the logo stays in the centre and nothing moves when the text appears */
 .slow {
-  min-height: 1.5em;
+  height: 0;
+  margin-top: -18px;
+  padding-top: 18px;
+  margin-bottom: -18px;
   color: var(--text-secondary);
 }
 

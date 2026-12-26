@@ -28,9 +28,9 @@ export function Neighbourhood() {
       <circle className={styles.leaf} cx="27" cy="288" r="19" />
 
       {/* The way of an order */}
-      <path className={styles.route} d="M202 346c60 34 160 34 226 0" />
-      <path className={styles.brand} d="M430 300a15 15 0 0115 15c0 11-15 27-15 27s-15-16-15-27a15 15 0 0115-15z" />
-      <circle className={styles.wall} cx="430" cy="315" r="5" />
+      <path className={styles.route} d="M202 346c70 34 216 34 286 0" />
+      <path className={styles.brand} d="M490 296a15 15 0 0115 15c0 11-15 27-15 27s-15-16-15-27a15 15 0 0115-15z" />
+      <circle className={styles.wall} cx="490" cy="311" r="5" />
     </svg>
   );
 }

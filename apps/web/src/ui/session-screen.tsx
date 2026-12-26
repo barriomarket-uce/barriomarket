@@ -17,7 +17,7 @@ export function SessionScreen({ user, onSignOut }: { user: SessionUser; onSignOu
         </div>
         <div>
           <dt className={styles.name}>Tipo de cuenta</dt>
-          <dd className={styles.value}>{user.roles.map((role) => ROLE_NAMES[role]).join(', ')}</dd>
+          <dd className={`${styles.value} ${styles.role}`}>{user.roles.map((role) => ROLE_NAMES[role]).join(', ')}</dd>
         </div>
       </dl>
       <Button onClick={onSignOut}>Cerrar sesión</Button>
