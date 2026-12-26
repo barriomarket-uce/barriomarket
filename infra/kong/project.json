@@ -11,11 +11,12 @@
       "inputs": [
         "default",
         "{workspaceRoot}/infra/helm/values/academy/**/*",
-        "{workspaceRoot}/infra/helm/bm-service/templates/kongplugin-cors.yaml"
+        "{workspaceRoot}/infra/helm/bm-service/templates/kongplugin-cors.yaml",
+        "{workspaceRoot}/deploy/compose/token-issuer/**/*"
       ],
       "options": {
         "cwd": "{workspaceRoot}",
-        "command": "node --test infra/kong/declarative-config.test.mjs"
+        "command": "node --test infra/kong/declarative-config.test.mjs deploy/compose/token-issuer/token-issuer.test.mjs"
       }
     }
   }
