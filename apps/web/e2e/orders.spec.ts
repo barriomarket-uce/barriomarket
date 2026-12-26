@@ -7,9 +7,11 @@ test('the store confirms the payment and accepts, and the screen changes by itse
   await asStore(id, 'pay');
   await expect(page.getByRole('heading', { name: 'Esperando que la tienda acepte' })).toBeVisible(NEXT_READ);
   await asStore(id, 'accept');
-  await expect(page.getByText('Preparando', { exact: true })).toBeVisible(NEXT_READ);
+  await expect(page.getByText('La tienda está preparando tu pedido')).toBeVisible(NEXT_READ);
+  await expect(page.getByText('Preparando', { exact: true })).toBeVisible();
   await expect(cancelButton(page)).toHaveCount(0);
   await expect(page.locator('[aria-live=polite]').getByText('Tu pedido cambió: Preparando')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Ver detalle del pedido' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'La tienda aceptó' })).toBeVisible();
 });
 
