@@ -37,6 +37,8 @@ paths:
           - ACCEPTED
           - READY_FOR_PICKUP
           - ASSIGNED
+          - IN_TRANSIT
+          - DELIVERED
           - CANCELLED
           - REJECTED
       - description: Created at or after this instant (ISO-8601)
@@ -273,6 +275,10 @@ components:
           type: string
         customerId:
           type: string
+        deliveredAt:
+          type: string
+          format: date-time
+          description: When the courier delivered the order; null until DELIVERED
         deliveryFee:
           type: string
           description: Decimal string with scale 2
@@ -285,6 +291,10 @@ components:
           $ref: "#/components/schemas/DispatchFailureResponse"
         dropoff:
           $ref: "#/components/schemas/GeoPointResponse"
+        inTransitAt:
+          type: string
+          format: date-time
+          description: When the courier picked the order up; null until IN_TRANSIT
         lines:
           type: array
           items:
@@ -318,6 +328,8 @@ components:
           - ACCEPTED
           - READY_FOR_PICKUP
           - ASSIGNED
+          - IN_TRANSIT
+          - DELIVERED
           - CANCELLED
           - REJECTED
         tenantId:

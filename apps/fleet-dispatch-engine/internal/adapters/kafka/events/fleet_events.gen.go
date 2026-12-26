@@ -76,3 +76,73 @@ func (o *DispatchFailed) Unmarshal(b []byte) error {
 func (o *DispatchFailed) Marshal() ([]byte, error) {
 	return avro.Marshal(o.Schema(), o)
 }
+
+// The assigned courier picked the order up and the trip is in transit. Published on fleet-events by fleet-dispatch-engine.
+type TripStarted struct {
+	// Unique event id (UUID); consumers deduplicate on it.
+	EventID string `avro:"eventId" json:"eventId"`
+	// Trip id (UUID).
+	TripID string `avro:"tripId" json:"tripId"`
+	// Order id (UUID) from OrderReadyForPickup.
+	OrderID string `avro:"orderId" json:"orderId"`
+	// Merchant tenant; also the Kafka record key.
+	TenantID string `avro:"tenantId" json:"tenantId"`
+	// Courier that holds the trip.
+	CourierID string `avro:"courierId" json:"courierId"`
+	// Server time, not the time of the device.
+	OccurredAt time.Time `avro:"occurredAt" json:"occurredAt"`
+	// Trip version after the change (optimistic locking).
+	Version int64 `avro:"version" json:"version"`
+}
+
+var schemaTripStarted = avro.MustParse(`{"name":"ec.barriomarket.fleet.events.v1.TripStarted","doc":"The assigned courier picked the order up and the trip is in transit. Published on fleet-events by fleet-dispatch-engine.","type":"record","fields":[{"name":"eventId","doc":"Unique event id (UUID); consumers deduplicate on it","type":"string"},{"name":"tripId","doc":"Trip id (UUID)","type":"string"},{"name":"orderId","doc":"Order id (UUID) from OrderReadyForPickup","type":"string"},{"name":"tenantId","doc":"Merchant tenant; also the Kafka record key","type":"string"},{"name":"courierId","doc":"Courier that holds the trip","type":"string"},{"name":"occurredAt","doc":"Server time, not the time of the device","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"version","doc":"Trip version after the change (optimistic locking)","type":"long"}]}`)
+
+// Schema returns the schema for TripStarted.
+func (o *TripStarted) Schema() avro.Schema {
+	return schemaTripStarted
+}
+
+// Unmarshal decodes b into the receiver.
+func (o *TripStarted) Unmarshal(b []byte) error {
+	return avro.Unmarshal(o.Schema(), b, o)
+}
+
+// Marshal encodes the receiver.
+func (o *TripStarted) Marshal() ([]byte, error) {
+	return avro.Marshal(o.Schema(), o)
+}
+
+// The assigned courier delivered the order and the trip is finished. Published on fleet-events by fleet-dispatch-engine.
+type TripCompleted struct {
+	// Unique event id (UUID); consumers deduplicate on it.
+	EventID string `avro:"eventId" json:"eventId"`
+	// Trip id (UUID).
+	TripID string `avro:"tripId" json:"tripId"`
+	// Order id (UUID) from OrderReadyForPickup.
+	OrderID string `avro:"orderId" json:"orderId"`
+	// Merchant tenant; also the Kafka record key.
+	TenantID string `avro:"tenantId" json:"tenantId"`
+	// Courier that completed the trip.
+	CourierID string `avro:"courierId" json:"courierId"`
+	// Server time, not the time of the device.
+	OccurredAt time.Time `avro:"occurredAt" json:"occurredAt"`
+	// Trip version after the change (optimistic locking).
+	Version int64 `avro:"version" json:"version"`
+}
+
+var schemaTripCompleted = avro.MustParse(`{"name":"ec.barriomarket.fleet.events.v1.TripCompleted","doc":"The assigned courier delivered the order and the trip is finished. Published on fleet-events by fleet-dispatch-engine.","type":"record","fields":[{"name":"eventId","doc":"Unique event id (UUID); consumers deduplicate on it","type":"string"},{"name":"tripId","doc":"Trip id (UUID)","type":"string"},{"name":"orderId","doc":"Order id (UUID) from OrderReadyForPickup","type":"string"},{"name":"tenantId","doc":"Merchant tenant; also the Kafka record key","type":"string"},{"name":"courierId","doc":"Courier that completed the trip","type":"string"},{"name":"occurredAt","doc":"Server time, not the time of the device","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"version","doc":"Trip version after the change (optimistic locking)","type":"long"}]}`)
+
+// Schema returns the schema for TripCompleted.
+func (o *TripCompleted) Schema() avro.Schema {
+	return schemaTripCompleted
+}
+
+// Unmarshal decodes b into the receiver.
+func (o *TripCompleted) Unmarshal(b []byte) error {
+	return avro.Unmarshal(o.Schema(), b, o)
+}
+
+// Marshal encodes the receiver.
+func (o *TripCompleted) Marshal() ([]byte, error) {
+	return avro.Marshal(o.Schema(), o)
+}

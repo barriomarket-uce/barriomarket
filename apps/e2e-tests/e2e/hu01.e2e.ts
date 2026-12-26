@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DISPATCH_AREA, loadConfig } from '../src/lib/config.js';
+import { DISPATCH_AREA, loadConfig, REUSE_AREA, REUSE_COURIER_ID, type DispatchArea } from '../src/lib/config.js';
 import { EventCollector, type CollectedEvent } from '../src/lib/event-collector.js';
 import { randomPoint } from '../src/lib/geo.js';
 import { customer, newOrderRequest, OrderClient, type OrderStep } from '../src/lib/order-client.js';
-import { OrderQueryClient } from '../src/lib/order-query-client.js';
+import { OrderQueryClient, type OrderView } from '../src/lib/order-query-client.js';
 
 // HU-01 end to end across order-command-service, Kafka + Apicurio, fleet-dispatch-engine and
-// order-query-service, with courier-sim answering the offers. Preconditions in README.md.
+// order-query-service, with courier-sim answering the offers and driving each trip up to the delivery.
+// A second courier-sim runs the only courier of the reuse area, for case (h). Preconditions in README.md.
 
 const ORDER_EVENTS = 'order-events';
 const ORDER_READY = 'order-ready-topic';
@@ -16,9 +17,14 @@ const ASSIGNMENT_BUDGET_MS = 5_000;
 const EVENT_TIMEOUT_MS = 10_000;
 /** Six cycles of the 500 ms outbox relay: long enough for an event that should not exist. */
 const QUIET_WINDOW_MS = 3_000;
+/** From ready to DELIVERED in the read model: two simulated legs of 3 s plus the relays, with margin. */
+const DELIVERY_TIMEOUT_MS = 25_000;
+/** Statuses of an order with a courier. The trip goes on while a test reads, at the pace of courier-sim. */
+const WITH_COURIER = ['ASSIGNED', 'IN_TRANSIT', 'DELIVERED'];
+/** What the trip adds to order-events after the assignment, in this order. */
+const TRIP_PROGRESS = ['OrderInTransit', 'OrderDelivered'];
 
 const config = loadConfig();
-const center = { lat: DISPATCH_AREA.centerLat, lon: DISPATCH_AREA.centerLon };
 
 let collector: EventCollector;
 let tenantId: string;
@@ -29,8 +35,9 @@ function ofType(events: CollectedEvent[], type: string): CollectedEvent[] {
   return events.filter((event) => event.eventType === type);
 }
 
-async function createOrder(): Promise<string> {
-  const created = await orders.create(newOrderRequest(center, randomPoint(DISPATCH_AREA)));
+async function createOrder(area: DispatchArea = DISPATCH_AREA): Promise<string> {
+  const center = { lat: area.centerLat, lon: area.centerLon };
+  const created = await orders.create(newOrderRequest(center, randomPoint(area)));
   expect(created.status, 'POST /api/v1/orders').toBe(201);
   const orderId = created.body?.orderId;
   if (!orderId) throw new Error('POST /api/v1/orders returned no orderId');
@@ -50,6 +57,17 @@ async function waitForOrderEvent(orderId: string, topic: string, type: string): 
     EVENT_TIMEOUT_MS,
     `${type} of order ${orderId} on ${topic}`,
   );
+}
+
+/** Takes a new order from CREATED to DELIVERED and returns what the customer reads at the end. */
+async function deliverOrder(area?: DispatchArea): Promise<OrderView> {
+  const orderId = await createOrder(area);
+  await advance(orderId, 'payment-confirmation', 'acceptance', 'ready');
+  const view = await reads.waitFor(orderId, customer(), (order) => order.status === 'DELIVERED', DELIVERY_TIMEOUT_MS);
+  expect(view.status, 'GET /api/v1/orders/{id} as the customer').toBe(200);
+  expect(view.body?.status).toBe('DELIVERED');
+  if (!view.body) throw new Error(`GET of order ${orderId} returned no body`);
+  return view.body;
 }
 
 beforeAll(async () => {
@@ -99,11 +117,12 @@ describe('HU-01 order to courier assignment', () => {
     const view = await reads.waitFor(
       orderId,
       customer(),
-      (order) => order.status === 'ASSIGNED',
+      (order) => WITH_COURIER.includes(order.status),
       Math.max(0, readyAt + ASSIGNMENT_BUDGET_MS - Date.now()),
     );
     expect(view.status, 'GET /api/v1/orders/{id} as the customer').toBe(200);
-    expect(view.body?.status).toBe('ASSIGNED');
+    expect(WITH_COURIER).toContain(view.body?.status);
+    expect(Date.parse(view.body?.assignedAt ?? '')).toBe(Number(assigned.value['occurredAt']));
     expect(view.body?.courierId).toBe(assigned.value['courierId']);
     expect(view.body?.customerId).toBe(customer().userId);
     expect(Date.now() - readyAt).toBeLessThan(ASSIGNMENT_BUDGET_MS);
@@ -117,10 +136,15 @@ describe('HU-01 order to courier assignment', () => {
       .filter((event) => event.topic === ORDER_EVENTS)
       .sort((a, b) => a.offset - b.offset);
 
-    // order-events is keyed by tenantId, so the three events share a partition and keep their order.
-    expect(lifecycle.map((event) => event.eventType)).toEqual(['OrderCreated', 'OrderPaid', 'OrderAccepted']);
+    // order-events is keyed by tenantId, so the events share a partition and keep their order. The
+    // three events before the assignment are fixed; how many the trip has added by now depends on
+    // courier-sim.
+    const beforeReady = lifecycle.slice(0, 3);
+    const progress = lifecycle.slice(3);
+    expect(beforeReady.map((event) => event.eventType)).toEqual(['OrderCreated', 'OrderPaid', 'OrderAccepted']);
+    expect(progress.map((event) => event.eventType)).toEqual(TRIP_PROGRESS.slice(0, progress.length));
     expect(new Set(lifecycle.map((event) => event.partition)).size).toBe(1);
-    const versions = [...lifecycle, ready].map((event) => Number(event.value['orderVersion']));
+    const versions = [...beforeReady, ready, ...progress].map((event) => Number(event.value['orderVersion']));
     expect(versions).toEqual([...versions].sort((a, b) => a - b));
     expect(new Set(versions).size).toBe(versions.length);
 
@@ -208,5 +232,62 @@ describe('HU-01 order to courier assignment', () => {
     expect(acceptance.status).toBe(409);
     expect(acceptance.contentType).toContain('application/problem+json');
     expect(acceptance.body?.status).toBe(409);
+  });
+
+  it('(g) takes an order from CREATED to DELIVERED and shows every date to the customer', async () => {
+    const order = await deliverOrder();
+
+    const dates = [
+      order.createdAt,
+      order.paidAt,
+      order.acceptedAt,
+      order.readyAt,
+      order.assignedAt,
+      order.inTransitAt,
+      order.deliveredAt,
+    ].map((date) => Date.parse(date ?? ''));
+    expect(dates.every((date) => Number.isFinite(date)), `dates ${dates.join(', ')}`).toBe(true);
+    expect(dates).toEqual([...dates].sort((a, b) => a - b));
+    // CREATED is version 0; ASSIGNED takes version 4 without an event of its own
+    expect(order.orderVersion).toBe(6);
+    expect(order.courierId).toEqual(expect.stringMatching(/^sim-courier-\d{3}$/));
+
+    const ready = await waitForOrderEvent(order.orderId, ORDER_READY, 'OrderReadyForPickup');
+    const assigned = await waitForOrderEvent(order.orderId, FLEET_EVENTS, 'CourierAssigned');
+    const started = await waitForOrderEvent(order.orderId, FLEET_EVENTS, 'TripStarted');
+    const completed = await waitForOrderEvent(order.orderId, FLEET_EVENTS, 'TripCompleted');
+    const inTransit = await waitForOrderEvent(order.orderId, ORDER_EVENTS, 'OrderInTransit');
+    const delivered = await waitForOrderEvent(order.orderId, ORDER_EVENTS, 'OrderDelivered');
+    for (const event of [assigned, started, completed]) {
+      expect(event.value['tripId'], `${event.eventType} tripId`).toBe(order.tripId);
+      expect(event.value['courierId'], `${event.eventType} courierId`).toBe(order.courierId);
+    }
+    for (const event of [assigned, started, completed, inTransit, delivered]) {
+      expect(event.key, `${event.eventType} key`).toBe(tenantId);
+      expect(event.headers['orderId'], `${event.eventType} orderId header`).toBe(order.orderId);
+      expect(event.headers['correlationId'], `${event.eventType} correlationId`).toBe(ready.headers['correlationId']);
+    }
+    expect(Date.parse(order.inTransitAt ?? '')).toBe(Number(inTransit.value['occurredAt']));
+    expect(Date.parse(order.deliveredAt ?? '')).toBe(Number(delivered.value['occurredAt']));
+    const events = collector.eventsForOrder(order.orderId);
+    for (const type of ['CourierAssigned', 'TripStarted', 'TripCompleted', ...TRIP_PROGRESS]) {
+      expect(ofType(events, type), type).toHaveLength(1);
+    }
+  });
+
+  it('(h) gives another trip to the courier that delivered the previous one', async () => {
+    // The second order is created once the first one reads DELIVERED: by then the courier is free.
+    const first = await deliverOrder(REUSE_AREA);
+    const second = await deliverOrder(REUSE_AREA);
+
+    expect(first.courierId).toBe(REUSE_COURIER_ID);
+    expect(second.courierId).toBe(REUSE_COURIER_ID);
+    expect(second.tripId).toBeTruthy();
+    expect(second.tripId).not.toBe(first.tripId);
+    for (const order of [first, second]) {
+      const assigned = await waitForOrderEvent(order.orderId, FLEET_EVENTS, 'CourierAssigned');
+      expect(assigned.value['courierId']).toBe(REUSE_COURIER_ID);
+      expect(assigned.value['tripId']).toBe(order.tripId);
+    }
   });
 });

@@ -20,7 +20,7 @@ Cuando el material y este documento se contradicen, vale este documento. Cuando 
 | # | Tema | Cómo está hoy | Qué pide el diseño | Decisión | Estado |
 |---|---|---|---|---|---|
 | 1 | Cliente y tiendas | El token del cliente trae una sola tienda (`tenant_id`). Sin ella no puede pedir ni ver pedidos. | Comprar en varias tiendas. | Una sola tienda por ahora. Con el catálogo (H4), el cliente indica la tienda en cada pedido y consulta sus pedidos por su propio id. | Acordado; el diseño de H4 está propuesto |
-| 2 | Estados del pedido | CREATED, PAID, ACCEPTED, READY_FOR_PICKUP, CANCELLED y REJECTED se alcanzan por API; ASSIGNED se deriva en la lectura. | Pendiente, Preparando, Listo, En camino, Entregado, Rechazado. | Agregar REJECTED (BM-38), IN_TRANSIT y DELIVERED (BM-44). En pantalla, PAID es "Pendiente" y ACCEPTED es "Preparando". | Acordado; los nombres en pantalla están propuestos |
+| 2 | Estados del pedido | CREATED, PAID, ACCEPTED, READY_FOR_PICKUP, CANCELLED y REJECTED se alcanzan por API; IN_TRANSIT y DELIVERED, con los avisos del repartidor; ASSIGNED se deriva en la lectura. | Pendiente, Preparando, Listo, En camino, Entregado, Rechazado. | REJECTED (BM-38), IN_TRANSIT y DELIVERED (BM-44) ya existen, con sus fechas en `GET /orders/{id}`. En pantalla, PAID es "Pendiente" y ACCEPTED es "Preparando". | Acordado; los nombres en pantalla están propuestos |
 | 3 | Seguimiento por WebSocket | Kong solo lee el token de la cabecera `Authorization`, y un navegador no puede enviarla al abrir un WebSocket. | Mapa en vivo en la web. | Ticket de un solo uso y corta duración (BM-46). | Acordado |
 | 4 | Registro | Altas y recuperación de contraseña solo por administrador. | Registro libre de clientes, repartidores y comercios. | Usuarios de demostración ahora; más adelante, abierto solo a clientes. CUR-01, MER-01 y ADM-04 pasan a P2. | Acordado; el cambio a P2 está propuesto |
 | 5 | Efectivo | Un pedido se acepta solo si ya está pagado. | Pago contra entrega en P0. | "Próximamente", hasta que exista payment-service. | Acordado |
@@ -47,7 +47,7 @@ Las piezas que no aparecen se ubican cuando se construya su servicio.
 
 ## Cobertura por app
 
-La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación) y BM-38 (rechazo). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
+La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación), BM-38 (rechazo) y BM-44 (viaje hasta la entrega). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
 
 | App | Cubierto | Incompleto | Conflicto | Total |
 |---|---|---|---|---|
@@ -58,7 +58,7 @@ La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-
 | Administrador | 0 | 14 | 1 | 15 |
 | **Total** | **6** | **61** | **17** | **84** |
 
-De las 61 incompletas, 41 no tienen hoy ningún endpoint. De las 26 piezas P0, 2 están cubiertas, 19 incompletas y 5 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
+De las 61 incompletas, 37 no tienen hoy ningún endpoint. De las 26 piezas P0, 2 están cubiertas, 19 incompletas y 5 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
 
 Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mismo PR.
 
@@ -94,7 +94,7 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 | CUS-11 · Pedido enviado · P0 | order-query, tracking | `GET /orders/{id}` | Conflicto | Mismo límite de una tienda por cliente. No hay autocancelación a los 3 min ni WS `orderStatus`. "Pendiente" son dos estados reales: CREATED y PAID. |
 | CUS-12 · Seguimiento en vivo · P0 | tracking | — | Incompleto | WS de posición y ETA (H3). Sin servicio para llamar ni chatear. Datos del repartidor: solo `courierId`. |
 | CUS-12.m1 · Cancelar pedido (diálogo) · P0 | order-command | `POST /orders/{id}/cancellation` | Incompleto | Falta el reembolso completo (payment-service). La regla del backend ya es la acordada (decisión 6): 404 si el pedido es de otro cliente y 409 desde ACCEPTED. |
-| CUS-13 · Pedido entregado · P1 | order-command, ai-vision | — | Incompleto | No se llega a DELIVERED. Falta la foto y nadie es dueño de las calificaciones. |
+| CUS-13 · Pedido entregado · P1 | order-query, ai-vision | `GET /orders/{id}` (DELIVERED y `deliveredAt`) | Incompleto | Falta la foto y nadie es dueño de las calificaciones. |
 | CUS-14 · Mis pedidos · P1 | order-query | `GET /orders` | Conflicto | Lista solo los pedidos de la tienda del token. Falta el nombre de la tienda. |
 | CUS-15 · Detalle de pedido · P1 | order-query, billing | `GET /orders/{id}` | Conflicto | Mismo límite de tienda. Faltan factura (RIDE), propina, número corto y nombre de la tienda. |
 | CUS-16 · Reportar un problema · P1 | merchant-ops | — | Incompleto | `openDispute`. Las disputas no tienen servicio dueño en la propuesta. |
@@ -116,10 +116,10 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 | CUR-03 · Inicio (mapa) · P0 | fleet | MQTT `couriers/{id}/status` y `/telemetry` | Incompleto | El broker no es accesible desde fuera del clúster y usa un solo usuario. Falta `todayStats`. El ZIP escribe `courier/` en singular. |
 | CUR-04 · Nueva oferta · P0 | fleet | MQTT `couriers/{id}/offers` y `/offer-responses` | Conflicto | 15 s en el ZIP contra 20 s reales. La oferta no trae tienda, barrio, propina ni efectivo, y sí la ubicación exacta que el diseño oculta. `OfferRevoked` no existe. |
 | CUR-05 · Rumbo al comercio · P0 | fleet, mapas | MQTT `/telemetry` | Incompleto | Aviso de llegada. El rol COURIER no puede leer el pedido (403). |
-| CUR-06 · Retiro en el comercio · P0 | order-command, fleet | — | Incompleto | Evento de retiro y paso a IN_TRANSIT. Lista de productos para el repartidor. |
+| CUR-06 · Retiro en el comercio · P0 | fleet | MQTT `/trip-events` (PICKED_UP) | Incompleto | Lista de productos para el repartidor: el rol COURIER no puede leer el pedido (403). El aviso ya pasa el pedido a IN_TRANSIT. |
 | CUR-07 · Rumbo al cliente · P0 | tracking, fleet | MQTT `/telemetry` | Incompleto | tracking-service, nombre y dirección del cliente, llamada enmascarada. |
-| CUR-08 · Entrega con foto · P0 | ai-vision, S3, order-command | — | Incompleto | Subida de la foto, verificación y paso a DELIVERED. |
-| CUR-09 · Entrega completada · P0 | fleet | — | Incompleto | Fin del viaje y liberar al repartidor. La tarifa del viaje aún no se calcula. |
+| CUR-08 · Entrega con foto · P0 | fleet, ai-vision, S3 | MQTT `/trip-events` (DELIVERED) | Incompleto | Subida y verificación de la foto. El aviso ya pasa el pedido a DELIVERED. |
+| CUR-09 · Entrega completada · P0 | fleet | MQTT `/trip-events` (DELIVERED) y `/status` | Incompleto | La tarifa del viaje aún no se calcula. El repartidor ya queda libre al entregar. |
 | CUR-10 · Reportar incidencia · P1 | merchant-ops | — | Incompleto | `reportIncident`. Sin servicio dueño. |
 | CUR-11 · Ganancias · P1 | reporting | — | Incompleto | `courierEarnings`. |
 | CUR-12 · Historial de viajes · P2 | order-query o fleet | — | Incompleto | El ZIP usa order-query, que no admite al rol COURIER. |

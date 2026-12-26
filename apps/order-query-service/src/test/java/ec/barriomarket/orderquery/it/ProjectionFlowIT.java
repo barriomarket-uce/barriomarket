@@ -101,6 +101,62 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void theCustomerFollowsTheOrderUpToTheDelivery() {
+        events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", t0));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.paid(orderId, tenant, t0.plusSeconds(1)));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.accepted(orderId, tenant, t0.plusSeconds(2)));
+        events.send(ORDER_READY, tenant, AvroEvents.ready(orderId, tenant, t0.plusSeconds(3)));
+        events.send(FLEET_EVENTS, tenant, AvroEvents.courierAssigned(orderId, tenant, "courier-7", t0.plusSeconds(4)));
+        events.send(FLEET_EVENTS, tenant, AvroEvents.tripStarted(orderId, tenant, "courier-7", t0.plusSeconds(5)));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.inTransit(orderId, tenant, t0.plusSeconds(6)));
+
+        OrderApi.Response inTransit = api.await(path(), tenant, "customer-1", "CUSTOMER",
+                r -> hasStatus("IN_TRANSIT").test(r) && !r.body().path("courierId").isNull(), WAIT);
+        assertThat(inTransit.body().path("status").asText()).isEqualTo("IN_TRANSIT");
+        assertThat(inTransit.body().path("courierId").asText()).isEqualTo("courier-7");
+        assertThat(inTransit.body().path("deliveredAt").isNull()).isTrue();
+
+        events.send(FLEET_EVENTS, tenant, AvroEvents.tripCompleted(orderId, tenant, "courier-7", t0.plusSeconds(7)));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.delivered(orderId, tenant, t0.plusSeconds(8)));
+
+        OrderApi.Response delivered = api.await(path(), tenant, "customer-1", "CUSTOMER", hasStatus("DELIVERED"), WAIT);
+        assertThat(delivered.body().path("status").asText()).isEqualTo("DELIVERED");
+        assertThat(delivered.body().path("orderVersion").asLong()).isEqualTo(6);
+        assertThat(delivered.body().path("courierId").asText()).isEqualTo("courier-7");
+        assertThat(time(delivered, "assignedAt")).isEqualTo(millis(4));
+        assertThat(time(delivered, "inTransitAt")).as("from the order side, not from TripStarted").isEqualTo(millis(6));
+        assertThat(time(delivered, "deliveredAt")).isEqualTo(millis(8));
+    }
+
+    @Test
+    void theDeliveryBeforeThePreviousEventsEndsInTheSameState() {
+        events.send(ORDER_EVENTS, tenant, AvroEvents.delivered(orderId, tenant, t0.plusSeconds(8)));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.inTransit(orderId, tenant, t0.plusSeconds(6)));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", t0));
+        events.send(ORDER_READY, tenant, AvroEvents.ready(orderId, tenant, t0.plusSeconds(3)));
+        events.send(FLEET_EVENTS, tenant, AvroEvents.courierAssigned(orderId, tenant, "courier-8", t0.plusSeconds(4)));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.inTransit(orderId, tenant, t0.plusSeconds(6)));
+
+        OrderApi.Response response = api.await(path(), tenant, "customer-1", "CUSTOMER",
+                r -> hasStatus("DELIVERED").test(r) && !r.body().path("courierId").isNull()
+                        && !r.body().path("readyAt").isNull(), WAIT);
+
+        assertThat(response.body().path("status").asText()).isEqualTo("DELIVERED");
+        assertThat(response.body().path("courierId").asText()).isEqualTo("courier-8");
+        assertThat(time(response, "readyAt")).isEqualTo(millis(3));
+        assertThat(time(response, "inTransitAt")).isEqualTo(millis(6));
+        assertThat(time(response, "deliveredAt")).isEqualTo(millis(8));
+    }
+
+    private static Instant time(OrderApi.Response response, String field) {
+        return Instant.parse(response.body().path(field).asText());
+    }
+
+    private Instant millis(int seconds) {
+        return t0.plusSeconds(seconds).truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    @Test
     void aCancelledOrderStaysCancelledWhenTheCourierAssignmentArrivesLater() {
         events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", t0));
         events.send(ORDER_READY, tenant, AvroEvents.ready(orderId, tenant, t0.plusSeconds(3)));

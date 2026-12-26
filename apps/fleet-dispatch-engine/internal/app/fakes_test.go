@@ -139,11 +139,16 @@ type fakeCouriers struct {
 	availability map[string]domain.Availability
 	positions    map[string]domain.GeoPoint
 	assigned     []string
+	active       map[string]string // courierID -> tripID, as the trip field of the Redis hash
+	released     []string          // courierID/tripID of every effective release
+	releaseCalls int
+	failRelease  error
 	geo          *fakeGeo
 }
 
 func newFakeCouriers(geo *fakeGeo) *fakeCouriers {
-	return &fakeCouriers{availability: map[string]domain.Availability{}, positions: map[string]domain.GeoPoint{}, geo: geo}
+	return &fakeCouriers{availability: map[string]domain.Availability{}, positions: map[string]domain.GeoPoint{},
+		active: map[string]string{}, geo: geo}
 }
 
 func (c *fakeCouriers) SetAvailability(_ context.Context, id string, a domain.Availability, _ time.Time) error {
@@ -166,15 +171,41 @@ func (c *fakeCouriers) UpdatePosition(_ context.Context, id string, p domain.Geo
 func (c *fakeCouriers) MarkAssigned(ctx context.Context, courierID, tripID string) error {
 	c.mu.Lock()
 	c.assigned = append(c.assigned, courierID)
-	c.availability[courierID] = domain.Busy
+	c.active[courierID] = tripID
+	if c.availability[courierID] != domain.Offline {
+		c.availability[courierID] = domain.Busy
+	}
 	c.mu.Unlock()
 	if c.geo != nil {
 		c.geo.mu.Lock()
 		if st := c.geo.couriers[courierID]; st != nil {
-			st.load++
+			st.load = 1
 		}
 		c.geo.mu.Unlock()
 		return c.geo.ReleaseLock(ctx, courierID, tripID)
+	}
+	return nil
+}
+
+func (c *fakeCouriers) ReleaseCourier(_ context.Context, courierID, tripID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.releaseCalls++
+	if c.failRelease != nil {
+		return c.failRelease
+	}
+	if c.active[courierID] != tripID {
+		return nil
+	}
+	delete(c.active, courierID)
+	c.released = append(c.released, courierID+"/"+tripID)
+	if c.availability[courierID] == domain.Busy {
+		c.availability[courierID] = domain.Online
+	}
+	c.geo.mu.Lock()
+	defer c.geo.mu.Unlock()
+	if st := c.geo.couriers[courierID]; st != nil {
+		st.load = 0
 	}
 	return nil
 }
@@ -363,7 +394,7 @@ func (r *fakeRepo) Offer(ctx context.Context, tripID, courierID string) (domain.
 func (r *fakeRepo) ActiveTrips(ctx context.Context, courierID string) (int, error) {
 	n := 0
 	for _, t := range r.store(ctx).trips {
-		if t.Status == domain.TripAssigned && t.CourierID == courierID {
+		if (t.Status == domain.TripAssigned || t.Status == domain.TripInTransit) && t.CourierID == courierID {
 			n++
 		}
 	}

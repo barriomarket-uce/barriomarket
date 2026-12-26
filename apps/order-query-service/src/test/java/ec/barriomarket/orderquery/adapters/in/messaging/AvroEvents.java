@@ -2,9 +2,13 @@ package ec.barriomarket.orderquery.adapters.in.messaging;
 
 import ec.barriomarket.fleet.events.v1.CourierAssigned;
 import ec.barriomarket.fleet.events.v1.DispatchFailed;
+import ec.barriomarket.fleet.events.v1.TripCompleted;
+import ec.barriomarket.fleet.events.v1.TripStarted;
 import ec.barriomarket.order.events.v1.OrderAccepted;
 import ec.barriomarket.order.events.v1.OrderCancelled;
 import ec.barriomarket.order.events.v1.OrderCreated;
+import ec.barriomarket.order.events.v1.OrderDelivered;
+import ec.barriomarket.order.events.v1.OrderInTransit;
 import ec.barriomarket.order.events.v1.OrderLineItem;
 import ec.barriomarket.order.events.v1.OrderPaid;
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
@@ -48,6 +52,16 @@ public final class AvroEvents {
                 .setPickupLat(-0.1807).setPickupLon(-78.4678).setDropoffLat(-0.19).setDropoffLon(-78.48).build();
     }
 
+    public static OrderInTransit inTransit(String orderId, String tenantId, Instant at) {
+        return OrderInTransit.newBuilder().setEventId(UUID.randomUUID().toString()).setOrderId(orderId)
+                .setTenantId(tenantId).setOrderVersion(5).setOccurredAt(at).build();
+    }
+
+    public static OrderDelivered delivered(String orderId, String tenantId, Instant at) {
+        return OrderDelivered.newBuilder().setEventId(UUID.randomUUID().toString()).setOrderId(orderId)
+                .setTenantId(tenantId).setOrderVersion(6).setOccurredAt(at).build();
+    }
+
     public static OrderCancelled cancelled(String orderId, String tenantId, long version, Instant at) {
         return OrderCancelled.newBuilder().setEventId(UUID.randomUUID().toString()).setOrderId(orderId)
                 .setTenantId(tenantId).setOrderVersion(version).setOccurredAt(at).setPreviousStatus("PAID")
@@ -63,6 +77,18 @@ public final class AvroEvents {
         return CourierAssigned.newBuilder().setEventId(UUID.randomUUID().toString())
                 .setTripId("trip-" + orderId).setOrderId(orderId).setTenantId(tenantId).setCourierId(courierId)
                 .setOccurredAt(at).setVersion(2).build();
+    }
+
+    public static TripStarted tripStarted(String orderId, String tenantId, String courierId, Instant at) {
+        return TripStarted.newBuilder().setEventId(UUID.randomUUID().toString())
+                .setTripId("trip-" + orderId).setOrderId(orderId).setTenantId(tenantId).setCourierId(courierId)
+                .setOccurredAt(at).setVersion(3).build();
+    }
+
+    public static TripCompleted tripCompleted(String orderId, String tenantId, String courierId, Instant at) {
+        return TripCompleted.newBuilder().setEventId(UUID.randomUUID().toString())
+                .setTripId("trip-" + orderId).setOrderId(orderId).setTenantId(tenantId).setCourierId(courierId)
+                .setOccurredAt(at).setVersion(4).build();
     }
 
     public static DispatchFailed dispatchFailed(String orderId, String tenantId, Instant at) {

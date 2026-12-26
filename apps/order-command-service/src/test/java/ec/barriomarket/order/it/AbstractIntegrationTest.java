@@ -65,6 +65,8 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.kafka.producer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
         registry.add("spring.kafka.consumer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
         registry.add("outbox.relay.initial-delay-ms", () -> "0");
+        // Every context shares the database: only FleetEventsConsumerIT starts this consumer
+        registry.add("bm.fleet-events.auto-startup", () -> "false");
     }
 
     protected static String registryUrl() {
@@ -103,6 +105,7 @@ public abstract class AbstractIntegrationTest {
             admin.createTopics(List.of(
                     new NewTopic("order-ready-topic", 6, (short) 1),
                     new NewTopic("order-events", 6, (short) 1),
+                    new NewTopic("fleet-events", 6, (short) 1),
                     new NewTopic("tenant-events", 3, (short) 1))).all().get();
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());

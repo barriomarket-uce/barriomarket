@@ -41,7 +41,7 @@ func TestNewTripValidates(t *testing.T) {
 }
 
 func TestTransitionTable(t *testing.T) {
-	all := []TripStatus{TripSearching, TripProposed, TripAssigned, TripFailedNoCourier, TripCancelled}
+	all := []TripStatus{TripSearching, TripProposed, TripAssigned, TripInTransit, TripDelivered, TripFailedNoCourier, TripCancelled}
 	allowed := map[[2]TripStatus]bool{
 		{TripSearching, TripProposed}:        true,
 		{TripSearching, TripFailedNoCourier}: true,
@@ -51,6 +51,8 @@ func TestTransitionTable(t *testing.T) {
 		{TripProposed, TripFailedNoCourier}:  true,
 		{TripProposed, TripCancelled}:        true,
 		{TripAssigned, TripCancelled}:        true,
+		{TripAssigned, TripInTransit}:        true,
+		{TripInTransit, TripDelivered}:       true,
 	}
 	for _, from := range all {
 		for _, to := range all {
@@ -61,7 +63,7 @@ func TestTransitionTable(t *testing.T) {
 		}
 	}
 	for _, s := range all {
-		want := s == TripFailedNoCourier || s == TripCancelled
+		want := s == TripFailedNoCourier || s == TripCancelled || s == TripDelivered
 		if s.Terminal() != want {
 			t.Errorf("%s.Terminal() = %v", s, s.Terminal())
 		}

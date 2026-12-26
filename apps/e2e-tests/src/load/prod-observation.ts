@@ -13,15 +13,16 @@ export interface ProjectedOrder {
 
 /** Orders of a run grouped the way evaluateLoad expects them. */
 export interface RunOrders {
-  /** Orders that reached READY_FOR_PICKUP (still waiting or already ASSIGNED). */
+  /** Orders that reached READY_FOR_PICKUP (still waiting or already with a courier). */
   readyOrders: Set<string>;
-  /** Orders with a courier (status ASSIGNED, derived from CourierAssigned). */
+  /** Orders with a courier (ASSIGNED, or further along the trip: IN_TRANSIT or DELIVERED). */
   assignedOrders: Set<string>;
   /** Orders with a DispatchFailed. */
   failedOrders: Set<string>;
 }
 
-const READY_OR_LATER = new Set(['READY_FOR_PICKUP', 'ASSIGNED']);
+const WITH_COURIER = new Set(['ASSIGNED', 'IN_TRANSIT', 'DELIVERED']);
+const READY_OR_LATER = new Set(['READY_FOR_PICKUP', ...WITH_COURIER]);
 
 /**
  * Groups the orders created since the start of the run. Orders that never reached
@@ -34,7 +35,7 @@ export function classifyOrders(orders: readonly ProjectedOrder[]): RunOrders {
   for (const order of orders) {
     if (!READY_OR_LATER.has(order.status)) continue;
     readyOrders.add(order.orderId);
-    if (order.status === 'ASSIGNED') assignedOrders.add(order.orderId);
+    if (WITH_COURIER.has(order.status)) assignedOrders.add(order.orderId);
     if (order.dispatchFailure !== undefined && order.dispatchFailure !== null) failedOrders.add(order.orderId);
   }
   return { readyOrders, assignedOrders, failedOrders };

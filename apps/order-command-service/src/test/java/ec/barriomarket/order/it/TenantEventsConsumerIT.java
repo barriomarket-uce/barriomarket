@@ -113,7 +113,7 @@ class TenantEventsConsumerIT extends AbstractIntegrationTest {
         verify(store, timeout(WAIT_MS)).record(eq(tenant), eq(TenantStatus.SUSPENDED), eq(1L), any());
         assertThat(logs.list).anySatisfy(e -> {
             assertThat(e.getLevel()).isEqualTo(Level.WARN);
-            assertThat(e.getFormattedMessage()).startsWith("Skipping a tenant event that cannot be deserialized");
+            assertThat(e.getFormattedMessage()).startsWith("Skipping a domain event that cannot be deserialized");
         });
         verify(store, times(1)).record(eq(tenant), any(), anyLong(), any());
     }

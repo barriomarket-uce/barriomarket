@@ -31,10 +31,12 @@ describe('classifyOrders', () => {
       { orderId: 'cancelled', status: 'CANCELLED' },
       { orderId: 'waiting', status: 'READY_FOR_PICKUP', dispatchFailure: null },
       { orderId: 'assigned', status: 'ASSIGNED' },
+      { orderId: 'in-transit', status: 'IN_TRANSIT' },
+      { orderId: 'delivered', status: 'DELIVERED' },
       { orderId: 'failed', status: 'READY_FOR_PICKUP', dispatchFailure: { reason: 'NO_COURIER' } },
     ]);
-    expect([...run.readyOrders].sort()).toEqual(['assigned', 'failed', 'waiting']);
-    expect([...run.assignedOrders]).toEqual(['assigned']);
+    expect([...run.readyOrders].sort()).toEqual(['assigned', 'delivered', 'failed', 'in-transit', 'waiting']);
+    expect([...run.assignedOrders].sort()).toEqual(['assigned', 'delivered', 'in-transit']);
     expect([...run.failedOrders]).toEqual(['failed']);
   });
 });

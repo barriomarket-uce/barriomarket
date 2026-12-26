@@ -23,7 +23,9 @@ import static ec.barriomarket.orderquery.domain.model.Facts.accepted;
 import static ec.barriomarket.orderquery.domain.model.Facts.assigned;
 import static ec.barriomarket.orderquery.domain.model.Facts.cancelled;
 import static ec.barriomarket.orderquery.domain.model.Facts.created;
+import static ec.barriomarket.orderquery.domain.model.Facts.delivered;
 import static ec.barriomarket.orderquery.domain.model.Facts.dispatchFailed;
+import static ec.barriomarket.orderquery.domain.model.Facts.inTransit;
 import static ec.barriomarket.orderquery.domain.model.Facts.paid;
 import static ec.barriomarket.orderquery.domain.model.Facts.partial;
 import static ec.barriomarket.orderquery.domain.model.Facts.ready;
@@ -108,6 +110,54 @@ class OrderViewTest {
         assertThat(s.cancelledAt()).isNull();
         assertThat(s.cancellationReason()).isNull();
         assertThat(view.isPartial()).isFalse();
+    }
+
+    /** 5040 arrival orders of the whole life cycle, in one test. */
+    @Test
+    void anyArrivalOrderOfTheWholeCycleEndsDelivered() {
+        permutations(List.of(created(), paid(), accepted(), ready(), assigned(), inTransit(), delivered()))
+                .forEach(arrival -> {
+                    @SuppressWarnings("unchecked")
+                    List<ProjectionFact> facts = (List<ProjectionFact>) arrival.get()[0];
+                    OrderView.Snapshot s = project(facts).snapshot();
+                    assertThat(s.status()).as("%s", facts).isEqualTo(ReadStatus.DELIVERED);
+                    assertThat(s.orderVersion()).isEqualTo(6);
+                    assertThat(s.courierId()).as("the courier stays visible").isEqualTo(COURIER);
+                    assertThat(s.readyAt()).isEqualTo(T0.plusSeconds(3));
+                    assertThat(s.assignedAt()).isEqualTo(T0.plusSeconds(5));
+                    assertThat(s.inTransitAt()).isEqualTo(T0.plusSeconds(8));
+                    assertThat(s.deliveredAt()).isEqualTo(T0.plusSeconds(9));
+                });
+    }
+
+    @Nested
+    class Delivery {
+
+        @Test
+        void eachStepShowsItsStatusAndKeepsTheCourier() {
+            OrderView view = project(List.of(created(), paid(), accepted(), ready(), assigned()));
+
+            assertThat(view.apply(inTransit(), NOW)).isTrue();
+            assertThat(view.status()).isEqualTo(ReadStatus.IN_TRANSIT);
+            assertThat(view.courierId()).isEqualTo(COURIER);
+            assertThat(view.snapshot().deliveredAt()).isNull();
+
+            assertThat(view.apply(delivered(), NOW)).isTrue();
+            assertThat(view.status()).isEqualTo(ReadStatus.DELIVERED);
+            assertThat(view.courierId()).isEqualTo(COURIER);
+        }
+
+        @Test
+        void repeatedAndLateEventsDoNotMoveTheStatusBack() {
+            OrderView view = project(List.of(created(), paid(), accepted(), ready(), assigned(), inTransit(), delivered()));
+            OrderView.Snapshot before = view.snapshot();
+
+            assertThat(view.apply(delivered(), NOW.plusSeconds(1))).isFalse();
+            assertThat(view.apply(inTransit(), NOW.plusSeconds(1))).isFalse();
+            assertThat(view.apply(assigned(), NOW.plusSeconds(1))).isFalse();
+
+            assertThat(view.snapshot()).isEqualTo(before);
+        }
     }
 
     @Nested
@@ -346,6 +396,8 @@ class OrderViewTest {
         assertThat(restored.rejectionReason()).isEqualTo("the rejection reason");
         assertThat(restored.cancelledAt()).isEqualTo(Snapshots.CANCELLED_AT);
         assertThat(restored.rejectedAt()).isEqualTo(Snapshots.REJECTED_AT);
+        assertThat(restored.inTransitAt()).isEqualTo(Snapshots.IN_TRANSIT_AT);
+        assertThat(restored.deliveredAt()).isEqualTo(Snapshots.DELIVERED_AT);
     }
 
     @Test

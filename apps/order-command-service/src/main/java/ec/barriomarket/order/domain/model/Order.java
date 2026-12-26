@@ -4,6 +4,8 @@ import ec.barriomarket.order.domain.event.DomainEvent;
 import ec.barriomarket.order.domain.event.OrderAccepted;
 import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
+import ec.barriomarket.order.domain.event.OrderDelivered;
+import ec.barriomarket.order.domain.event.OrderInTransit;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.event.OrderRejected;
@@ -20,11 +22,16 @@ import java.util.UUID;
 
 /**
  * Aggregate root of Core Order. Every state change goes through the state machine of
- * {@link OrderStatus} and records a domain event that the application layer publishes.
+ * {@link OrderStatus} and records a domain event that the application layer publishes, except the
+ * assignment of a courier (see {@link #assignCourier}).
  * {@code version} is the persisted version used for optimistic locking; events carry the
  * version the aggregate will have once the change is stored.
  */
 public final class Order {
+
+    /** Steps of the delivery, in order. */
+    private static final List<OrderStatus> DELIVERY_STEPS =
+            List.of(OrderStatus.ASSIGNED, OrderStatus.IN_TRANSIT, OrderStatus.DELIVERED);
 
     private final OrderId id;
     private final String tenantId;
@@ -115,6 +122,33 @@ public final class Order {
     }
 
     /**
+     * A courier accepted the trip. It is the only change without a domain event: the read side derives
+     * ASSIGNED from CourierAssigned, which fleet-dispatch-engine publishes, so an event of the order
+     * would only repeat it. The version still grows, and the versions of the published events skip one.
+     */
+    public void assignCourier(Instant now) {
+        transitionTo(OrderStatus.ASSIGNED, now);
+    }
+
+    /** The courier picked the order up. */
+    public void startTransit(Instant now) {
+        transitionTo(OrderStatus.IN_TRANSIT, now);
+        pendingEvents.add(new OrderInTransit(UUID.randomUUID(), id, tenantId, nextVersion(), now));
+    }
+
+    /** The courier delivered the order to the customer. */
+    public void deliver(Instant now) {
+        transitionTo(OrderStatus.DELIVERED, now);
+        pendingEvents.add(new OrderDelivered(UUID.randomUUID(), id, tenantId, nextVersion(), now));
+    }
+
+    /** True when the order is at the given step of the delivery or at a later one. */
+    public boolean hasReachedDeliveryStep(OrderStatus step) {
+        int current = DELIVERY_STEPS.indexOf(status);
+        return current >= 0 && current >= DELIVERY_STEPS.indexOf(step);
+    }
+
+    /**
      * Cancels the order. A customer may only cancel their own order, and only until the merchant
      * accepts it; the merchant may cancel in any status of {@link OrderStatus#CANCELLABLE}. Ownership
      * is checked first, so the order of another customer is "not found" whatever its status.
@@ -157,7 +191,8 @@ public final class Order {
         this.changedSinceLoad = true;
     }
 
-    private long nextVersion() {
+    /** Version the aggregate has once its changes are stored. */
+    public long nextVersion() {
         return changedSinceLoad ? version + 1 : version;
     }
 

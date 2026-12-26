@@ -41,7 +41,7 @@ Fuera del sprint: apps móviles, escritorio, web de administrador, varias tienda
 
 ## Datos del sistema actual que condicionan H3
 
-- Un repartidor tiene un solo viaje activo y hoy no hay forma de terminarlo: después de una asignación queda ocupado.
+- Un repartidor tiene un solo viaje activo. Desde BM-44 avisa el retiro y la entrega, y al terminar vuelve a recibir ofertas.
 - La oferta vence a los 20 s y se busca en un radio de 3 km. El motor no filtra por tienda.
 - El rol `COURIER` no puede leer pedidos en `order-query-service` (403).
 - La oferta incluye la ubicación exacta de entrega; `fee` es opcional porque la tarifa aún no se calcula.

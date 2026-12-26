@@ -171,11 +171,11 @@ func (r *TripRepository) Offer(ctx context.Context, tripID, courierID string) (d
 	return o, nil
 }
 
-// ActiveTrips counts the trips assigned to a courier.
+// ActiveTrips counts the active trips of a courier (ASSIGNED and IN_TRANSIT).
 func (r *TripRepository) ActiveTrips(ctx context.Context, courierID string) (int, error) {
 	var n int
 	err := queryFor(ctx, r.pool).QueryRow(ctx,
-		`SELECT count(*) FROM trips WHERE courier_id = $1 AND status = 'ASSIGNED'`, courierID).Scan(&n)
+		`SELECT count(*) FROM trips WHERE courier_id = $1 AND status IN ('ASSIGNED', 'IN_TRANSIT')`, courierID).Scan(&n)
 	return n, err
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISPATCH_AREA } from './config.js';
+import { DISPATCH_AREA, REUSE_AREA, SEARCH_RADIUS_KM } from './config.js';
 import { haversineKm, randomPoint } from './geo.js';
 
 describe('haversineKm', () => {
@@ -12,6 +12,20 @@ describe('haversineKm', () => {
 
   it('measures one degree of latitude as about 111.2 km', () => {
     expect(haversineKm({ lat: 0, lon: 0 }, { lat: 1, lon: 0 })).toBeCloseTo(111.2, 0);
+  });
+});
+
+describe('test areas', () => {
+  it('keeps the couriers of each area out of the search radius of the other', () => {
+    const distance = haversineKm(
+      { lat: DISPATCH_AREA.centerLat, lon: DISPATCH_AREA.centerLon },
+      { lat: REUSE_AREA.centerLat, lon: REUSE_AREA.centerLon },
+    );
+    expect(distance).toBeGreaterThan(DISPATCH_AREA.radiusKm + REUSE_AREA.radiusKm + SEARCH_RADIUS_KM);
+  });
+
+  it('keeps the courier of the reuse area a candidate wherever it ends its trip', () => {
+    expect(2 * REUSE_AREA.radiusKm).toBeLessThan(SEARCH_RADIUS_KM);
   });
 });
 

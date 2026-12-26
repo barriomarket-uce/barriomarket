@@ -1,8 +1,15 @@
 package ec.barriomarket.shared.kafka;
 
+import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.errors.DisconnectException;
+import org.apache.kafka.common.errors.SerializationException;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
@@ -10,11 +17,18 @@ import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.util.backoff.BackOffExecution;
 
+import java.io.EOFException;
+import java.net.ConnectException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.util.stream.Stream;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** Only undeserializable records are skipped; transient errors are retried with a capped backoff. */
+/** Only records that can never be deserialized are skipped; everything else is retried with a capped backoff. */
 class ConsumerErrorHandlersTest {
 
     private final DefaultErrorHandler handler = ConsumerErrorHandlers.skipUndeserializableRetryForever("test event");
@@ -36,6 +50,62 @@ class ConsumerErrorHandlersTest {
                 record, consumer, container);
 
         assertThat(recovered).as("skipped: logged at WARN and the offset committed").isTrue();
+    }
+
+    /** What the Confluent deserializer throws, wrapped by ErrorHandlingDeserializer and by the container. */
+    private static ListenerExecutionFailedException deserializationFailure(Exception cause) {
+        return new ListenerExecutionFailedException("listener failed",
+                new DeserializationException("failed to deserialize", new byte[]{0, 0, 0, 0, 9}, false, cause));
+    }
+
+    static Stream<Arguments> registryNotAvailable() {
+        return Stream.of(
+                Arguments.of("connection refused", new SerializationException("Error retrieving Avro value schema",
+                        new ConnectException("Connection refused"))),
+                Arguments.of("connection reset", new SerializationException("Error retrieving Avro value schema",
+                        new SocketException("Connection reset"))),
+                Arguments.of("unknown host", new SerializationException("Error retrieving Avro value schema",
+                        new UnknownHostException("apicurio"))),
+                Arguments.of("read timeout", new TimeoutException("Error retrieving Avro value schema",
+                        new SocketTimeoutException("Read timed out"))),
+                Arguments.of("500, 503 or 504", new TimeoutException("Error retrieving Avro value schema",
+                        new RestClientException("Service Unavailable", 503, 50301))),
+                Arguments.of("502", new DisconnectException("Error retrieving Avro value schema",
+                        new RestClientException("Bad Gateway", 502, 50201))),
+                Arguments.of("another 5xx", new SerializationException("Error retrieving Avro value schema",
+                        new RestClientException("Insufficient Storage", 507, 50701))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("registryNotAvailable")
+    void aRecordIsRetriedWhileTheRegistryIsNotAvailable(String name, Exception cause) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThat(handler.handleOne(deserializationFailure(cause), record, consumer, container))
+                    .as("attempt %d: not skipped", attempt).isFalse();
+        }
+    }
+
+    static Stream<Arguments> neverDeserializable() {
+        return Stream.of(
+                Arguments.of("schema unknown to the registry (404)", new SerializationException(
+                        "Error retrieving Avro value schema", new RestClientException("Schema not found", 404, 40403))),
+                Arguments.of("not Avro", new SerializationException("Unknown magic byte!")),
+                Arguments.of("truncated data", new SerializationException("Error deserializing Avro message",
+                        new EOFException())),
+                Arguments.of("data that does not match its schema", new SerializationException(
+                        "Error deserializing Avro message", new ArrayIndexOutOfBoundsException(42))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("neverDeserializable")
+    void aRecordThatCanNeverBeReadIsSkippedAtOnce(String name, Exception cause) {
+        assertThat(handler.handleOne(deserializationFailure(cause), record, consumer, container)).isTrue();
+    }
+
+    @Test
+    void aTimeoutOfTheListenerIsNotADeserializationProblem() {
+        assertThat(ConsumerErrorHandlers.isUndeserializable(new ListenerExecutionFailedException("listener failed",
+                new TimeoutException("database")))).isFalse();
     }
 
     @Test

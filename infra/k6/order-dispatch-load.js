@@ -5,9 +5,9 @@
 //
 // Each iteration is one order flow of 4 requests: create -> payment-confirmation -> acceptance ->
 // ready. With the default 3 flows/s for 60 s that is about 180 orders and 12 requests/s. RATE flows
-// start every TIME_UNIT, so rates below 1 flow/s are RATE=1 TIME_UNIT=4s (one flow every 4 s). Until
-// TripCompleted exists (H3) each courier takes a single trip, so courier-sim needs at least as many
-// couriers as orders (200 in the release gate). After k6, `nx run e2e-tests:load-verify` checks that
+// start every TIME_UNIT, so rates below 1 flow/s are RATE=1 TIME_UNIT=4s (one flow every 4 s). A
+// courier is busy until it delivers, so courier-sim runs at least as many couriers as orders (200 in
+// the release gate) and no order waits for a delivery. After k6, `nx run e2e-tests:load-verify` checks that
 // every order got its CourierAssigned and that the p99 of dispatch_assignment_seconds is below 1 s.
 //
 //   k6 run -e RUN_ID=<id> infra/k6/order-dispatch-load.js

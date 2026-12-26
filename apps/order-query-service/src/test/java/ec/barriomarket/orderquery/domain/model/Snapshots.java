@@ -11,6 +11,8 @@ public final class Snapshots {
 
     public static final Instant CANCELLED_AT = T0.plusSeconds(15);
     public static final Instant REJECTED_AT = T0.plusSeconds(16);
+    public static final Instant IN_TRANSIT_AT = T0.plusSeconds(18);
+    public static final Instant DELIVERED_AT = T0.plusSeconds(19);
 
     private Snapshots() {
     }
@@ -23,6 +25,6 @@ public final class Snapshots {
                 "the cancellation reason", "the rejection reason", "the trip", "the courier", 9,
                 new DispatchFailure("the failure reason", 3, T0.plusSeconds(10)),
                 T0.plusSeconds(11), T0.plusSeconds(12), T0.plusSeconds(13), T0.plusSeconds(14),
-                CANCELLED_AT, REJECTED_AT, T0.plusSeconds(17), T0.plusSeconds(18));
+                CANCELLED_AT, REJECTED_AT, T0.plusSeconds(17), IN_TRANSIT_AT, DELIVERED_AT, T0.plusSeconds(20));
     }
 }

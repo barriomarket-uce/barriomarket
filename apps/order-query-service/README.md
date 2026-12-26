@@ -40,9 +40,9 @@ serializes the three consumers that can touch the same order at the same time.
 
 | Topic | Events | Columns |
 |---|---|---|
-| `order-events` | `OrderCreated`, `OrderPaid`, `OrderAccepted`, `OrderCancelled`, `OrderRejected` | order data and status |
+| `order-events` | `OrderCreated`, `OrderPaid`, `OrderAccepted`, `OrderInTransit`, `OrderDelivered`, `OrderCancelled`, `OrderRejected` | order data and status |
 | `order-ready-topic` | `OrderReadyForPickup` | order status |
-| `fleet-events` | `CourierAssigned`, `DispatchFailed` | assignment only |
+| `fleet-events` | `CourierAssigned`, `DispatchFailed` (`TripStarted` and `TripCompleted` are ignored) | assignment only |
 
 Rules (all in `OrderView`, tested with every arrival order of the life cycle):
 
@@ -57,6 +57,9 @@ Rules (all in `OrderView`, tested with every arrival order of the life cycle):
 - **Derived status:** `ASSIGNED` when the order status is `READY_FOR_PICKUP` and there is a courier;
   otherwise the order status. A cancelled or rejected order never becomes `ASSIGNED`, and a
   `CourierAssigned` that arrives before `OrderReadyForPickup` shows up once the ready event arrives.
+- **Delivery:** `IN_TRANSIT` and `DELIVERED` come from `order-events`, ordered by `orderVersion`, and set
+  `inTransitAt` and `deliveredAt`. The courier stays visible in both. `TripStarted` and `TripCompleted`
+  say the same from the fleet side, so they are ignored: a second source could disagree with the order.
 - **Rejection:** `OrderRejected` sets `rejectionReason` and `rejectedAt`, apart from the cancellation
   columns, so the customer can read why the merchant declined the order.
 - **`DispatchFailed` is data only:** reason, offers made and time; the status does not change.
@@ -67,7 +70,8 @@ Rules (all in `OrderView`, tested with every arrival order of the life cycle):
 **Consumer:** group `order-query-service-projection`, `auto.offset.reset=earliest` (the first
 deployment projects every event already published), manual commits. The error handler comes from
 [`libs/java/kafka-consumer`](../../libs/java/kafka-consumer): a record that cannot be deserialized
-is logged at WARN and skipped; any other error (database down, timeouts) is retried with
+or whose schema the registry does not know is logged at WARN and skipped; any other error (database
+down, registry unavailable, timeouts) is retried with
 exponential backoff (0.5 s doubling up to 30 s) without limit, because skipping a valid event would
 leave the read model wrong for good.
 
@@ -100,8 +104,8 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 - **Pagination** is keyset (no offsets) on `(created_at DESC, order_id DESC)`. `limit` is 1 to 100
   (default 20). `nextCursor` is an opaque base64url token of the last row; pass it back as `cursor`
   with the same filters. It is `null` on the last page. An invalid cursor → `400`.
-- **Filters:** `status` (`CREATED`, `PAID`, `ACCEPTED`, `READY_FOR_PICKUP`, `ASSIGNED`, `CANCELLED`,
-  `REJECTED`),
+- **Filters:** `status` (`CREATED`, `PAID`, `ACCEPTED`, `READY_FOR_PICKUP`, `ASSIGNED`,
+  `IN_TRANSIT`, `DELIVERED`, `CANCELLED`, `REJECTED`),
   `from` (inclusive) and `to` (exclusive) on the creation time, ISO-8601. `from` must be before `to`.
 - **Indexes:** `(tenant_id, status, created_at, order_id)`, `(tenant_id, customer_id, created_at,
   order_id)` and `(tenant_id, created_at, order_id)` for the unfiltered owner list. There is no
@@ -183,6 +187,7 @@ npx nx run order-query-service:docker-build       # barriomarket/order-query-ser
   Apicurio 3.3.6; events are produced with the real `KafkaAvroSerializer`.
   - `ProjectionFlowIT`: the life cycle → `GET` returns `ASSIGNED` with the courier and the visibility rules; repeated
     and out-of-order events; cancellation against a late assignment; rejection with its reason;
+    the order up to `DELIVERED`, also with its events out of order;
     `DispatchFailed`; metrics.
   - `ProjectionConsumerIT` (own group): events published before the start are projected, a
     transient error is retried until applied, and a corrupt record is skipped.

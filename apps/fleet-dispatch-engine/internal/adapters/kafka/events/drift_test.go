@@ -18,6 +18,8 @@ func TestGeneratedSchemasMatchContracts(t *testing.T) {
 		"order/OrderReadyForPickup.avsc": (&OrderReadyForPickup{}).Schema(),
 		"fleet/CourierAssigned.avsc":     (&CourierAssigned{}).Schema(),
 		"fleet/DispatchFailed.avsc":      (&DispatchFailed{}).Schema(),
+		"fleet/TripStarted.avsc":         (&TripStarted{}).Schema(),
+		"fleet/TripCompleted.avsc":       (&TripCompleted{}).Schema(),
 	}
 	for file, generated := range cases {
 		raw, err := os.ReadFile(filepath.Join(contractsDir, filepath.FromSlash(file)))

@@ -1,4 +1,5 @@
 import dispatchArea from '../../dispatch-area.json' with { type: 'json' };
+import reuseArea from '../../reuse-area.json' with { type: 'json' };
 
 /** Endpoints of the local Compose stack (deploy/compose/docker-compose.yml). */
 export interface E2eConfig {
@@ -56,3 +57,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2eConfig {
  * 2 × radiusKm apart, inside the 3 km search radius of fleet-dispatch-engine (DISPATCH_RADIUS_KM).
  */
 export const DISPATCH_AREA: DispatchArea = dispatchArea;
+
+/** Search radius of fleet-dispatch-engine (DISPATCH_RADIUS_KM). */
+export const SEARCH_RADIUS_KM = 3;
+
+/**
+ * Area of the second-trip case (reuse-area.json), with a single courier (REUSE_COURIER_ID). It is too
+ * far from DISPATCH_AREA for either side to take orders of the other, so that courier is the only
+ * candidate of every order placed here.
+ */
+export const REUSE_AREA: DispatchArea = reuseArea;
+export const REUSE_COURIER_ID = 'reuse-courier-001';

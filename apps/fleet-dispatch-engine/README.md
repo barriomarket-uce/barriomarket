@@ -3,8 +3,9 @@
 Concurrent courier assignment for **HU-01** (Fleet & Routing bounded context). The engine consumes
 `OrderReadyForPickup` from `order-ready-topic` and picks the best nearby courier from the Redis geo
 index. It offers the trip over MQTT and handles the answer. When a courier accepts, it records
-`CourierAssigned`; when no courier is left, it records `DispatchFailed`. Both go to `fleet-events`
-through a transactional outbox. Target (OBJ-01): offer published in less than 1 s (p99) after the
+`CourierAssigned`; when no courier is left, it records `DispatchFailed`. The courier then reports the
+pickup and the delivery over MQTT (`TripStarted`, `TripCompleted`) and is free for another trip. Every
+event goes to `fleet-events` through a transactional outbox. Target (OBJ-01): offer published in less than 1 s (p99) after the
 event reaches Kafka.
 
 - Go 1.27 (module `github.com/barriomarket/fleet-dispatch-engine`, joined by `go.work` at the repository root)
@@ -21,7 +22,7 @@ cmd/courier-sim       courier simulator (not part of the image)
 internal/domain       Trip state machine, Offer (20 s TTL), Courier availability, GeoPoint, Score (stdlib only)
 internal/ports        inbound use cases and outbound ports (GeoIndex, CourierStore, OfferNotifier,
                       TripRepository, EventPublisher, OutboxStore, Clock, IDGenerator, DispatchMetrics)
-internal/app          DispatchService (dispatch, offer responses, reaper), PresenceService, OutboxRelayService
+internal/app          DispatchService (dispatch, offer responses, trip events, reaper), PresenceService, OutboxRelayService
 internal/adapters
   kafka               OrderReadyConsumer, OutboxSink (encode + produce), registry serde, Avro structs (events/)
   redisgeo            geo index, courier hash, locks (Lua scripts)
@@ -57,14 +58,14 @@ docker run --rm -v "${PWD}:/src:ro" -w /src -e GOWORK=off golang:1.27-alpine `
 ### Trip state machine
 
 ```
-SEARCHING -> PROPOSED -> ASSIGNED
+SEARCHING -> PROPOSED -> ASSIGNED -> IN_TRANSIT -> DELIVERED
 PROPOSED -> SEARCHING              offer rejected or expired: the next candidate gets the offer
 SEARCHING | PROPOSED -> FAILED_NO_COURIER
 SEARCHING | PROPOSED | ASSIGNED -> CANCELLED
 ```
 
-A courier has at most one `ASSIGNED` trip. This is a domain rule, also enforced by a partial unique
-index. Until `TripCompleted` exists (H3), each courier can take a single trip.
+An `IN_TRANSIT` trip cannot be cancelled, and `DELIVERED` is final. A courier has at most one active
+trip (`ASSIGNED` or `IN_TRANSIT`). This is a domain rule, also enforced by a partial unique index.
 
 ### Dispatch flow
 
@@ -83,24 +84,47 @@ index. Until `TripCompleted` exists (H3), each courier can take a single trip.
    - Publish the offer with QoS 1 to `couriers/{id}/offers` and wait for the PUBACK.
 4. **Answer** on `couriers/{id}/offer-responses`.
    - **Accept:** in one transaction the trip becomes `ASSIGNED` and `CourierAssigned` goes to the
-     outbox. In Redis the courier becomes `BUSY` (load + 1) and its lock is released.
+     outbox. In Redis the courier becomes `BUSY` with that trip (unless it just went `OFFLINE`) and its
+     lock is released.
    - **Reject:** the next candidate gets the offer. A late answer is ignored.
-5. **Reaper** (every 1 s, `FOR UPDATE SKIP LOCKED`).
+5. **Trip events** on `couriers/{id}/trip-events` (see [Trip events](#trip-events)).
+6. **Reaper** (every 1 s, `FOR UPDATE SKIP LOCKED`).
    - Expires offers after 20 s and offers the trip to the next candidate.
    - Resumes trips stuck in `SEARCHING`.
    - With no candidates left, the trip becomes `FAILED_NO_COURIER` and `DispatchFailed` is recorded.
-6. **Outbox relay** (`app.OutboxRelayService`, every 500 ms; same design as order-command-service, ADR-003).
+7. **Outbox relay** (`app.OutboxRelayService`, every 500 ms; same design as order-command-service, ADR-003).
    - Advisory lock `0x424D464C454554` ("BMFLEET").
    - Ordered batch, stopping at the first failure.
    - The kafka `OutboxSink` publishes Avro records with `TopicRecordNameStrategy`; key `tenantId`;
      headers in [Tracing](#tracing).
+
+### Trip events
+
+The courier reports `PICKED_UP` and `DELIVERED` with QoS 1. Its id comes from the topic, never from the
+payload, and only the assigned courier can move the trip. The time of the event is the clock of the server.
+
+- **Repeated events** change nothing and publish nothing.
+- **Release.** After the commit of the delivery, one Lua script frees the courier in Redis, only if the
+  trip it holds is the delivered one. A courier still connected goes back to the index at its last
+  position; one that disconnected stays `OFFLINE`. If Redis fails, the retry (or the app sending the
+  delivery again) finds the trip `DELIVERED` and only repeats the release.
+- **Retries.** A transient error is retried 5 times, waiting 100, 200, 400 and 800 ms, outside the worker,
+  so other couriers are not delayed. Then the message is acknowledged, logged at WARN and counted in
+  `mqtt_messages_total{kind="trip-events",result="error"}`. The limit is short on purpose: the client
+  acknowledges in arrival order and Mosquitto allows 20 unacknowledged messages per connection.
+- **Order between replicas.** A delivery processed before its pickup counts as transient: the retry finds
+  the trip `IN_TRANSIT`. If the pickup never arrives, the trip is not completed.
+- An invalid event, or one of an unknown trip or of another courier, is not retried.
+
+Known limits: if the merchant cancels an order that already has a courier, the trip stays active until
+BM-45. An event published while no replica is connected is lost, so the app must send it again.
 
 ## Contracts
 
 | Contract | Location |
 |---|---|
 | `OrderReadyForPickup` (consumed) | `libs/contracts/avro/order/OrderReadyForPickup.avsc` |
-| `CourierAssigned`, `DispatchFailed` (produced, topic `fleet-events`) | `libs/contracts/avro/fleet/` |
+| `CourierAssigned`, `TripStarted`, `TripCompleted`, `DispatchFailed` (produced, topic `fleet-events`) | `libs/contracts/avro/fleet/` |
 | MQTT topics and payloads | `libs/contracts/mqtt/topics.md` and `*.schema.json` |
 
 - The Avro structs are generated with `npx nx run fleet-dispatch-engine:generate` (avrogen).
@@ -109,7 +133,7 @@ index. Until `TripCompleted` exists (H3), each courier can take a single trip.
   `TestSchemasMatchContracts` fails if they drift from `libs/contracts/mqtt`; to refresh the copies:
   `$env:UPDATE_CONTRACTS = "1"; go test ./internal/adapters/mqtt/schema/`.
 
-MQTT subscriptions are shared (`$share/fleet-dispatch-engine/couriers/+/{status,telemetry,offer-responses}`),
+MQTT subscriptions are shared (`$share/fleet-dispatch-engine/couriers/+/{status,telemetry,offer-responses,trip-events}`),
 so each message is handled by one replica.
 
 ### Redis keys
@@ -117,7 +141,7 @@ so each message is handled by one replica.
 | Key | Type | Content |
 |---|---|---|
 | `fleet:geo:available` | GEO | `ONLINE` couriers only |
-| `fleet:courier:{id}` | HASH | `status`, `load`, `rating` (default 5.0), `lat`, `lon`, `lastSeen`; TTL 24 h |
+| `fleet:courier:{id}` | HASH | `status`, `load`, `trip` (active trip), `rating` (default 5.0), `lat`, `lon`, `lastSeen`; TTL 24 h |
 | `fleet:lock:courier:{id}` | STRING | trip id of the pending offer; `PX 20000`; released by compare-and-delete |
 
 The in-cluster Redis uses `allkeys-lru`. If it ever fills up, a lock or a position may be evicted
@@ -139,12 +163,12 @@ Same rule as order-command-service (BM-31):
   keep the trace, because the reaper and the offer responses run outside the original event. Each
   outbox row copies `order_id`, `correlation_id` and `causation_id` from its trip when it is
   appended. Values longer than 128 characters are dropped, so a bad header never blocks a partition.
-- **Kafka headers of `CourierAssigned` and `DispatchFailed`:** `eventId`, `eventType`, `tenantId`,
+- **Kafka headers of every `fleet-events` record:** `eventId`, `eventType`, `tenantId`,
   `orderId`, `correlationId` and `causationId` (the last three only when known; rows written before
   migration 2 carry none).
 - **INFO logs** (JSON, with `orderId`, `tripId`, `courierId`, `tenantId` and `correlationId`):
-  `offer published`, `offer accepted`, `offer rejected`, `offer expired`, `trip assigned` and
-  `trip failed: no courier available`. Duplicates, stale or late answers and deferred dispatches are
+  `offer published`, `offer accepted`, `offer rejected`, `offer expired`, `trip assigned`,
+  `trip started`, `trip completed` and `trip failed: no courier available`. Duplicates, stale or late answers and deferred dispatches are
   DEBUG (`LOG_LEVEL=DEBUG` shows them); warnings and startup lines are unchanged.
 
 ## Metrics
@@ -193,6 +217,8 @@ $env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
 go run ./cmd/courier-sim -couriers 20 -mode accept
 # Other modes: -mode reject | ignore | mixed (-accept-ratio 0.7 -reject-ratio 0.2)
 # Placement and pace: -center -0.1807,-78.4678 -radius-km 2 -telemetry-interval 5s -response-delay 200ms
+# After accepting, each courier drives to the pickup and to the drop-off (-leg-duration 15s each), reports
+# both and becomes available again. -stay-assigned accepts and never moves the trip.
 
 # Then move an order to READY_FOR_PICKUP in order-command-service (see its README).
 # Stop everything and delete the volumes
@@ -216,7 +242,11 @@ The integration tests (`//go:build integration`, names containing `Integration`)
 - the full HU-01 flow (offer in under 1 s, `CourierAssigned` read through the registry);
 - an expired offer moving to the second candidate;
 - `DispatchFailed` when there are no candidates;
-- a duplicate event creating a single trip.
+- a duplicate event creating a single trip;
+- a trip up to `DELIVERED`, a second trip of the same courier and a repeated delivery that does not free
+  it from the second one;
+- a disconnected courier staying `OFFLINE`, a resent delivery that completes the release and a delivery
+  processed before its pickup.
 
 ## Deployment (AWS Academy)
 

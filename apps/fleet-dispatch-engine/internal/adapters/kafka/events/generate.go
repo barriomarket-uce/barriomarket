@@ -5,4 +5,4 @@
 package events
 
 //go:generate go tool -modfile=../../../../tools.mod avrogen -pkg events -o order_events.gen.go -tags json:camel -encoders -fullschema ../../../../../../libs/contracts/avro/order/OrderReadyForPickup.avsc
-//go:generate go tool -modfile=../../../../tools.mod avrogen -pkg events -o fleet_events.gen.go -tags json:camel -encoders -fullschema ../../../../../../libs/contracts/avro/fleet/CourierAssigned.avsc ../../../../../../libs/contracts/avro/fleet/DispatchFailed.avsc
+//go:generate go tool -modfile=../../../../tools.mod avrogen -pkg events -o fleet_events.gen.go -tags json:camel -encoders -fullschema ../../../../../../libs/contracts/avro/fleet/CourierAssigned.avsc ../../../../../../libs/contracts/avro/fleet/DispatchFailed.avsc ../../../../../../libs/contracts/avro/fleet/TripStarted.avsc ../../../../../../libs/contracts/avro/fleet/TripCompleted.avsc

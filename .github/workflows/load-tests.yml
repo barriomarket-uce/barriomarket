@@ -2,7 +2,7 @@
 # Docker Compose stack (infra + apps profiles) with the courier simulator of fleet-dispatch-engine:
 #   load  k6 (infra/k6/order-dispatch-load.js) + dispatch and projection check
 #         (nx run e2e-tests:load-verify: fleet p99 < 1 s, order-query projection lag p95 < 500 ms),
-#         200 simulated couriers: without TripCompleted (H3) each courier takes a single trip
+#         200 simulated couriers: at least one per order, so no order waits for a delivery
 # "load" is a required check of the main branch protection.
 # Pushes to qa run the gate before the release PR is opened; workflow_dispatch runs it on any branch.
 name: Load Tests

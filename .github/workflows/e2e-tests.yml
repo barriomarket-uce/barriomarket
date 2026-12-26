@@ -1,6 +1,7 @@
 # Release gate for qa -> main, E2E part (BM-26, BM-36, docs/testing-strategy.md). Runs against the local
 # Docker Compose stack (infra + apps profiles) with the courier simulator of fleet-dispatch-engine:
-#   e2e   HU-01 end-to-end cases (nx run e2e-tests:e2e), 20 simulated couriers
+#   e2e   HU-01 end-to-end cases (nx run e2e-tests:e2e), 20 simulated couriers and
+#         one more alone in its own area, for the second trip of the same courier
 # "e2e" is a required check of the main branch protection.
 # Pushes to qa run the gate before the release PR is opened; workflow_dispatch runs it on any branch.
 name: E2E Tests
@@ -73,15 +74,20 @@ jobs:
       - name: Start the Compose stack
         run: $COMPOSE up -d --build --wait --wait-timeout 600
 
+      # Legs of 3 s, so a trip is delivered within the timeouts of the suite
       - name: Start courier-sim
-        run: bash .github/scripts/start-courier-sim.sh "$COURIERS" "$RUNNER_TEMP/courier-sim.log"
+        run: |
+          bash .github/scripts/start-courier-sim.sh "$COURIERS" "$RUNNER_TEMP/courier-sim.log" \
+            sim-courier apps/e2e-tests/dispatch-area.json 3s
+          bash .github/scripts/start-courier-sim.sh 1 "$RUNNER_TEMP/courier-sim-reuse.log" \
+            reuse-courier apps/e2e-tests/reuse-area.json 3s
 
       - name: E2E tests
         run: npx nx run e2e-tests:e2e
 
       - name: Collect logs
         if: always()
-        run: bash .github/scripts/collect-gate-logs.sh "$RUNNER_TEMP/gate-logs"
+        run: bash .github/scripts/collect-gate-logs.sh "$RUNNER_TEMP/gate-logs" "$RUNNER_TEMP/courier-sim.log" "$RUNNER_TEMP/courier-sim-reuse.log"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// TripStatus is the state of a delivery trip during dispatch.
+// TripStatus is the state of a delivery trip, from the search of a courier to the delivery.
 type TripStatus string
 
 const (
@@ -15,6 +15,10 @@ const (
 	TripProposed TripStatus = "PROPOSED"
 	// TripAssigned means a courier accepted the trip.
 	TripAssigned TripStatus = "ASSIGNED"
+	// TripInTransit means the courier picked the order up.
+	TripInTransit TripStatus = "IN_TRANSIT"
+	// TripDelivered means the courier delivered the order.
+	TripDelivered TripStatus = "DELIVERED"
 	// TripFailedNoCourier means no candidate accepted the trip.
 	TripFailedNoCourier TripStatus = "FAILED_NO_COURIER"
 	// TripCancelled means the order was cancelled during dispatch.
@@ -23,10 +27,12 @@ const (
 
 // transitions lists the allowed status changes. PROPOSED goes back to SEARCHING when the courier
 // rejects the offer or lets it expire, so the trip can be offered to the next candidate.
+// A trip IN_TRANSIT cannot be cancelled: the courier already has the order.
 var transitions = map[TripStatus][]TripStatus{
 	TripSearching: {TripProposed, TripFailedNoCourier, TripCancelled},
 	TripProposed:  {TripAssigned, TripSearching, TripFailedNoCourier, TripCancelled},
-	TripAssigned:  {TripCancelled},
+	TripAssigned:  {TripInTransit, TripCancelled},
+	TripInTransit: {TripDelivered},
 }
 
 // CanTransitionTo reports whether a trip in status s may move to next.
@@ -39,9 +45,9 @@ func (s TripStatus) CanTransitionTo(next TripStatus) bool {
 	return false
 }
 
-// Terminal reports whether no further dispatch work is possible for the status.
+// Terminal reports whether the status is final.
 func (s TripStatus) Terminal() bool {
-	return s == TripFailedNoCourier || s == TripCancelled
+	return s == TripFailedNoCourier || s == TripCancelled || s == TripDelivered
 }
 
 // Trip is the aggregate that tracks the assignment of one order to one courier.
@@ -52,7 +58,7 @@ type Trip struct {
 	Pickup         GeoPoint
 	Dropoff        GeoPoint
 	Status         TripStatus
-	CourierID      string // courier holding the offer (PROPOSED) or the trip (ASSIGNED)
+	CourierID      string // courier holding the offer (PROPOSED) or the trip (ASSIGNED onwards)
 	OfferExpiresAt time.Time
 	Version        int64
 	CreatedAt      time.Time
@@ -164,7 +170,39 @@ func (t *Trip) FailNoCourier(now time.Time) error {
 	return nil
 }
 
-// Cancel stops the dispatch of a trip that is not finished.
+// Start records that the assigned courier picked the order up. It returns
+// ErrTripEventAlreadyApplied when the pickup was applied before, and ErrTripEventTooEarly while the
+// acceptance of the same courier is not stored yet.
+func (t *Trip) Start(courierID string, now time.Time) error {
+	if t.CourierID != courierID {
+		return ErrNotAssignedCourier
+	}
+	switch t.Status {
+	case TripInTransit, TripDelivered:
+		return ErrTripEventAlreadyApplied
+	case TripProposed:
+		return ErrTripEventTooEarly
+	}
+	return t.moveTo(TripInTransit, now)
+}
+
+// Complete records that the assigned courier delivered the order. It returns
+// ErrTripEventAlreadyApplied when the delivery was applied before, and ErrTripEventTooEarly while
+// the pickup is not applied: a delivery without a pickup never completes the trip.
+func (t *Trip) Complete(courierID string, now time.Time) error {
+	if t.CourierID != courierID {
+		return ErrNotAssignedCourier
+	}
+	switch t.Status {
+	case TripDelivered:
+		return ErrTripEventAlreadyApplied
+	case TripProposed, TripAssigned:
+		return ErrTripEventTooEarly
+	}
+	return t.moveTo(TripDelivered, now)
+}
+
+// Cancel stops a trip that the courier has not picked up yet.
 func (t *Trip) Cancel(now time.Time) error {
 	return t.moveTo(TripCancelled, now)
 }

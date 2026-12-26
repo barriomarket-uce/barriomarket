@@ -6,7 +6,7 @@
 //   2. signs in the owner of the demo tenant with Cognito and lists, through Kong, the orders
 //      created since the start of the run (startedAt of the summary), waiting up to
 //      VERIFY_TIMEOUT_MS (60 s) until every completed flow is READY_FOR_PICKUP and settled
-//      (ASSIGNED or DispatchFailed);
+//      (with a courier: ASSIGNED, IN_TRANSIT or DELIVERED; or DispatchFailed);
 //   3. scrapes every pod of fleet-dispatch-engine (FLEET_METRICS_URLS) and of order-query-service
 //      (ORDER_QUERY_METRICS_URLS), comma-separated, and adds their histograms;
 //   4. applies PROD_LIMITS: dispatch p99 < 1 s, projection lag p95 < 500 ms, HTTP errors < 0.1 %

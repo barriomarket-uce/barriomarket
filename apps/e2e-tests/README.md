@@ -1,6 +1,6 @@
 # e2e-tests
 
-End-to-end and load verification of **HU-01** (order → courier assignment) and of tenant suspension
+End-to-end and load verification of **HU-01** (order → courier assignment → delivery) and of tenant suspension
 across several services running in Docker Compose: `order-command-service`, `order-query-service`,
 `auth-tenant-service`, Kafka + Apicurio, `fleet-dispatch-engine` and the courier simulator
 (`apps/fleet-dispatch-engine/cmd/courier-sim`). These checks are the release gate
@@ -35,7 +35,9 @@ the case started, so it does not depend on data written by other tests.
   `OrderCreated`, `OrderPaid`, `OrderAccepted` (`order-events`, same partition, in offset order) and
   `OrderReadyForPickup` (`order-ready-topic`) have increasing `orderVersion` and the tenant as key.
   Within the same 5 s, `GET /api/v1/orders/{id}` of `order-query-service` as the customer returns
-  `ASSIGNED` with the courier of the event (polled: the read model is eventually consistent), and
+  the courier of the event and its `assignedAt` (polled: the read model is eventually consistent). The
+  status can be `ASSIGNED`, `IN_TRANSIT` or `DELIVERED`, and `order-events` can already carry
+  `OrderInTransit` and `OrderDelivered`, in that order: it depends on the pace of the simulator. And
   another customer of the tenant gets `404`.
 - **(b) Cancellation:** the order is cancelled, `OrderCancelled` reaches `order-events`, and `ready`
   answers `409` with an RFC 9457 problem detail.
@@ -51,6 +53,11 @@ the case started, so it does not depend on data written by other tests.
 - **(f) Rejection:** a `TENANT_STAFF` rejects a paid order with a reason. `OrderRejected` reaches
   `order-events` with the reason, `GET /api/v1/orders/{id}` as the customer returns `REJECTED` with
   `rejectionReason` and `rejectedAt` (polled), and `acceptance` answers `409`.
+- **(g) Delivery:** an order goes from `CREATED` to `DELIVERED`. The customer reads every date in order and
+  the courier, and `CourierAssigned`, `TripStarted`, `TripCompleted`, `OrderInTransit` and
+  `OrderDelivered` appear once each with the `correlationId` of `OrderReadyForPickup`.
+- **(h) Second trip:** two orders in the reuse area, the second created once the first reads `DELIVERED`.
+  Both go to `reuse-courier-001`, the only courier there, in different trips.
 
 ## Identity
 
@@ -67,6 +74,10 @@ its couriers and where orders are picked up (E2E tests and `infra/k6/order-dispa
 center `-0.1807,-78.4678` (Quito) and a radius of 1.5 km. Any courier–pickup pair is at most 3 km
 apart, inside the search radius of `fleet-dispatch-engine` (`DISPATCH_RADIUS_KM`, 3 km). A unit test
 fails if the radius grows past 1.5 km.
+
+[`reuse-area.json`](reuse-area.json) is the area of case (h), about 13 km away and with a radius of
+0.5 km. A second courier-sim runs a single courier there. A unit test checks that no courier of one area
+can take an order of the other, so the case does not depend on which courier the engine prefers.
 
 ## Configuration
 
@@ -91,13 +102,19 @@ test, [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/).
 # 1. Stack: infrastructure and services, waiting until they are healthy
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait
 
-# 2. Courier simulator in a second console, placed in the shared dispatch area
-#    (20 couriers for E2E; 200 for the load test, one per order: without TripCompleted a courier
-#    takes a single trip)
+# 2. Courier simulator in a second console, placed in the shared dispatch area (20 couriers for E2E;
+#    200 for the load test, at least one per order, so no order waits for a delivery). Legs of 3 s keep
+#    the deliveries of the E2E suite within its timeouts.
 $area = Get-Content apps/e2e-tests/dispatch-area.json | ConvertFrom-Json
 $env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept `
-  -center "$($area.centerLat),$($area.centerLon)" -radius-km $area.radiusKm
+  -center "$($area.centerLat),$($area.centerLon)" -radius-km $area.radiusKm -leg-duration 3s
+
+#    In a third console, the only courier of the reuse area (E2E case h)
+$reuse = Get-Content apps/e2e-tests/reuse-area.json | ConvertFrom-Json
+$env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
+go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 1 -mode accept -prefix reuse-courier `
+  -center "$($reuse.centerLat),$($reuse.centerLon)" -radius-km $reuse.radiusKm -leg-duration 3s
 
 # 3a. E2E
 npx nx run e2e-tests:e2e
@@ -122,5 +139,5 @@ If the console sets `NoDefaultCurrentDirectoryInExePath`, remove it before runni
 (`Remove-Item Env:NoDefaultCurrentDirectoryInExePath`): the Maven plugin needs it unset to compute
 the project graph.
 
-Run the load test on a fresh stack (`down -v`, then `up`): every courier that accepted an order
-stays `BUSY`, so a second run needs new couriers or a clean database and Redis.
+Run the load test on a fresh stack (`down -v`, then `up`), so the histograms and the couriers hold nothing
+of a previous run.

@@ -93,7 +93,7 @@ func startEngine(ctx context.Context, cfg config, log *slog.Logger) (_ *engine, 
 	presence := app.NewPresenceService(geo, system.Clock{})
 
 	// ---- Inbound adapters
-	if err := e.mqtt.Start(ctx, mqtt.Handlers{Presence: presence, Responses: dispatch}); err != nil {
+	if err := e.mqtt.Start(ctx, mqtt.Handlers{Presence: presence, Responses: dispatch, TripEvents: dispatch}); err != nil {
 		return nil, err
 	}
 	e.server = httpserver.New(cfg.HTTPAddr, e.registry, []httpserver.Check{
