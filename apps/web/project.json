@@ -14,7 +14,7 @@
       "executor": "nx:run-commands",
       "cache": true,
       "inputs": ["default"],
-      "options": { "cwd": "{projectRoot}", "command": "tsc --noEmit --incremental false" }
+      "options": { "cwd": "{projectRoot}", "command": "tsc -p tsconfig.typecheck.json --noEmit --incremental false" }
     },
     "test": {
       "executor": "nx:run-commands",

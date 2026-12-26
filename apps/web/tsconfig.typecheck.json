@@ -1,0 +1,7 @@
+{
+  // Without the files that "next build" rewrites: both targets run in parallel, and the build
+  // checks those files itself
+  "extends": "./tsconfig.json",
+  "include": ["globals.d.ts", "**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "out", ".next", "next-env.d.ts"]
+}
