@@ -73,4 +73,11 @@ jobs:
         with:
           main-branch-name: ${{ github.base_ref || github.ref_name }}
 
+      # buf breaking against the base branch (pull request) or the last successful commit (push). buf lint
+      # is part of the lint target of contracts-proto.
+      - name: Breaking changes of the gRPC contracts
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || env.NX_BASE }}
+        run: node libs/contracts/proto/scripts/check-breaking.mjs "$BASE_REF"
+
       - run: npx nx affected -t lint build --parallel=3 --configuration=ci $NX_SKIP_CACHE_FLAG

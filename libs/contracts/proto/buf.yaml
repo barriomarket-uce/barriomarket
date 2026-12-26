@@ -1,0 +1,9 @@
+# gRPC contracts of the platform. Lint runs in the lint target of the Nx project contracts-proto;
+# breaking changes are checked in CI against the base branch (scripts/check-breaking.mjs).
+version: v2
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

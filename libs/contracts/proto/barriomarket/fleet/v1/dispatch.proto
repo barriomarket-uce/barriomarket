@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package barriomarket.fleet.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "DispatchProto";
+option java_package = "ec.barriomarket.contracts.fleet.v1";
+
+// DispatchService exposes the Fleet & Routing context to Core Order. Couriers are assigned through
+// Kafka (order-ready-topic); this service covers what the caller needs an answer for right away.
+//
+// An order has at most one trip, so requests identify it by order. A trip of another tenant is
+// NOT_FOUND, and empty or too long ids are INVALID_ARGUMENT.
+service DispatchService {
+  // Returns the trip of an order. NOT_FOUND when the order has no trip, even if it was cancelled
+  // before the trip existed.
+  rpc GetTrip(GetTripRequest) returns (GetTripResponse);
+
+  // Stops the trip of an order and frees its courier. It is idempotent.
+  //
+  // UNAVAILABLE means that the result is not confirmed: the trip may already be cancelled with the
+  // courier still to be freed, and calling again completes it.
+  rpc CancelTrip(CancelTripRequest) returns (CancelTripResponse);
+}
+
+// Point in WGS84 degrees.
+message GeoPoint {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+enum TripStatus {
+  // AT_PICKUP of the reference design: the engine has no such step.
+  reserved 4;
+  reserved "TRIP_STATUS_AT_PICKUP";
+
+  TRIP_STATUS_UNSPECIFIED = 0;
+  TRIP_STATUS_SEARCHING = 1;
+  TRIP_STATUS_PROPOSED = 2;
+  TRIP_STATUS_ASSIGNED = 3;
+  TRIP_STATUS_IN_TRANSIT = 5;
+  TRIP_STATUS_DELIVERED = 6;
+  TRIP_STATUS_CANCELLED = 7;
+  TRIP_STATUS_FAILED_NO_COURIER = 8;
+}
+
+message Trip {
+  string trip_id = 1;
+  string order_id = 2;
+  string tenant_id = 3;
+  // Courier that holds the offer (PROPOSED) or the trip (ASSIGNED onwards). A cancelled trip keeps
+  // the courier it had. Empty when there is none.
+  string courier_id = 4;
+  TripStatus status = 5;
+  GeoPoint pickup = 6;
+  GeoPoint dropoff = 7;
+  // 8 and 9 are free for the last known position and the ETA. They are not marked as reserved,
+  // because taking a reservation back is a breaking change.
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message GetTripRequest {
+  string order_id = 1;
+  string tenant_id = 2;
+}
+
+message GetTripResponse {
+  Trip trip = 1;
+}
+
+message CancelTripRequest {
+  string order_id = 1;
+  string tenant_id = 2;
+}
+
+message CancelTripResponse {
+  // True when no courier will carry the order because of this call or a previous one, also when the
+  // trip did not exist yet. False when the trip had already left (IN_TRANSIT, DELIVERED) or had
+  // ended without a courier (FAILED_NO_COURIER).
+  bool cancelled = 1;
+  TripStatus final_status = 2;
+}
