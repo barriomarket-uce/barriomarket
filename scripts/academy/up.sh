@@ -420,8 +420,10 @@ else
       extra_values+=(-f infra/helm/values/academy/profile-full.yaml)
     fi
     if [[ "$app" == "auth-tenant-service" ]]; then
-      # Cognito pool of the persistent stack and the demo tenant of its seed users (Flyway placeholder)
-      extra_values+=(--set-string env.USER_POOL_ID="$USER_POOL_ID" --set-string env.DEMO_TENANT_ID="$DEMO_TENANT_ID")
+      # Cognito pool and bm-api client of the persistent stack (the client is public: GET /api/v1/config)
+      # and the demo tenant of its seed users (Flyway placeholder)
+      extra_values+=(--set-string env.USER_POOL_ID="$USER_POOL_ID" --set-string env.BM_API_CLIENT_ID="$BM_API_CLIENT_ID"
+        --set-string env.DEMO_TENANT_ID="$DEMO_TENANT_ID")
       SMOKE_TENANTS=1
     fi
     if [[ "$app" == "tracking-service" ]]; then

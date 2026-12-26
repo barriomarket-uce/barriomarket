@@ -52,10 +52,16 @@ public class OpenApiConfiguration {
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));
     }
 
-    /** Identity and correlation headers, resolved outside the controller signature, and the 403 response. */
+    /**
+     * Identity and correlation headers, resolved outside the controller signature, and the 403 response.
+     * The public configuration has none of them.
+     */
     @Bean
     OperationCustomizer identityHeaders() {
         return (operation, handlerMethod) -> {
+            if (handlerMethod.getBeanType() == PublicConfigController.class) {
+                return operation;
+            }
             operation
                     .addParametersItem(identityHeader(IdentityHeaders.TENANT_HEADER, 64, false, """
                             Tenant of the caller, from the claim tenant_id. Present for TENANT_OWNER and TENANT_STAFF; \
