@@ -1,0 +1,22 @@
+/* Also what is seen while the images of the map load, and when they do not */
+.frame {
+  width: 100%;
+  height: 100%;
+  background: #efe8df;
+  /* Leaflet uses z-index up to 1000 */
+  isolation: isolate;
+}
+
+.attribution {
+  padding: 2px 8px;
+  border-radius: var(--radius-chip);
+  background: var(--bg-glass);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .frame {
+    background: #241b17;
+  }
+}

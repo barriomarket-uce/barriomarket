@@ -2,8 +2,8 @@
 
 Web app of customers and merchants (REQ-03, ADR-015): Next.js 16 static export served by nginx, on the
 same address as the API, behind Kong. It has the base (BM-41): sign-in with Cognito, session, zones by
-role and the shared screens SHR-01, SHR-02, SHR-07 and SHR-08; and the zone of the customer (BM-42). The
-zone of the store comes with BM-43, and the live map with BM-48.
+role and the shared screens SHR-01, SHR-02, SHR-07 and SHR-08; and the zone of the customer (BM-42), with
+the live map of the delivery (BM-48). The zone of the store comes with BM-43.
 
 ## Routes
 
@@ -15,7 +15,8 @@ zone of the store comes with BM-43, and the live map with BM-48.
 | `/cliente/carrito` | `CUSTOMER` | CUS-08 |
 | `/cliente/confirmar` | `CUSTOMER` | CUS-09 |
 | `/cliente/pedidos` | `CUSTOMER` | CUS-14 |
-| `/cliente/pedido?id=<uuid>` | `CUSTOMER` | CUS-11 and CUS-12.m1 until the store answers, then CUS-15 |
+| `/cliente/pedido?id=<uuid>` | `CUSTOMER` | CUS-11 and CUS-12.m1 until the store answers, CUS-12 (the map) until the delivery, then CUS-15 |
+| `/cliente/pedido?id=<uuid>&vista=detalle` | `CUSTOMER` | CUS-15, also while there is a map |
 | `/comercio` | `TENANT_OWNER`, `TENANT_STAFF` | the session, until BM-43 |
 | `/acceso-denegado` | any session | SHR-08. The only screen of `COURIER` and `GLOBAL_ADMIN` |
 
@@ -30,7 +31,9 @@ src/config    GET /api/v1/config and the address of the server
 src/session   Cognito client, session, roles and zones
 src/api       the only HTTP client of the API
 src/shop      demonstration catalog, money in cents, cart and checkout
-src/orders    order, status map, periodic reads, cancellation and history; BM-43 and BM-48 use it too
+src/orders    order, status map, periodic reads, cancellation and history; BM-43 uses it too
+src/tracking  live position of the courier (WebSocket) and the saved route, without React
+src/map       the map of an order, with Leaflet, and where its images come from
 src/customer  screens of the customer
 src/ui        shared screens and components; texts in Spanish
 src/app       routes
@@ -55,11 +58,29 @@ e2e           Playwright
 - The catalog, the addresses and the payment are for demonstration, and the screens say so. Nothing else
   is simulated: the orders are real, and their totals are the ones of the server.
 - The cart lives in `sessionStorage`, by user, and signing out empties it. Only a 201 empties it at the
-  checkout.
+  checkout, and takes out only what was ordered.
 - `POST /orders` has no idempotency key. The app sends it once and never repeats it by itself; without an
   answer, it sends the customer to the list of orders. A reload during the request loses the answer.
 - An open order is read every 5 s while the page is visible. `src/orders/order-status.ts` is the only place
   that knows what each status means.
+
+## Live map
+
+- `TrackingFeed` follows [`tracking.md`](../../libs/contracts/ws/tracking.md): a ticket by REST, then a
+  WebSocket with the ticket next to the subprotocol. The ticket is never in an address, a log or a storage.
+  One connection at a time, only for an order `IN_TRANSIT` and while the page is visible.
+- The WebSocket only gives positions. The status always comes from the periodic reads of the order.
+- "Live" depends on the positions, not on the connection: after a cut, or 30 s without a new position,
+  "Actualizando…" and the grey courier stay until a position arrives that is later than the last known.
+- Each new connection waits longer, up to 30 s, and half of the wait is at random. Only a new position makes
+  it short again.
+- On opening, and after each connection, `GET /track` completes the route.
+- `src/map/tiles.ts` is the only place with the address of the images, their attribution and their referrer.
+  To use another provider, change that file and `img-src` in `nginx/nginx.conf`, and build a new image. The
+  [policy of OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/) asks for the attribution
+  in sight and forbids loading images in advance.
+- Leaflet loads only with the page of the order. `scripts/check-build.mjs` fails if another page can load it.
+- Without the images, the store, the destination, the route and the courier stay on a plain background.
 
 ## Session
 
@@ -103,6 +124,24 @@ node apps/web/scripts/order.mjs ready $id
 node apps/web/scripts/order.mjs reject $id 'Se nos acabó el pan'   # only a paid order
 ```
 
+### See a courier on the map
+
+`courier-sim` plays the couriers. In a second PowerShell, from the repository root (needs Go), three of them
+near the store of the demonstration, with a minute to the store and another to the customer, and a position
+every 2 s. The credentials are the ones of the Mosquitto of Docker Compose:
+
+```powershell
+$env:MQTT_USERNAME = 'bm-dev'; $env:MQTT_PASSWORD = 'dev_mqtt'
+go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 3 -mode accept -prefix dev-courier `
+  -center "-0.1822,-78.4702" -radius-km 0.5 -leg-duration 60s -telemetry-interval 2s
+```
+
+Wait for `connected=3`. Then buy as `demo-customer` and take the order to `ready` with the script above:
+`pay`, `accept`, `ready`. The screen shows "Buscando repartidor…", "Un repartidor va a la tienda" for a
+minute, the courier on the map for another one, and "Entregado". Ctrl+C stops the simulator.
+
+To see "Actualizando…", stop the simulator during the trip and wait 30 s, or set the browser offline.
+
 To see changes at once, with the stack running:
 
 ```powershell
@@ -118,10 +157,23 @@ Open http://localhost:3000/servidor first and save `http://localhost:8088`. That
 Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
 npx nx run-many -t lint typecheck test build -p web
 npx playwright install chromium
-npx nx run web:e2e      # needs the web profile running
+npx nx run web:e2e      # needs the web profile and the simulator below
 ```
 
-Every Playwright test runs at 390x844 and at 1440x900, and fails if the CSP blocks something.
+Every Playwright test runs at 390x844 and at 1440x900, and fails if the CSP blocks something. The images of
+the map are always answered by the tests: they never reach OpenStreetMap.
+
+`e2e/live.spec.ts` is different: a real order, courier and WebSocket, once and in one size (project `live`).
+It uses the single courier of `apps/e2e-tests/tracking-area.json`, so do not run it at the same time as
+`e2e-tests:e2e`. Its simulator, in another PowerShell:
+
+```powershell
+$env:MQTT_USERNAME = 'bm-dev'; $env:MQTT_PASSWORD = 'dev_mqtt'
+go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 1 -mode accept -prefix tracking-courier `
+  -center "-0.05,-78.44" -radius-km 0.5 -leg-duration 10s -telemetry-interval 1s
+```
+
+Without it: `npx nx run web:e2e -- --project=mobile --project=desktop`.
 
 ## Image and deployment
 

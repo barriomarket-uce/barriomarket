@@ -68,6 +68,17 @@ test('403 does not end the session or renew the token', async () => {
   expect(cognito.refresh).not.toHaveBeenCalled();
 });
 
+test('a 503 says how long to wait, and the address of a WebSocket follows the server', async () => {
+  const failure = (retryAfter: string) => {
+    fetchFn.mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'Retry-After': retryAfter } }));
+    return expect(api.request('/api/v1/orders')).rejects;
+  };
+  await failure('2').toMatchObject({ status: 503, retryAfterMs: 2_000 });
+  await failure('soon').toMatchObject({ status: 503, retryAfterMs: undefined });
+  expect(api.webSocketUrl('/ws/v1/tracking')).toBe('ws://server.example/ws/v1/tracking');
+  expect(new ApiClient('https://server.example', session, fetchFn).webSocketUrl('/ws/v1/tracking')).toBe('wss://server.example/ws/v1/tracking');
+});
+
 test('other failures keep the session too', async () => {
   fetchFn.mockResolvedValueOnce(new Response(null, { status: 503 }));
   await expect(api.request('/api/v1/orders')).rejects.toEqual(new HttpError(503));

@@ -1,0 +1,210 @@
+/* The map takes the whole screen, and everything else is over it, in one column: so nothing covers the attribution */
+.screen {
+  position: relative;
+  flex: none;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.map,
+.over {
+  position: absolute;
+  inset: 0;
+}
+
+.over {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 12px;
+  pointer-events: none;
+}
+
+.over a,
+.over button,
+.sheet,
+.title {
+  pointer-events: auto;
+}
+
+.glass {
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: var(--bg-glass);
+  box-shadow: var(--shadow-3);
+  color: var(--text-primary);
+  backdrop-filter: blur(16px);
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 4px;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  border-radius: 14px;
+}
+
+.title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 16px;
+}
+
+.number {
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.connection {
+  display: flex;
+  justify-content: center;
+}
+
+.pill {
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tools {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: auto;
+  padding: 0 4px;
+}
+
+.tools > a {
+  margin-left: auto;
+}
+
+.center {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--size-touch-min);
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sheet {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  overflow-y: auto;
+  border-radius: var(--radius-sheet);
+}
+
+.text {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.seen {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.step {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.step::before {
+  display: block;
+  height: 6px;
+  margin-bottom: 6px;
+  border-radius: 3px;
+  background: var(--border-strong);
+  content: '';
+}
+
+.done::before {
+  background: var(--feedback-success);
+}
+
+.now {
+  color: var(--text-link);
+}
+
+.now::before {
+  background: var(--brand-primary);
+}
+
+@media (prefers-color-scheme: dark) {
+  .glass {
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+}
+
+@media (min-width: 1024px) {
+  .screen {
+    height: calc(100dvh - 72px);
+  }
+
+  .over {
+    display: grid;
+    grid-template: 'none top' auto 'tools sheet' 1fr / 1fr 400px;
+    padding: 24px;
+  }
+
+  .top {
+    grid-area: top;
+    padding: 0;
+  }
+
+  .tools {
+    grid-area: tools;
+    align-self: end;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0;
+  }
+
+  .tools > a {
+    margin-left: 0;
+  }
+
+  .sheet {
+    grid-area: sheet;
+    align-self: start;
+    max-height: 100%;
+  }
+}

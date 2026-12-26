@@ -1,3 +1,4 @@
+import type { GeoPoint } from '../shop/catalog';
 import { type Cents, parseAmount } from '../shop/money';
 
 export interface OrderLine {
@@ -31,6 +32,11 @@ export interface Order {
   deliveryFee: Cents;
   discount: Cents;
   total: Cents;
+  /** Where the store is. Missing while the read side does not know it */
+  pickup?: GeoPoint;
+  dropoff?: GeoPoint;
+  /** The last search ended without a courier. It does not change the status */
+  dispatchFailed: boolean;
   cancellationReason?: string;
   rejectionReason?: string;
   dates: Partial<Record<Moment, Date>>;
@@ -55,6 +61,13 @@ export function shortNumber(id: string): string {
 
 export function unitsOf(order: Order): number {
   return order.lines.reduce((sum, { quantity }) => sum + quantity, 0);
+}
+
+/** A point of the map, or undefined when it is not one. */
+export function parsePoint(value: unknown): GeoPoint | undefined {
+  const { lat, lon } = (value ?? {}) as Partial<Record<keyof GeoPoint, unknown>>;
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return undefined;
+  return { lat, lon };
 }
 
 export function parseOrder(value: unknown): Order {
@@ -84,6 +97,9 @@ export function parseOrder(value: unknown): Order {
       deliveryFee: parseAmount(String(raw['deliveryFee'])),
       discount: parseAmount(String(raw['discount'])),
       total: parseAmount(String(raw['total'])),
+      pickup: parsePoint(raw['pickup']),
+      dropoff: parsePoint(raw['dropoff']),
+      dispatchFailed: typeof raw['dispatchFailure'] === 'object' && raw['dispatchFailure'] !== null,
       cancellationReason: text('cancellationReason'),
       rejectionReason: text('rejectionReason'),
       dates,

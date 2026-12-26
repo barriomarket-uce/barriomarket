@@ -13,12 +13,14 @@ import { TopBar } from '../ui/top-bar';
 import { CancelDialog, CANCELLATION_MESSAGES } from './cancel-dialog';
 import { useCustomer } from './customer';
 import { OrderDetail } from './order-detail';
+import { OrderTracking } from './order-tracking';
+import { orderView } from './order-view';
 import { OrderWaiting } from './order-waiting';
 import page from './page.module.css';
 import { ORDERS_PATH } from './paths';
 
-/** Follows an order while the screen is open and chooses the view of its status: CUS-11 or CUS-15. */
-export function OrderScreen({ id }: { id: string }) {
+/** Follows an order while the screen is open and chooses the view of its status: CUS-11, CUS-12 or CUS-15. */
+export function OrderScreen({ id, detail = false }: { id: string; detail?: boolean }) {
   const { orders } = useCustomer();
   const [{ watcher, cancellation }] = useState(() => {
     const watcher = new OrderWatcher((signal) => orders.get(id, signal));
@@ -80,17 +82,16 @@ export function OrderScreen({ id }: { id: string }) {
     </>
   );
 
+  const view = orderView(order.status, detail);
   return (
-    <main className={page.screen}>
+    <main className={view === 'map' ? undefined : page.screen}>
       {/* It says each change once: the text is the same while the status is */}
       <p className="visually-hidden" aria-live="polite">
         {announcement}
       </p>
-      {phase === 'waiting' ? (
-        <OrderWaiting order={order} notices={notices} cancelling={isCancelling} onCancel={ask} />
-      ) : (
-        <OrderDetail order={order} notices={notices} />
-      )}
+      {view === 'waiting' && <OrderWaiting order={order} notices={notices} cancelling={isCancelling} onCancel={ask} />}
+      {view === 'map' && <OrderTracking order={order} notices={notices} refresh={() => watcher.refresh()} />}
+      {view === 'detail' && <OrderDetail order={order} notices={notices} />}
       {asking && !isCancelling && phase !== 'final' && (
         <CancelDialog
           cancellation={cancellation}

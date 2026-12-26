@@ -1,4 +1,4 @@
-import type { Moment } from './order';
+import type { Moment, Order } from './order';
 
 /** Colours of the design: --status-<tone>-bg and --status-<tone>-fg of tokens.css. */
 export type StatusTone = 'pending' | 'preparing' | 'ready' | 'transit' | 'delivered' | 'cancelled';
@@ -37,6 +37,24 @@ export function statusView(status: string): StatusView {
 /** A customer cancels only until the store accepts (order-command-service decides). */
 export function isCancellableByCustomer(status: string): boolean {
   return statusView(status).phase === 'waiting';
+}
+
+/** The steps of the delivery, as the customer sees them. */
+export const DELIVERY_STEPS = ['Aceptado', 'Preparado', 'En camino', 'Entregado'] as const;
+
+/** The last step that an order on its way to the customer has reached. */
+const REACHED: Record<string, number> = { ACCEPTED: 0, READY_FOR_PICKUP: 1, ASSIGNED: 1, IN_TRANSIT: 2 };
+
+/** Position in DELIVERY_STEPS. Undefined before the store accepts, once it is over, and for a status that is not known. */
+export function deliveryStep(status: string): number | undefined {
+  return Object.hasOwn(REACHED, status) ? REACHED[status] : undefined;
+}
+
+/** What happens until the courier picks the order up. */
+export function preparationText({ status, dispatchFailed }: Pick<Order, 'status' | 'dispatchFailed'>): string {
+  if (status === 'ACCEPTED') return 'La tienda está preparando tu pedido';
+  if (status === 'ASSIGNED') return 'Un repartidor va a la tienda';
+  return dispatchFailed ? 'Todavía no hay un repartidor disponible' : 'Buscando repartidor…';
 }
 
 export const MOMENT_NAMES: Record<Moment, string> = {

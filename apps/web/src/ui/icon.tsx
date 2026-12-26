@@ -54,6 +54,12 @@ const PATHS = {
       <circle cx="12" cy="10" r="2.5" />
     </>
   ),
+  locate: (
+    <>
+      <circle cx="12" cy="12" r="6" />
+      <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+    </>
+  ),
   card: (
     <>
       <rect x="3" y="6" width="18" height="13" rx="2" />

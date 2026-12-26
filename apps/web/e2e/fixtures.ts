@@ -1,4 +1,4 @@
-import { type Page, test as base } from '@playwright/test';
+import { type Page, type Request, test as base } from '@playwright/test';
 
 /** Password of the development issuer (deploy/compose/docker-compose.yml). */
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'barrio-local-1';
@@ -14,8 +14,27 @@ export async function signIn(page: Page, username: string, path = '/login'): Pro
   await fillSignIn(page, username);
 }
 
-/** Every test fails when the browser blocks something because of the CSP, or when the page throws. */
-export const test = base.extend<{ cleanPage: void }>({
+/** One pixel, that Leaflet stretches: enough for the page to have its map */
+const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+export const TILES = 'https://tile.openstreetmap.org/**';
+
+/**
+ * Every test fails when the browser blocks something because of the CSP, or when the page throws. The images of
+ * the map are always answered here: the tests never ask OpenStreetMap for them.
+ */
+export const test = base.extend<{ cleanPage: void; tiles: Request[] }>({
+  /** The images that the page asked for */
+  tiles: [
+    async ({ page }, use) => {
+      const requests: Request[] = [];
+      await page.route(TILES, async (route) => {
+        requests.push(route.request());
+        await route.fulfill({ contentType: 'image/png', body: TILE });
+      });
+      await use(requests);
+    },
+    { auto: true },
+  ],
   cleanPage: [
     async ({ page }, use) => {
       const problems: string[] = [];

@@ -8,6 +8,17 @@
   padding-bottom: var(--size-bottomnav-mobile);
 }
 
+/* The map of an order takes the whole phone, and has its own way back */
+@media (max-width: 1023.98px) {
+  .withNavigation:has([data-full-map]) {
+    padding-bottom: 0;
+  }
+
+  .withNavigation:has([data-full-map]) .header {
+    display: none;
+  }
+}
+
 .header {
   position: fixed;
   right: 0;

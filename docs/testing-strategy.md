@@ -66,8 +66,11 @@ Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offse
 
 ### Web por Kong (BM-41)
 
-`nx run web:e2e` prueba la web con Playwright y Chromium contra el perfil `web` de Compose: la imagen de producción detrás de un Kong con las rutas del clúster. Corre en el mismo job, después de la E2E de servicios, que sigue sin pasar por Kong. Cada caso se ejecuta a 390×844 y a 1440×900 y falla si la CSP bloquea algo.
+`nx run web:e2e` prueba la web con Playwright y Chromium contra el perfil `web` de Compose: la imagen de producción detrás de un Kong con las rutas del clúster. Corre en el mismo job, después de la E2E de servicios, que sigue sin pasar por Kong. Cada caso se ejecuta a 390×844 y a 1440×900 y falla si la CSP bloquea algo. La excepción es `live.spec.ts`, que corre una vez.
 
+- **Mapa en vivo (BM-48, `tracking.spec.ts`):** con pedido, tickets y WebSocket simulados: el repartidor se mueve y la pantalla pasa sola a "Entregado"; un corte muestra "Actualizando…", pide otro ticket y solo una posición nueva lo quita; sin imágenes del mapa el seguimiento continúa; antes de IN_TRANSIT no se pide ticket; recargar conserva el recorrido; en camino no existe "Cancelar"; axe en claro y oscuro.
+- **Entrega real (BM-48, `live.spec.ts`):** pedido, asignación, MQTT, WebSocket y recorrido de verdad por Kong. Usa la zona de seguimiento de la E2E de servicios, que tiene un solo repartidor: por eso es una sola prueba, en un solo tamaño y después de esa suite. Tarda unos 24 s.
+- **OpenStreetMap:** ninguna prueba lo llama. Los fixtures responden las imágenes y, además, Chromium no puede resolver ese dominio.
 - **Roles:** el cliente ve `/cliente` y recibe "Acceso denegado" en `/comercio`; dueño y personal, al revés; el repartidor solo ve la explicación.
 - **Sesión:** recargar la mantiene, salir la termina y revoca el refresh token, y tras el login se vuelve a la ruta pedida solo si es interna y del rol.
 - **Origen sin HTTPS:** login desde `http://barriomarket.test` con `isSecureContext` en `false`, como con el NLB.

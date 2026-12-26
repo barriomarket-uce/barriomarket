@@ -69,7 +69,7 @@ describe('cart', () => {
     expect(cart.getState()).toEqual([{ productId: 'SKU-CAFE', quantity: 1 }]);
     undo();
     expect(cart.getState()).toEqual(before);
-    cart.clear();
+    cart.remove();
     expect(stored()).toBeNull();
   });
 
@@ -138,6 +138,31 @@ describe('checkout', () => {
     expect(cart.getState()).toEqual([]);
     checkout.open();
     expect(checkout.getState()).toEqual({ status: 'idle' });
+  });
+
+  test('what was added while the order was on its way stays in the cart', async () => {
+    cart.add('SKU-CAFE', 3);
+    let answer: (id: string) => void = () => undefined;
+    const checkout = new Checkout(() => new Promise<string>((resolve) => (answer = resolve)), cart);
+    const sent = checkout.submit(order());
+    cart.add('SKU-PAN-YUCA');
+    cart.setQuantity('SKU-CAFE', 1);
+    cart.add('SKU-QUESADILLA', 2);
+    answer('id-1');
+    await sent;
+    expect(cart.getState()).toEqual([{ productId: 'SKU-PAN-YUCA', quantity: 1 }, { productId: 'SKU-QUESADILLA', quantity: 2 }]);
+    expect(new Cart(sessionStorage, 'ana').getState()).toEqual(cart.getState());
+  });
+
+  test('an answer that arrives after signing out leaves no cart', async () => {
+    let answer: (id: string) => void = () => undefined;
+    const checkout = new Checkout(() => new Promise<string>((resolve) => (answer = resolve)), cart);
+    const sent = checkout.submit(order());
+    cart.add('SKU-CAFE');
+    forgetCarts(sessionStorage);
+    answer('id-1');
+    await sent;
+    expect(sessionStorage).toHaveLength(0);
   });
 
   test('without an answer it keeps the cart, does not repeat and does not forget the warning', async () => {

@@ -7,6 +7,12 @@ export interface ApiRequest extends Omit<RequestInit, 'headers' | 'body'> {
   body?: string;
 }
 
+/** The services answer in seconds. */
+function retryAfterMs(response: Response): number | undefined {
+  const seconds = response.headers.get('Retry-After') ?? '';
+  return /^\d{1,4}$/.test(seconds) ? Number(seconds) * 1_000 : undefined;
+}
+
 /** The only way to call the API: it adds the access token and deals with 401 and 403. */
 export class ApiClient {
   constructor(
@@ -29,8 +35,13 @@ export class ApiClient {
       }
     }
     if (response.status === 403) throw new ForbiddenError();
-    if (!response.ok) throw new HttpError(response.status);
+    if (!response.ok) throw new HttpError(response.status, retryAfterMs(response));
     return response;
+  }
+
+  /** Address of a WebSocket of the same server. The access token never goes there. */
+  webSocketUrl(path: string): string {
+    return `${this.server.replace(/^http/, 'ws')}${path}`;
   }
 
   private sendWith(token: string, path: string, init: ApiRequest): Promise<Response> {
