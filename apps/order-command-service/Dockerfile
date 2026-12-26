@@ -29,7 +29,10 @@ RUN --mount=type=cache,target=/root/.m2 \
       extract --layers --launcher --destination /out
 
 FROM eclipse-temurin:21.0.13.1_2-jre-alpine
-RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app -h /app app
+# gcompat: glibc loader for the native library of snappy-java, which decompresses fleet-events
+# (fleet-dispatch-engine produces it with Snappy); without it the consumer cannot read the topic on musl
+RUN apk add --no-cache gcompat \
+ && addgroup -S -g 10001 app && adduser -S -u 10001 -G app -h /app app
 WORKDIR /app
 # Least to most frequently changed layers
 COPY --from=build /out/dependencies/ ./
