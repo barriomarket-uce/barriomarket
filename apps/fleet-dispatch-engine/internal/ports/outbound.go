@@ -12,7 +12,7 @@ import (
 var ErrTripNotFound = errors.New("trip not found")
 
 // ErrCourierHasActiveTrip is returned by TripRepository.Update when the courier already holds an
-// assigned trip (one active trip per courier, enforced by a unique index).
+// active trip (one active trip per courier, enforced by a unique index).
 var ErrCourierHasActiveTrip = errors.New("courier already has an active trip")
 
 // ErrConcurrentUpdate is returned by TripRepository.Update when the stored version changed.
@@ -38,9 +38,13 @@ type CourierStore interface {
 	// UpdatePosition indexes the position only while the courier is ONLINE and reports whether it
 	// was indexed.
 	UpdatePosition(ctx context.Context, courierID string, position domain.GeoPoint, at time.Time) (bool, error)
-	// MarkAssigned increments the load, sets the courier BUSY, removes it from the index and
-	// releases the lock held by tripID.
+	// MarkAssigned records tripID as the active trip of the courier, sets it BUSY unless it is
+	// OFFLINE, removes it from the index and releases the lock held by tripID. It is idempotent.
 	MarkAssigned(ctx context.Context, courierID, tripID string) error
+	// ReleaseCourier frees the courier only if tripID is still its active trip, so a repeated or
+	// late delivery never frees a courier that holds another trip. A connected courier can receive
+	// offers again; an OFFLINE courier stays OFFLINE.
+	ReleaseCourier(ctx context.Context, courierID, tripID string) error
 }
 
 // OfferMessage is the payload sent to a courier.
@@ -82,7 +86,7 @@ type TripRepository interface {
 	SaveOffer(ctx context.Context, offer domain.Offer) error
 	// Offer returns the offer made to a courier for a trip.
 	Offer(ctx context.Context, tripID, courierID string) (domain.Offer, error)
-	// ActiveTrips counts the trips assigned to a courier.
+	// ActiveTrips counts the active trips of a courier (ASSIGNED and IN_TRANSIT).
 	ActiveTrips(ctx context.Context, courierID string) (int, error)
 }
 

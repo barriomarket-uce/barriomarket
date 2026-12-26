@@ -23,10 +23,11 @@ const (
 	Status        Name = "status"
 	Offer         Name = "offer"
 	OfferResponse Name = "offer-response"
+	TripEvent     Name = "trip-event"
 )
 
 // All lists the schemas of libs/contracts/mqtt.
-var All = []Name{Telemetry, Status, Offer, OfferResponse}
+var All = []Name{Telemetry, Status, Offer, OfferResponse, TripEvent}
 
 // FileName returns the contract file of a schema.
 func (n Name) FileName() string { return string(n) + ".schema.json" }

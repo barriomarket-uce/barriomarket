@@ -45,7 +45,7 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	if err := env.pool.QueryRow(ctx, "SELECT version, dirty FROM fleet.schema_migrations").Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 || dirty {
+	if version != 3 || dirty {
 		t.Fatalf("schema_migrations version=%d dirty=%v", version, dirty)
 	}
 	rows, err := env.pool.Query(ctx, `SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'fleet' ORDER BY 1`)
@@ -67,7 +67,7 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	}
 
 	// Migrations are idempotent: a second run (another replica) changes nothing.
-	if v, err := postgres.Migrate(env.db); err != nil || v != 2 {
+	if v, err := postgres.Migrate(env.db); err != nil || v != 3 {
 		t.Fatalf("second migration: version %d err %v", v, err)
 	}
 
@@ -128,6 +128,37 @@ func TestIntegrationMigrationsAndRepository(t *testing.T) {
 	}
 	if n, err := repo.ActiveTrips(ctx, courier); err != nil || n != 1 {
 		t.Fatalf("active trips %d %v", n, err)
+	}
+
+	// A trip in transit is still active; a delivered one frees the courier.
+	advance := func(t *testing.T, step func(*domain.Trip) error) {
+		t.Helper()
+		if err := repo.WithinTx(ctx, func(ctx context.Context) error {
+			locked, _, err := repo.Get(ctx, trip.ID)
+			if err != nil {
+				return err
+			}
+			if err := step(locked); err != nil {
+				return err
+			}
+			return repo.Update(ctx, locked)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	advance(t, func(tr *domain.Trip) error { return tr.Start(courier, now) })
+	if err := assign(t, second); !errors.Is(err, ports.ErrCourierHasActiveTrip) {
+		t.Fatalf("second active trip while the first is in transit: %v", err)
+	}
+	if n, err := repo.ActiveTrips(ctx, courier); err != nil || n != 1 {
+		t.Fatalf("active trips in transit %d %v", n, err)
+	}
+	advance(t, func(tr *domain.Trip) error { return tr.Complete(courier, now) })
+	if n, err := repo.ActiveTrips(ctx, courier); err != nil || n != 0 {
+		t.Fatalf("active trips after the delivery %d %v", n, err)
+	}
+	if err := assign(t, second); err != nil {
+		t.Fatalf("trip after the delivery: %v", err)
 	}
 }
 
@@ -378,6 +409,20 @@ func (e *itEnv) awaitFleetRecord(t *testing.T, orderID, eventType string, timeou
 			switch eventType {
 			case "CourierAssigned":
 				v := &events.CourierAssigned{}
+				target = v
+				if err := e.serde.Decode(ctx, rec.Value, v); err != nil {
+					t.Fatal(err)
+				}
+				got = v.OrderID
+			case "TripStarted":
+				v := &events.TripStarted{}
+				target = v
+				if err := e.serde.Decode(ctx, rec.Value, v); err != nil {
+					t.Fatal(err)
+				}
+				got = v.OrderID
+			case "TripCompleted":
+				v := &events.TripCompleted{}
 				target = v
 				if err := e.serde.Decode(ctx, rec.Value, v); err != nil {
 					t.Fatal(err)

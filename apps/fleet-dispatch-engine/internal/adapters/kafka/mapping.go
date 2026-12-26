@@ -10,7 +10,7 @@ import (
 	"github.com/barriomarket/fleet-dispatch-engine/internal/domain"
 )
 
-// FleetEventsTopic carries CourierAssigned and DispatchFailed, keyed by tenant id.
+// FleetEventsTopic carries CourierAssigned, TripStarted, TripCompleted and DispatchFailed, keyed by tenant id.
 const FleetEventsTopic = "fleet-events"
 
 // OrderReadyTopic carries OrderReadyForPickup from order-command-service.
@@ -24,6 +24,16 @@ func SerializeEvent(e domain.Event) (eventType, topic string, payload []byte, er
 	switch ev := e.(type) {
 	case domain.CourierAssigned:
 		record = &events.CourierAssigned{
+			EventID: ev.EventID, TripID: ev.TripID, OrderID: ev.OrderID, TenantID: ev.TenantID,
+			CourierID: ev.CourierID, OccurredAt: ev.OccurredAt.UTC(), Version: ev.Version,
+		}
+	case domain.TripStarted:
+		record = &events.TripStarted{
+			EventID: ev.EventID, TripID: ev.TripID, OrderID: ev.OrderID, TenantID: ev.TenantID,
+			CourierID: ev.CourierID, OccurredAt: ev.OccurredAt.UTC(), Version: ev.Version,
+		}
+	case domain.TripCompleted:
+		record = &events.TripCompleted{
 			EventID: ev.EventID, TripID: ev.TripID, OrderID: ev.OrderID, TenantID: ev.TenantID,
 			CourierID: ev.CourierID, OccurredAt: ev.OccurredAt.UTC(), Version: ev.Version,
 		}
@@ -51,6 +61,12 @@ func decodePayload(eventType string, payload []byte) (avro.Schema, any, error) {
 	switch eventType {
 	case "CourierAssigned":
 		r := &events.CourierAssigned{}
+		record, schema = r, r.Schema()
+	case "TripStarted":
+		r := &events.TripStarted{}
+		record, schema = r, r.Schema()
+	case "TripCompleted":
+		r := &events.TripCompleted{}
 		record, schema = r, r.Schema()
 	case "DispatchFailed":
 		r := &events.DispatchFailed{}

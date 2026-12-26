@@ -168,6 +168,32 @@ func TestSerializeEventRoundTrip(t *testing.T) {
 	if df := value.(*events.DispatchFailed); df.OffersMade != 3 || df.Reason != domain.ReasonNoCourierAvailable {
 		t.Fatalf("decoded %+v", df)
 	}
+
+	for _, e := range []domain.Event{
+		domain.TripStarted{EventID: "e3", TripID: "t1", OrderID: "o1", TenantID: "tn", CourierID: "c1", OccurredAt: now, Version: 3},
+		domain.TripCompleted{EventID: "e4", TripID: "t1", OrderID: "o1", TenantID: "tn", CourierID: "c1", OccurredAt: now, Version: 4},
+	} {
+		eventType, topic, payload, err := SerializeEvent(e)
+		if err != nil || topic != FleetEventsTopic || eventType != e.EventName() {
+			t.Fatalf("%s %s %v", eventType, topic, err)
+		}
+		_, value, err := decodePayload(eventType, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch got := value.(type) {
+		case *events.TripStarted:
+			if *got != (events.TripStarted{EventID: "e3", TripID: "t1", OrderID: "o1", TenantID: "tn", CourierID: "c1", OccurredAt: now, Version: 3}) {
+				t.Fatalf("decoded %+v", got)
+			}
+		case *events.TripCompleted:
+			if *got != (events.TripCompleted{EventID: "e4", TripID: "t1", OrderID: "o1", TenantID: "tn", CourierID: "c1", OccurredAt: now, Version: 4}) {
+				t.Fatalf("decoded %+v", got)
+			}
+		default:
+			t.Fatalf("decoded %T", value)
+		}
+	}
 	if _, _, err := decodePayload("Unknown", payload); err == nil {
 		t.Fatal("unknown event type accepted")
 	}

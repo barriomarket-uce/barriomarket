@@ -1,5 +1,5 @@
 // Package mqtt connects fleet-dispatch-engine to Mosquitto (MQTT 5): it publishes trip offers and
-// consumes courier status, telemetry and offer responses through shared subscriptions, so each
+// consumes courier status, telemetry, offer responses and trip events through shared subscriptions, so each
 // message reaches one replica. Topics and payloads are defined in libs/contracts/mqtt/topics.md.
 package mqtt
 
@@ -35,7 +35,17 @@ const (
 	kindStatus         = "status"
 	kindOffers         = "offers"
 	kindOfferResponses = "offer-responses"
+	kindTripEvents     = "trip-events"
 )
+
+// defaultTripEventBackoff is the wait before each retry of a failed trip event: 5 attempts and 1.5 s
+// of waiting in total. It must stay short. The acknowledgment is held meanwhile, paho sends
+// acknowledgments in the order of arrival, and the broker stops at its window of unacknowledged
+// messages (20 by default in Mosquitto): a long wait would hold the QoS 1 messages of every courier
+// connected through this replica.
+var defaultTripEventBackoff = []time.Duration{
+	100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond,
+}
 
 // OffersTopic is where the engine publishes the offers of a courier.
 func OffersTopic(courierID string) string { return "couriers/" + courierID + "/" + kindOffers }
@@ -47,12 +57,16 @@ type Config struct {
 	Password string
 	ClientID string // unique per replica; generated when empty
 	Workers  int    // handlers; messages of one courier always go to the same worker (ordering)
+	// TripEventBackoff is the wait before each retry of a failed trip event (default: 100, 200, 400
+	// and 800 ms).
+	TripEventBackoff []time.Duration
 }
 
 // Handlers are the use cases fed by the subscriptions.
 type Handlers struct {
-	Presence  ports.CourierPresenceUseCase
-	Responses ports.OfferResponseUseCase
+	Presence   ports.CourierPresenceUseCase
+	Responses  ports.OfferResponseUseCase
+	TripEvents ports.TripEventUseCase
 }
 
 type job struct {
@@ -87,6 +101,9 @@ func New(cfg Config, reg prometheus.Registerer, log *slog.Logger) (*Client, erro
 	}
 	if cfg.Workers <= 0 {
 		cfg.Workers = 16
+	}
+	if cfg.TripEventBackoff == nil {
+		cfg.TripEventBackoff = defaultTripEventBackoff
 	}
 	if cfg.ClientID == "" {
 		cfg.ClientID = defaultClientID()
@@ -177,7 +194,7 @@ func (c *Client) manager() *autopaho.ConnectionManager {
 	return c.cm
 }
 
-// Close disconnects and stops the workers after the queued messages are handled.
+// Close disconnects and stops the workers after the queued messages and the retries are handled.
 func (c *Client) Close(ctx context.Context) error {
 	cm := c.manager()
 	if cm == nil {
@@ -205,6 +222,7 @@ func (c *Client) subscribe(ctx context.Context, cm *autopaho.ConnectionManager) 
 		{Topic: "$share/" + ShareGroup + "/couriers/+/" + kindStatus, QoS: 1},
 		{Topic: "$share/" + ShareGroup + "/couriers/+/" + kindTelemetry, QoS: 0},
 		{Topic: "$share/" + ShareGroup + "/couriers/+/" + kindOfferResponses, QoS: 1},
+		{Topic: "$share/" + ShareGroup + "/couriers/+/" + kindTripEvents, QoS: 1},
 	}})
 	if err != nil {
 		c.log.Error("mqtt subscribe failed", "error", err)
@@ -252,25 +270,68 @@ func (c *Client) onPublish(pr paho.PublishReceived) (bool, error) {
 func (c *Client) work(ctx context.Context, q <-chan job) {
 	defer c.wg.Done()
 	for j := range q {
-		c.handle(ctx, j)
-		j.ack()
+		err := c.handle(ctx, j)
+		if j.kind == kindTripEvents && retryable(err) {
+			// Retried apart, so the worker keeps serving its other couriers. The order of the events
+			// of one trip does not depend on the queue: the trip itself rejects a delivery that
+			// arrives before the pickup.
+			c.wg.Add(1)
+			go c.retryTripEvent(ctx, j, err)
+			continue
+		}
+		c.finish(j, err)
 	}
 }
 
-func (c *Client) handle(ctx context.Context, j job) {
-	var err error
+// retryTripEvent repeats a failed trip event a bounded number of times and then acknowledges it. A
+// trip event is worth it because it is the only notice of the pickup or the delivery; the app may
+// also publish it again. The goroutines are bounded by the window of unacknowledged messages of the
+// broker.
+func (c *Client) retryTripEvent(ctx context.Context, j job, err error) {
+	defer c.wg.Done()
+	for _, wait := range c.cfg.TripEventBackoff {
+		c.log.Debug("trip event will be retried", "courierId", j.courierID, "wait", wait.String(), "error", err)
+		select {
+		case <-ctx.Done():
+			c.finish(j, err)
+			return
+		case <-time.After(wait):
+		}
+		if err = c.handle(ctx, j); !retryable(err) {
+			break
+		}
+	}
+	c.finish(j, err)
+}
+
+// retryable reports whether a failed message may succeed later: anything but an invalid message.
+func retryable(err error) bool {
+	return err != nil && !errors.Is(err, errInvalidPayload) && !errors.Is(err, ports.ErrInvalidEvent)
+}
+
+func (c *Client) handle(ctx context.Context, j job) error {
 	switch j.kind {
 	case kindStatus:
-		err = c.handleStatus(ctx, j)
+		return c.handleStatus(ctx, j)
 	case kindTelemetry:
-		err = c.handleTelemetry(ctx, j)
+		return c.handleTelemetry(ctx, j)
 	case kindOfferResponses:
-		err = c.handleOfferResponse(ctx, j)
+		return c.handleOfferResponse(ctx, j)
+	case kindTripEvents:
+		return c.handleTripEvent(ctx, j)
 	default:
-		c.messages.WithLabelValues("unknown", "invalid").Inc()
-		return
+		return errUnknownKind
 	}
+}
+
+var errUnknownKind = errors.New("unknown topic kind")
+
+// finish counts and logs the final result of a message and acknowledges it.
+func (c *Client) finish(j job, err error) {
+	defer j.ack()
 	switch {
+	case errors.Is(err, errUnknownKind):
+		c.messages.WithLabelValues("unknown", "invalid").Inc()
 	case err == nil:
 		c.messages.WithLabelValues(j.kind, "ok").Inc()
 	case errors.Is(err, errInvalidPayload) || errors.Is(err, ports.ErrInvalidEvent):

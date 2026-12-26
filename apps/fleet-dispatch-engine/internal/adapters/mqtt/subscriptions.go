@@ -34,6 +34,13 @@ type OfferResponsePayload struct {
 	Accepted bool   `json:"accepted"`
 }
 
+// TripEventPayload is couriers/{courierId}/trip-events.
+type TripEventPayload struct {
+	TripID string `json:"tripId"`
+	Event  string `json:"event"`
+	Ts     int64  `json:"ts,omitempty"`
+}
+
 // decode validates the payload against its JSON Schema and unmarshals it.
 func (c *Client) decode(name schema.Name, payload []byte, v any) error {
 	if err := c.validator.Validate(name, payload); err != nil {
@@ -72,4 +79,17 @@ func (c *Client) handleOfferResponse(ctx context.Context, j job) error {
 	}
 	// The courier id comes from the topic, never from the payload.
 	return c.handlers.Responses.HandleOfferResponse(ctx, j.courierID, p.TripID, p.Accepted)
+}
+
+func (c *Client) handleTripEvent(ctx context.Context, j job) error {
+	var p TripEventPayload
+	if err := c.decode(schema.TripEvent, j.payload, &p); err != nil {
+		return err
+	}
+	event, err := domain.ParseTripEvent(p.Event)
+	if err != nil {
+		return fmt.Errorf("%w: %v", errInvalidPayload, err)
+	}
+	// The courier id comes from the topic. The device time (ts) is not used.
+	return c.handlers.TripEvents.HandleTripEvent(ctx, j.courierID, p.TripID, event)
 }

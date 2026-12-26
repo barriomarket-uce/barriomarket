@@ -40,6 +40,16 @@ type OfferResponseUseCase interface {
 	HandleOfferResponse(ctx context.Context, courierID, tripID string, accepted bool) error
 }
 
+// TripEventUseCase handles the pickup and the delivery reported by the assigned courier.
+type TripEventUseCase interface {
+	// HandleTripEvent moves the trip and publishes TripStarted or TripCompleted. Repeated events
+	// change nothing and publish nothing, except that a repeated delivery completes the release of
+	// the courier if it failed before. Events for unknown trips or from another courier are ignored.
+	// It returns domain.ErrTripEventTooEarly when the previous step is not applied yet; that error
+	// and any infrastructure error are worth retrying.
+	HandleTripEvent(ctx context.Context, courierID, tripID string, event domain.TripEvent) error
+}
+
 // OfferExpiryUseCase re-offers trips whose offer expired and resumes stalled dispatches.
 type OfferExpiryUseCase interface {
 	// ProcessDueTrips handles up to limit due trips and returns how many it processed.

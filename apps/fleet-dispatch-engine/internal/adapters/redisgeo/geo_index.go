@@ -1,7 +1,7 @@
 // Package redisgeo implements the hot courier state of fleet-dispatch-engine on Redis:
 //
 //	fleet:geo:available        GEO set with the couriers that are ONLINE (GEOSEARCH for HU-01)
-//	fleet:courier:{courierId}  HASH status, load, rating, lat, lon, lastSeen (24 h TTL, refreshed)
+//	fleet:courier:{courierId}  HASH status, load, trip, rating, lat, lon, lastSeen (24 h TTL, refreshed)
 //	fleet:lock:courier:{id}    STRING with the trip id holding an offer to the courier (PX = offer TTL)
 //
 // Multi-key updates run in Lua scripts so they are atomic.
@@ -170,11 +170,15 @@ func (s *Store) UpdatePosition(ctx context.Context, courierID string, p domain.G
 	return n == 1, err
 }
 
-// assignedScript applies an accepted offer: load + 1, BUSY, out of the index, lock released.
+// assignedScript applies an accepted offer: the trip becomes the active trip of the courier, which
+// leaves the index and loses the lock. A courier that disconnected meanwhile stays OFFLINE, so the
+// delivery does not bring it back to the index.
 // KEYS: courier hash, geo set, lock. ARGV: courier id, trip id, ttl (s).
 var assignedScript = redis.NewScript(`
-redis.call('HINCRBY', KEYS[1], 'load', 1)
-redis.call('HSET', KEYS[1], 'status', 'BUSY')
+redis.call('HSET', KEYS[1], 'trip', ARGV[2], 'load', 1)
+if redis.call('HGET', KEYS[1], 'status') ~= 'OFFLINE' then
+  redis.call('HSET', KEYS[1], 'status', 'BUSY')
+end
 redis.call('EXPIRE', KEYS[1], ARGV[3])
 redis.call('ZREM', KEYS[2], ARGV[1])
 if redis.call('GET', KEYS[3]) == ARGV[2] then
@@ -185,5 +189,32 @@ return 1`)
 // MarkAssigned updates the courier after an accepted offer.
 func (s *Store) MarkAssigned(ctx context.Context, courierID, tripID string) error {
 	return assignedScript.Run(ctx, s.rdb, []string{CourierKey(courierID), GeoKey, LockKey(courierID)},
+		courierID, tripID, int(courierTTL.Seconds())).Err()
+}
+
+// releaseCourierScript frees the courier only if the trip is still its active trip (compare and
+// release): a repeated delivery finds no trip and a late one finds another trip, and both change
+// nothing. BUSY becomes ONLINE; an ONLINE courier re-enters the index at its last known position;
+// an OFFLINE courier stays OFFLINE.
+// KEYS: courier hash, geo set. ARGV: courier id, trip id, ttl (s).
+var releaseCourierScript = redis.NewScript(`
+if redis.call('HGET', KEYS[1], 'trip') ~= ARGV[2] then
+  return 0
+end
+redis.call('HDEL', KEYS[1], 'trip')
+redis.call('HSET', KEYS[1], 'load', 0)
+redis.call('EXPIRE', KEYS[1], ARGV[3])
+local state = redis.call('HMGET', KEYS[1], 'status', 'lon', 'lat')
+if state[1] == 'BUSY' then
+  redis.call('HSET', KEYS[1], 'status', 'ONLINE')
+end
+if (state[1] == 'BUSY' or state[1] == 'ONLINE') and state[2] and state[3] then
+  redis.call('GEOADD', KEYS[2], state[2], state[3], ARGV[1])
+end
+return 1`)
+
+// ReleaseCourier frees the courier after the delivery of tripID.
+func (s *Store) ReleaseCourier(ctx context.Context, courierID, tripID string) error {
+	return releaseCourierScript.Run(ctx, s.rdb, []string{CourierKey(courierID), GeoKey},
 		courierID, tripID, int(courierTTL.Seconds())).Err()
 }

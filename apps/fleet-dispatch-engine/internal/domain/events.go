@@ -44,6 +44,56 @@ func (e CourierAssigned) Tenant() string        { return e.TenantID }
 func (e CourierAssigned) ID() string            { return e.EventID }
 func (e CourierAssigned) OccurredOn() time.Time { return e.OccurredAt }
 
+// TripStarted is raised when the assigned courier picks the order up.
+type TripStarted struct {
+	EventID    string
+	TripID     string
+	OrderID    string
+	TenantID   string
+	CourierID  string
+	OccurredAt time.Time
+	Version    int64
+}
+
+// NewTripStarted builds the event from a trip in transit.
+func NewTripStarted(eventID string, t *Trip, now time.Time) TripStarted {
+	return TripStarted{
+		EventID: eventID, TripID: t.ID, OrderID: t.OrderID, TenantID: t.TenantID,
+		CourierID: t.CourierID, OccurredAt: now, Version: t.Version,
+	}
+}
+
+func (e TripStarted) EventName() string     { return "TripStarted" }
+func (e TripStarted) AggregateID() string   { return e.TripID }
+func (e TripStarted) Tenant() string        { return e.TenantID }
+func (e TripStarted) ID() string            { return e.EventID }
+func (e TripStarted) OccurredOn() time.Time { return e.OccurredAt }
+
+// TripCompleted is raised when the assigned courier delivers the order.
+type TripCompleted struct {
+	EventID    string
+	TripID     string
+	OrderID    string
+	TenantID   string
+	CourierID  string
+	OccurredAt time.Time
+	Version    int64
+}
+
+// NewTripCompleted builds the event from a delivered trip.
+func NewTripCompleted(eventID string, t *Trip, now time.Time) TripCompleted {
+	return TripCompleted{
+		EventID: eventID, TripID: t.ID, OrderID: t.OrderID, TenantID: t.TenantID,
+		CourierID: t.CourierID, OccurredAt: now, Version: t.Version,
+	}
+}
+
+func (e TripCompleted) EventName() string     { return "TripCompleted" }
+func (e TripCompleted) AggregateID() string   { return e.TripID }
+func (e TripCompleted) Tenant() string        { return e.TenantID }
+func (e TripCompleted) ID() string            { return e.EventID }
+func (e TripCompleted) OccurredOn() time.Time { return e.OccurredAt }
+
 // DispatchFailed is raised when no courier is left for a trip.
 type DispatchFailed struct {
 	EventID    string
