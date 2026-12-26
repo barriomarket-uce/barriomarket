@@ -13,6 +13,8 @@
 !uv.lock
 apps/**/node_modules
 apps/**/dist
+apps/**/.next
+apps/**/out
 apps/**/target
 apps/**/coverage
 apps/**/.venv

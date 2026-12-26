@@ -10,19 +10,22 @@
 //     infra/helm/values/academy/kong.yaml);
 //   - CUSTOMER on acceptance -> 403 (RBAC of order-command-service);
 //   - with SMOKE_TENANTS=1 (auth-tenant-service deployed): GET /api/v1/tenants/{tenant_id} with the
-//     owner token -> 200 and with the customer token -> 403;
+//     owner token -> 200 and with the customer token -> 403, and GET /api/v1/config without token ->
+//     200 with the bm-api client;
 //   - with SMOKE_ORDER_QUERY=1 (order-query-service deployed): GET /api/v1/orders/{id} of the order
 //     just created, with the customer token, polled for up to ORDER_QUERY_WAIT_S (10) seconds because
 //     the read model is eventually consistent -> 200 with the customer as owner of the order. The
 //     cross-tenant 404 is not checked: every seed user belongs to the demo tenant, so there is no
 //     owner of another tenant to sign in with (covered by the IT and E2E tests instead);
+//   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page and its CSP, and a
+//     path under /api/ that no service has -> 404 and not the page;
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
 //   BASE_URL (Kong proxy, e.g. http://localhost:18080), COGNITO_REGION (us-east-1),
 //   COGNITO_CLIENT_ID (bm-api), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
 //   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0),
-//   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10).
+//   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10), SMOKE_WEB (0).
 //   up.sh passes BURST_SIZE=150 in QA: kubectl port-forward on Windows refuses part of 300
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
@@ -37,6 +40,7 @@ const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
 const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
 const SMOKE_TENANTS = __ENV.SMOKE_TENANTS === '1';
 const SMOKE_ORDER_QUERY = __ENV.SMOKE_ORDER_QUERY === '1';
+const SMOKE_WEB = __ENV.SMOKE_WEB === '1';
 const ORDER_QUERY_WAIT_S = Number(__ENV.ORDER_QUERY_WAIT_S || 10);
 
 export const options = {
@@ -108,7 +112,7 @@ function post(path, token, body, name) {
 
 function get(path, token, name) {
   return http.get(`${BASE_URL}${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     tags: { name },
     responseCallback: http.expectedStatuses({ min: 200, max: 499 }),
   });
@@ -134,6 +138,9 @@ const STEPS = {
   tenant_owner: 'GET tenant (TENANT_OWNER)',
   tenant_customer: 'GET tenant (CUSTOMER)',
   order_query: 'GET order (CUSTOMER, order-query-service)',
+  public_config: 'GET public configuration without token',
+  web_page: 'GET /login (web)',
+  web_unknown_api: 'GET unknown API path (web)',
 };
 const statusGauges = Object.fromEntries(
   Object.keys(STEPS).map((key) => [key, new Gauge(`smoke_status_${key.replace(/-/g, '_')}`)]),
@@ -192,6 +199,28 @@ export default function smoke({ customer, owner, tenantId }) {
     const asCustomer = get(`/api/v1/tenants/${tenantId}`, customer.access, 'tenant-customer');
     record('tenant_customer', asCustomer);
     check(asCustomer, { 'CUSTOMER GET tenant -> 403': (r) => r.status === 403 });
+    const config = get('/api/v1/config', null, 'public-config');
+    record('public_config', config);
+    check(config, {
+      'public configuration -> 200 with the bm-api client': (r) =>
+        r.status === 200 && r.json('cognito.clientId') === env('COGNITO_CLIENT_ID'),
+    });
+  }
+
+  if (SMOKE_WEB) {
+    const page = get('/login', null, 'web-page');
+    record('web_page', page);
+    check(page, {
+      'web: /login -> 200 with a CSP': (r) =>
+        r.status === 200 &&
+        (r.headers['Content-Type'] || '').startsWith('text/html') &&
+        (r.headers['Content-Security-Policy'] || '').includes("frame-ancestors 'none'"),
+    });
+    const unknown = get('/api/v0/unknown', null, 'web-unknown-api');
+    record('web_unknown_api', unknown);
+    check(unknown, {
+      'web: an unknown API path -> 404 without a page': (r) => r.status === 404 && !r.body.includes('<html'),
+    });
   }
 
   if (SMOKE_ORDER_QUERY) {

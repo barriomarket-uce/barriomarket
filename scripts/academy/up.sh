@@ -35,12 +35,14 @@ DB_ADMIN="bm_admin"
 PROFILE="integration"
 INFRA_ONLY=false
 TAG=""
-ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,n8n-orchestrator"
+ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,web,n8n-orchestrator"
 APPS="$ALL_APPS"
 # Set to 1 when auth-tenant-service is deployed: the smoke test then checks the tenant API
 SMOKE_TENANTS=0
 # Set to 1 when order-query-service is deployed: the smoke test then reads the order it created
 SMOKE_ORDER_QUERY=0
+# Same for the web app
+SMOKE_WEB=0
 
 log() { printf '[up] %s\n' "$*"; }
 warn() { printf '[up] WARN: %s\n' "$*" >&2; }
@@ -432,6 +434,9 @@ else
     if [[ "$app" == "order-query-service" ]]; then
       SMOKE_ORDER_QUERY=1
     fi
+    if [[ "$app" == "web" ]]; then
+      SMOKE_WEB=1
+    fi
     (cd "$ROOT" && helm upgrade --install "$app" infra/helm/bm-service -n "$APP_NAMESPACE" \
       -f "infra/helm/values/academy/${app}.yaml" \
       --set image.repository="$image_repo" \
@@ -448,7 +453,7 @@ SMOKE="infra/k6/smoke.js"
 export COGNITO_REGION="$REGION" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID"
 export SMOKE_CUSTOMER_USERNAME=demo-customer SMOKE_CUSTOMER_PASSWORD
 export SMOKE_OWNER_USERNAME=demo-owner SMOKE_OWNER_PASSWORD
-export SMOKE_TENANTS SMOKE_ORDER_QUERY
+export SMOKE_TENANTS SMOKE_ORDER_QUERY SMOKE_WEB
 if [[ ! -f "${ROOT}/${SMOKE}" ]] || ! command -v k6 >/dev/null 2>&1; then
   warn "k6 or ${SMOKE} not available; smoke test skipped."
 elif ! kubectl -n bm-edge get svc kong-kong-proxy >/dev/null 2>&1; then

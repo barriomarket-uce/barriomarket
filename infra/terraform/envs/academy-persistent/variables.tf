@@ -10,7 +10,7 @@ variable "region" {
 }
 
 variable "services" {
-  description = "Microservices that publish a container image to ECR (one repository each)."
+  description = "Microservices and web app that publish a container image to ECR (one repository each)."
   type        = list(string)
   default = [
     "auth-tenant-service",
@@ -27,6 +27,7 @@ variable "services" {
     "notification-service",
     "reporting-service",
     "ai-vision-service",
+    "web",
   ]
 }
 
