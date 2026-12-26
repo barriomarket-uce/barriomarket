@@ -11,7 +11,11 @@ export class TimeoutError extends NetworkError {
 /** The server answered with an error status. */
 export class HttpError extends Error {
   override name = 'HttpError';
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    /** Retry-After, when the server says how long to wait */
+    readonly retryAfterMs?: number,
+  ) {
     super(`HTTP ${status}`);
   }
 }

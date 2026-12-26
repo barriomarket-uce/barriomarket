@@ -2,7 +2,7 @@ import type { Order } from '../orders/order';
 import { formatMoney } from '../shop/money';
 import styles from './order-amounts.module.css';
 
-/** Products and amounts as the server stored them. It adds nothing: the API gives no subtotal. */
+/** Products and amounts as the server stored them. The API gives no amount per line and no subtotal. */
 export function OrderAmounts({ order }: { order: Order }) {
   return (
     <div className={styles.amounts}>
@@ -12,7 +12,7 @@ export function OrderAmounts({ order }: { order: Order }) {
             <span>
               {quantity} × {name}
             </span>
-            <span className={styles.unit}>{formatMoney(unitPrice)} c/u</span>
+            <span className={styles.amount}>{formatMoney(unitPrice * quantity)}</span>
           </li>
         ))}
       </ul>

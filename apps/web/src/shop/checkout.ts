@@ -46,7 +46,7 @@ export function newOrder(cart: Pick<Cart, 'getState'>, address: DemoAddress, ref
 export class Checkout extends Observable<CheckoutState> {
   constructor(
     private readonly create: (order: NewOrder) => Promise<string | undefined>,
-    private readonly cart: Pick<Cart, 'clear'>,
+    private readonly cart: Pick<Cart, 'take'>,
   ) {
     super({ status: 'idle' });
   }
@@ -65,7 +65,7 @@ export class Checkout extends Observable<CheckoutState> {
     try {
       const orderId = await this.create(order);
       this.change({ status: 'created' });
-      this.cart.clear();
+      this.cart.take(order.lines);
       return { orderId };
     } catch (error) {
       this.change({ status: 'failed', reason: failureOf(error) });

@@ -18,12 +18,11 @@
   gap: 12px;
 }
 
-.unit {
+.amount {
   flex: none;
 }
 
-.minor,
-.unit {
+.minor {
   color: var(--text-secondary);
 }
 

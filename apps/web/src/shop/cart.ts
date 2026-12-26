@@ -100,8 +100,12 @@ export class Cart extends Observable<readonly CartLine[]> {
     this.change(clean);
   }
 
-  clear(): void {
-    this.remove();
+  /** Takes out what was ordered, and only that: what was added meanwhile stays. */
+  take(ordered: readonly CartLine[]): void {
+    const quantities = new Map(ordered.map(({ productId, quantity }) => [productId, quantity]));
+    // From the storage: if the user signed out meanwhile there is no cart there, and it must not come back
+    const lines = read(this.storage, this.key);
+    this.replace(lines.map((line) => ({ ...line, quantity: line.quantity - (quantities.get(line.productId) ?? 0) })));
   }
 }
 

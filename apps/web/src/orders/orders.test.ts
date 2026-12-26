@@ -1,10 +1,10 @@
 import { describe, expect, test, vi } from 'vitest';
 import { InvalidOrderError, type Order, parseOrder, parseOrderId, shortNumber } from './order';
 import { mergeOrders, OrderList } from './order-list';
-import { isCancellableByCustomer, statusView } from './order-status';
+import { deliveryStep, isCancellableByCustomer, preparationText, statusView } from './order-status';
 import { OrdersApi } from './orders-api';
 import { reorder } from './reorder';
-import { anOrder, ORDER_ID, orderJson } from './testing';
+import { anOrder, HOME_POINT, ORDER_ID, orderJson, STORE_POINT } from './testing';
 
 describe('order', () => {
   test('is read from the answer of the API', () => {
@@ -17,6 +17,15 @@ describe('order', () => {
 
   test.each([[null], [{}], [orderJson({ total: null })], [orderJson({ lines: null })]])('is refused when it is not one: %#', (value) => {
     expect(() => parseOrder(value)).toThrow(InvalidOrderError);
+  });
+
+  test('has its places, unless they are not on the map, and whether nobody could take it', () => {
+    const dispatchFailure = { reason: 'NO_COURIER_AVAILABLE', offersMade: 2, failedAt: '2026-12-26T17:05:10Z' };
+    expect(parseOrder(orderJson())).toMatchObject({ pickup: STORE_POINT, dropoff: HOME_POINT, dispatchFailed: false });
+    expect(parseOrder(orderJson({ dispatchFailure })).dispatchFailed).toBe(true);
+    for (const point of [null, {}, { lat: 91, lon: 0 }, { lat: 0, lon: 'x' }, { lat: NaN, lon: 0 }]) {
+      expect(parseOrder(orderJson({ pickup: point, dropoff: point }))).toMatchObject({ id: ORDER_ID, pickup: undefined, dropoff: undefined });
+    }
   });
 
   test('its id is checked before it is used in a path', () => {
@@ -42,8 +51,19 @@ describe('status map', () => {
     expect(isCancellableByCustomer(status)).toBe(phase === 'waiting');
   });
 
+  test.each([
+    ['ACCEPTED', false, 0, 'La tienda está preparando tu pedido'],
+    ['READY_FOR_PICKUP', false, 1, 'Buscando repartidor…'],
+    ['READY_FOR_PICKUP', true, 1, 'Todavía no hay un repartidor disponible'],
+    ['ASSIGNED', true, 1, 'Un repartidor va a la tienda'],
+  ])('%s, without courier: %s', (status, dispatchFailed, step, text) => {
+    expect(deliveryStep(status)).toBe(step);
+    expect(preparationText({ status, dispatchFailed })).toBe(text);
+  });
+
   test.each(['PREPARING', 'SOMETHING_NEW', 'constructor'])('%s, which this version does not know', (status) => {
     expect(statusView(status)).toMatchObject({ label: 'En proceso', phase: 'active' });
+    expect(deliveryStep(status)).toBeUndefined();
   });
 });
 
