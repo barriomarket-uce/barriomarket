@@ -7,6 +7,7 @@ import ec.barriomarket.order.application.ConfirmPaymentService;
 import ec.barriomarket.order.application.CreateOrderService;
 import ec.barriomarket.order.application.MarkOrderReadyService;
 import ec.barriomarket.order.application.RecordTenantStatusService;
+import ec.barriomarket.order.application.RecordTripProgressService;
 import ec.barriomarket.order.application.RejectOrderService;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
@@ -15,6 +16,7 @@ import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
 import ec.barriomarket.order.ports.in.RecordTenantStatusUseCase;
+import ec.barriomarket.order.ports.in.RecordTripProgressUseCase;
 import ec.barriomarket.order.ports.in.RejectOrderUseCase;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
 import ec.barriomarket.order.ports.out.OrderCommandLog;
@@ -112,5 +114,13 @@ public class BeanConfiguration {
                                           TransactionTemplate useCaseTransaction) {
         return new TransactionalCancelOrderUseCase(
                 new CancelOrderService(repository, publisher, commandLog, clock), useCaseTransaction);
+    }
+
+    @Bean
+    RecordTripProgressUseCase recordTripProgressUseCase(OrderRepository repository, DomainEventPublisher publisher,
+                                                        OrderCommandLog commandLog, Clock clock,
+                                                        TransactionTemplate useCaseTransaction) {
+        return new TransactionalRecordTripProgressUseCase(
+                new RecordTripProgressService(repository, publisher, commandLog, clock), useCaseTransaction);
     }
 }

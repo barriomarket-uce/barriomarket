@@ -47,10 +47,11 @@ spring:
         # Apicurio runs in memory and is empty after every cycle
         auto.register.schemas: true
         avro.use.logical.type.converters: true
-    # Only consumer: TenantEventsListener (tenant-events). Undeserializable records reach the error
-    # handler as DeserializationException instead of failing the poll loop.
+    # Consumers: TenantEventsListener (tenant-events) and FleetEventsListener (fleet-events), each with
+    # its own group. Undeserializable records reach the error handler as DeserializationException
+    # instead of failing the poll loop.
     consumer:
-      # First deployment of the group: read every tenant event already published
+      # First deployment of a group: read every event already published
       auto-offset-reset: earliest
       enable-auto-commit: false
       key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer

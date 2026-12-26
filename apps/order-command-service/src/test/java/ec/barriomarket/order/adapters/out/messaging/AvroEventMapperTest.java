@@ -4,6 +4,8 @@ import ec.barriomarket.order.domain.event.DomainEvent;
 import ec.barriomarket.order.domain.event.OrderAccepted;
 import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
+import ec.barriomarket.order.domain.event.OrderDelivered;
+import ec.barriomarket.order.domain.event.OrderInTransit;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.event.OrderRejected;
@@ -40,6 +42,8 @@ class AvroEventMapperTest {
                 new OrderPaid(UUID.randomUUID(), ORDER, "tenant-1", 1, AT, Money.of("11.00"), null),
                 new OrderAccepted(UUID.randomUUID(), ORDER, "tenant-1", 2, AT),
                 new OrderReadyForPickup(UUID.randomUUID(), ORDER, "tenant-1", 3, AT, OrderFixtures.PICKUP, DROPOFF),
+                new OrderInTransit(UUID.randomUUID(), ORDER, "tenant-1", 5, AT),
+                new OrderDelivered(UUID.randomUUID(), ORDER, "tenant-1", 6, AT),
                 new OrderCancelled(UUID.randomUUID(), ORDER, "tenant-1", 4, AT, OrderStatus.ACCEPTED, "Closed early"),
                 new OrderRejected(UUID.randomUUID(), ORDER, "tenant-1", 2, AT, "Sin stock de «maíz»"));
     }
@@ -99,7 +103,7 @@ class AvroEventMapperTest {
     void routesReadyForPickupToItsOwnTopic() {
         assertThat(events().map(OutboxTopics::topicFor))
                 .containsExactly("order-events", "order-events", "order-events", "order-events",
-                        "order-ready-topic", "order-events", "order-events");
+                        "order-ready-topic", "order-events", "order-events", "order-events", "order-events");
     }
 
     @Test

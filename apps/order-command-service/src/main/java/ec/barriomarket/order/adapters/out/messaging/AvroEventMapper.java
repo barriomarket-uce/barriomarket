@@ -4,6 +4,8 @@ import ec.barriomarket.order.domain.event.DomainEvent;
 import ec.barriomarket.order.domain.event.OrderAccepted;
 import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
+import ec.barriomarket.order.domain.event.OrderDelivered;
+import ec.barriomarket.order.domain.event.OrderInTransit;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
 import ec.barriomarket.order.domain.event.OrderRejected;
@@ -26,6 +28,8 @@ public final class AvroEventMapper implements OutboxPayloadCodec {
             "OrderPaid", ec.barriomarket.order.events.v1.OrderPaid.class,
             "OrderAccepted", ec.barriomarket.order.events.v1.OrderAccepted.class,
             "OrderReadyForPickup", ec.barriomarket.order.events.v1.OrderReadyForPickup.class,
+            "OrderInTransit", ec.barriomarket.order.events.v1.OrderInTransit.class,
+            "OrderDelivered", ec.barriomarket.order.events.v1.OrderDelivered.class,
             "OrderCancelled", ec.barriomarket.order.events.v1.OrderCancelled.class,
             "OrderRejected", ec.barriomarket.order.events.v1.OrderRejected.class));
 
@@ -69,6 +73,14 @@ public final class AvroEventMapper implements OutboxPayloadCodec {
                     .setOrderVersion(e.orderVersion()).setOccurredAt(e.occurredAt())
                     .setPickupLat(e.pickup().lat()).setPickupLon(e.pickup().lon())
                     .setDropoffLat(e.dropoff().lat()).setDropoffLon(e.dropoff().lon())
+                    .build();
+            case OrderInTransit e -> ec.barriomarket.order.events.v1.OrderInTransit.newBuilder()
+                    .setEventId(eventId).setOrderId(orderId).setTenantId(e.tenantId())
+                    .setOrderVersion(e.orderVersion()).setOccurredAt(e.occurredAt())
+                    .build();
+            case OrderDelivered e -> ec.barriomarket.order.events.v1.OrderDelivered.newBuilder()
+                    .setEventId(eventId).setOrderId(orderId).setTenantId(e.tenantId())
+                    .setOrderVersion(e.orderVersion()).setOccurredAt(e.occurredAt())
                     .build();
             case OrderCancelled e -> ec.barriomarket.order.events.v1.OrderCancelled.newBuilder()
                     .setEventId(eventId).setOrderId(orderId).setTenantId(e.tenantId())

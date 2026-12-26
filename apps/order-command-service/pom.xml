@@ -18,6 +18,7 @@
   <properties>
     <avro.schema.dir>${project.basedir}/../../libs/contracts/avro/order</avro.schema.dir>
     <avro.tenant.schema.dir>${project.basedir}/../../libs/contracts/avro/tenant</avro.tenant.schema.dir>
+    <avro.fleet.schema.dir>${project.basedir}/../../libs/contracts/avro/fleet</avro.fleet.schema.dir>
   </properties>
 
   <dependencies>
@@ -155,6 +156,20 @@
             </goals>
             <configuration>
               <sourceDirectory>${avro.tenant.schema.dir}</sourceDirectory>
+              <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
+              <stringType>String</stringType>
+              <fieldVisibility>PRIVATE</fieldVisibility>
+            </configuration>
+          </execution>
+          <!-- Fleet events consumed from fleet-events (published by fleet-dispatch-engine) -->
+          <execution>
+            <id>generate-fleet-events</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>schema</goal>
+            </goals>
+            <configuration>
+              <sourceDirectory>${avro.fleet.schema.dir}</sourceDirectory>
               <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
               <stringType>String</stringType>
               <fieldVisibility>PRIVATE</fieldVisibility>

@@ -13,12 +13,29 @@
 
   <artifactId>shared-kafka-consumer</artifactId>
   <name>shared-kafka-consumer</name>
-  <description>Error handling of the Kafka consumers shared by the Java services: skip only undeserializable records, retry everything else without limit</description>
+  <description>Error handling of the Kafka consumers shared by the Java services: skip only records that can never be deserialized, retry everything else without limit</description>
 
   <dependencies>
     <dependency>
       <groupId>org.springframework.kafka</groupId>
       <artifactId>spring-kafka</artifactId>
+    </dependency>
+    <!-- RestClientException: the HTTP status of a failed registry request -->
+    <dependency>
+      <groupId>io.confluent</groupId>
+      <artifactId>kafka-schema-registry-client</artifactId>
+      <exclusions>
+        <!-- kafka-clients comes from Spring Boot's dependency management (3.9.x) -->
+        <exclusion>
+          <groupId>org.apache.kafka</groupId>
+          <artifactId>kafka-clients</artifactId>
+        </exclusion>
+        <!-- Old copy of the classes in swagger-annotations-jakarta (springdoc); breaks /v3/api-docs -->
+        <exclusion>
+          <groupId>io.swagger.core.v3</groupId>
+          <artifactId>swagger-annotations</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
