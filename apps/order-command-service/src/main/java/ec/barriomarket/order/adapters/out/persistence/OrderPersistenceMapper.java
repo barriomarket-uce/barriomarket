@@ -33,6 +33,7 @@ final class OrderPersistenceMapper {
                 OrderStatus.valueOf(e.getStatus()),
                 e.getPaymentReference(),
                 e.getCancellationReason(),
+                e.getRejectionReason(),
                 e.getCreatedAt(),
                 e.getUpdatedAt(),
                 e.getVersion()));
@@ -66,6 +67,7 @@ final class OrderPersistenceMapper {
         e.setStatus(s.status().name());
         e.setPaymentReference(s.paymentReference());
         e.setCancellationReason(s.cancellationReason());
+        e.setRejectionReason(s.rejectionReason());
         e.setUpdatedAt(s.updatedAt());
     }
 }

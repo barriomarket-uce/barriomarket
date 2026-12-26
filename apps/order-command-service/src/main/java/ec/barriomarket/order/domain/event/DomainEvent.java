@@ -7,7 +7,7 @@ import java.util.UUID;
 
 /** Fact raised by the Order aggregate; published at least once through the transactional outbox. */
 public sealed interface DomainEvent
-        permits OrderCreated, OrderPaid, OrderAccepted, OrderReadyForPickup, OrderCancelled {
+        permits OrderCreated, OrderPaid, OrderAccepted, OrderReadyForPickup, OrderCancelled, OrderRejected {
 
     UUID eventId();
 

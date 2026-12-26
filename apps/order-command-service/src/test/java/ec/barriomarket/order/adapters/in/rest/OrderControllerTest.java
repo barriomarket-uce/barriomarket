@@ -17,12 +17,15 @@ import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
+import ec.barriomarket.order.ports.in.RejectOrderCommand;
+import ec.barriomarket.order.ports.in.RejectOrderUseCase;
 import ec.barriomarket.shared.web.AllowedGroups;
 import ec.barriomarket.shared.web.Group;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -80,6 +83,8 @@ class OrderControllerTest {
     private ConfirmPaymentUseCase confirmPayment;
     @MockitoBean
     private AcceptOrderUseCase acceptOrder;
+    @MockitoBean
+    private RejectOrderUseCase rejectOrder;
     @MockitoBean
     private MarkOrderReadyUseCase markOrderReady;
     @MockitoBean
@@ -192,6 +197,7 @@ class OrderControllerTest {
                 Arguments.of("", VALID_ORDER, List.of("CUSTOMER")),
                 Arguments.of("/{id}/payment-confirmation", null, List.of("TENANT_OWNER")),
                 Arguments.of("/{id}/acceptance", null, List.of("TENANT_OWNER", "TENANT_STAFF")),
+                Arguments.of("/{id}/rejection", "{\"reason\": \"No stock\"}", List.of("TENANT_OWNER", "TENANT_STAFF")),
                 Arguments.of("/{id}/ready", null, List.of("TENANT_OWNER", "TENANT_STAFF")),
                 Arguments.of("/{id}/cancellation", "{\"reason\": \"No stock\"}", List.of("CUSTOMER", "TENANT_OWNER")));
     }
@@ -217,7 +223,7 @@ class OrderControllerTest {
                 .filter(m -> m.isAnnotationPresent(PostMapping.class))
                 .toArray(Method[]::new);
 
-        assertThat(endpoints).hasSize(5)
+        assertThat(endpoints).hasSize(6)
                 .allSatisfy(m -> assertThat(m.getAnnotation(AllowedGroups.class)).as(m.getName()).isNotNull());
     }
 
@@ -348,6 +354,69 @@ class OrderControllerTest {
         mvc.perform(as(post("/api/v1/orders/{id}/cancellation", UUID.randomUUID()), "CUSTOMER")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \" \"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TENANT_OWNER", "TENANT_STAFF"})
+    void theMerchantRejectsWithAReason(String group) throws Exception {
+        UUID id = UUID.randomUUID();
+        mvc.perform(rejection(id, group, "{\"reason\": \"No stock\"}")).andExpect(status().isNoContent());
+        verify(rejectOrder).reject(new RejectOrderCommand(new OrderId(id), TENANT, "No stock"));
+    }
+
+    @Test
+    void customersCannotReject() throws Exception {
+        mvc.perform(rejection(UUID.randomUUID(), "CUSTOMER", "{\"reason\": \"No stock\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Forbidden"));
+        verifyNoInteractions(rejectOrder);
+    }
+
+    static Stream<String> invalidRejections() {
+        return Stream.of("", "{}", "{\"reason\": null}", "{\"reason\": \"\"}", "{\"reason\": \"  \"}",
+                "{\"reason\": \"" + "x".repeat(501) + "\"}");
+    }
+
+    @ParameterizedTest(name = "[{index}]")
+    @MethodSource("invalidRejections")
+    void rejectionWithoutAValidReasonReturns400(String body) throws Exception {
+        mvc.perform(rejection(UUID.randomUUID(), "TENANT_STAFF", body))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Content-Type", "application/problem+json"));
+        verifyNoInteractions(rejectOrder);
+    }
+
+    @Test
+    void aRejectionReasonMayHave500Characters() throws Exception {
+        mvc.perform(rejection(UUID.randomUUID(), "TENANT_STAFF", "{\"reason\": \"" + "x".repeat(500) + "\"}"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void rejectionOfAnUnknownOrderReturns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new OrderNotFoundException(new OrderId(id))).when(rejectOrder).reject(any());
+
+        mvc.perform(rejection(id, "TENANT_STAFF", "{\"reason\": \"No stock\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.orderId").value(id.toString()));
+    }
+
+    @Test
+    void rejectionOfAnOrderThatIsNotPaidReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new InvalidOrderTransitionException(new OrderId(id), OrderStatus.ACCEPTED, OrderStatus.REJECTED))
+                .when(rejectOrder).reject(any());
+
+        mvc.perform(rejection(id, "TENANT_STAFF", "{\"reason\": \"No stock\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.currentStatus").value("ACCEPTED"))
+                .andExpect(jsonPath("$.requestedStatus").value("REJECTED"));
+    }
+
+    private static MockHttpServletRequestBuilder rejection(UUID id, String groups, String body) {
+        return as(post("/api/v1/orders/{id}/rejection", id), groups)
+                .contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @Test

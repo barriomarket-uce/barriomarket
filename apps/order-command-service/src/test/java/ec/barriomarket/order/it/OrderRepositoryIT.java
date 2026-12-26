@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,8 +34,10 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
 
     @Test
     void flywayCreatedTheWriteModelOwnedByTheServiceRole() {
-        assertThat(jdbc.sql("SELECT bool_and(success) FROM order_write.flyway_schema_history WHERE version IN ('1', '2')")
+        assertThat(jdbc.sql("SELECT bool_and(success) FROM order_write.flyway_schema_history WHERE version IN ('1', '2', '3')")
                 .query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql("SELECT count(*) FROM order_write.flyway_schema_history WHERE version IN ('1', '2', '3')")
+                .query(Long.class).single()).isEqualTo(3L);
         List<String> owners = jdbc.sql("""
                         SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'order_write'
                         """).query(String.class).list();
@@ -58,6 +61,69 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
         assertThat(loaded.version()).isZero();
         Optional<Order> otherTenant = transaction.execute(s -> repository.findByIdAndTenant(order.id(), "other-tenant"));
         assertThat(otherTenant).isEmpty();
+    }
+
+    @Test
+    void theReasonsAreStoredInTheirOwnColumns() {
+        Order order = Order.rehydrate(OrderFixtures.snapshotWithBothReasons());
+        transaction.executeWithoutResult(s -> repository.save(order));
+
+        assertThat(load(order).snapshot()).isEqualTo(order.snapshot());
+        assertThat(column(order, "payment_reference")).isEqualTo("PAY-1");
+        assertThat(column(order, "cancellation_reason")).isEqualTo("the cancellation reason");
+        assertThat(column(order, "rejection_reason")).isEqualTo("the rejection reason");
+    }
+
+    @Test
+    void acceptanceDuringARejectionIsAConflict() {
+        Order order = paidOrder();
+
+        assertOnlyTheFirstCommitWins(order, theirs -> theirs.accept(OrderFixtures.NOW),
+                mine -> mine.reject("Out of stock", OrderFixtures.NOW));
+
+        assertThat(load(order).status()).isEqualTo(OrderStatus.ACCEPTED);
+        assertThat(load(order).rejectionReason()).isNull();
+        assertThat(load(order).version()).isEqualTo(1);
+    }
+
+    @Test
+    void rejectionDuringAnAcceptanceIsAConflict() {
+        Order order = paidOrder();
+
+        assertOnlyTheFirstCommitWins(order, theirs -> theirs.reject("Out of stock", OrderFixtures.NOW),
+                mine -> mine.accept(OrderFixtures.NOW));
+
+        assertThat(load(order).status()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(load(order).rejectionReason()).isEqualTo("Out of stock");
+        assertThat(load(order).version()).isEqualTo(1);
+    }
+
+    /** Both requests read PAID, so the domain allows both; the second to write gets the conflict. */
+    private void assertOnlyTheFirstCommitWins(Order order, Consumer<Order> first, Consumer<Order> second) {
+        TransactionTemplate other = new TransactionTemplate(transactionManager);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(s -> {
+            Order mine = repository.findByIdAndTenant(order.id(), OrderFixtures.TENANT).orElseThrow();
+            other.executeWithoutResult(s2 -> {
+                Order theirs = repository.findByIdAndTenant(order.id(), OrderFixtures.TENANT).orElseThrow();
+                first.accept(theirs);
+                repository.save(theirs);
+            });
+            second.accept(mine);
+            repository.save(mine);
+        })).isInstanceOf(OrderConcurrencyException.class);
+    }
+
+    private Order paidOrder() {
+        Order order = OrderFixtures.newOrder();
+        order.confirmPayment("PAY-1", OrderFixtures.NOW);
+        transaction.executeWithoutResult(s -> repository.save(order));
+        return order;
+    }
+
+    private String column(Order order, String name) {
+        return jdbc.sql("SELECT " + name + " FROM orders WHERE id = :id").param("id", order.id().value())
+                .query(String.class).single();
     }
 
     @Test

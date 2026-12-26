@@ -6,6 +6,7 @@ import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
+import ec.barriomarket.order.domain.event.OrderRejected;
 import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
@@ -13,7 +14,10 @@ import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Instant;
 import java.util.List;
 
 import static ec.barriomarket.order.domain.model.OrderFixtures.ADDRESS;
@@ -203,6 +207,51 @@ class OrderTest {
     }
 
     @Test
+    void merchantRejectsAPaidOrderWithAReason() {
+        Order order = storedOrder(OrderStatus.PAID, 1);
+        Instant later = NOW.plusSeconds(30);
+
+        order.reject("  Out of stock ", later);
+
+        assertThat(order.status()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(order.rejectionReason()).isEqualTo("Out of stock");
+        assertThat(order.cancellationReason()).isNull();
+        assertThat(order.updatedAt()).isEqualTo(later);
+        assertThat(order.pullEvents()).singleElement().isInstanceOfSatisfying(OrderRejected.class, e -> {
+            assertThat(e.orderId()).isEqualTo(order.id());
+            assertThat(e.tenantId()).isEqualTo(TENANT);
+            assertThat(e.orderVersion()).isEqualTo(2);
+            assertThat(e.occurredAt()).isEqualTo(later);
+            assertThat(e.reason()).isEqualTo("Out of stock");
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = "PAID", mode = EnumSource.Mode.EXCLUDE)
+    void onlyAPaidOrderCanBeRejected(OrderStatus status) {
+        Order order = storedOrder(status, 2);
+        Order.Snapshot before = order.snapshot();
+        assertThatThrownBy(() -> order.reject("Out of stock", NOW))
+                .isInstanceOfSatisfying(InvalidOrderTransitionException.class, e -> {
+                    assertThat(e.from()).isEqualTo(status);
+                    assertThat(e.to()).isEqualTo(OrderStatus.REJECTED);
+                });
+        assertThat(order.snapshot()).isEqualTo(before);
+        assertThat(order.pullEvents()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " ", "\t\n"})
+    void rejectionNeedsAReason(String reason) {
+        Order order = storedOrder(OrderStatus.PAID, 1);
+        Order.Snapshot before = order.snapshot();
+        assertThatThrownBy(() -> order.reject(reason, NOW)).isInstanceOf(InvalidOrderException.class);
+        assertThat(order.snapshot()).isEqualTo(before);
+        assertThat(order.pullEvents()).isEmpty();
+    }
+
+    @Test
     void cannotPayTwice() {
         Order order = storedOrder(OrderStatus.PAID, 1);
         assertThatThrownBy(() -> order.confirmPayment(null, NOW)).isInstanceOf(InvalidOrderTransitionException.class);
@@ -214,5 +263,20 @@ class OrderTest {
         Order copy = Order.rehydrate(order.snapshot());
         assertThat(copy.snapshot()).isEqualTo(order.snapshot());
         assertThat(copy.pullEvents()).isEmpty();
+    }
+
+    /** The snapshot is positional: distinct values prove that no neighbouring field is swapped. */
+    @Test
+    void snapshotRoundTripDoesNotMixTheReasons() {
+        Order.Snapshot snapshot = OrderFixtures.snapshotWithBothReasons();
+
+        Order copy = Order.rehydrate(snapshot);
+
+        assertThat(copy.snapshot()).isEqualTo(snapshot);
+        assertThat(copy.paymentReference()).isEqualTo("PAY-1");
+        assertThat(copy.cancellationReason()).isEqualTo("the cancellation reason");
+        assertThat(copy.rejectionReason()).isEqualTo("the rejection reason");
+        assertThat(copy.createdAt()).isEqualTo(NOW);
+        assertThat(copy.updatedAt()).isEqualTo(NOW.plusSeconds(60));
     }
 }

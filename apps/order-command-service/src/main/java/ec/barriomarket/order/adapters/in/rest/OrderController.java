@@ -5,6 +5,7 @@ import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderResponse;
 import ec.barriomarket.order.adapters.in.rest.dto.OrderLineRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.PaymentConfirmationRequest;
+import ec.barriomarket.order.adapters.in.rest.dto.RejectionRequest;
 import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.DeliveryAddress;
 import ec.barriomarket.order.domain.model.GeoPoint;
@@ -22,6 +23,8 @@ import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
+import ec.barriomarket.order.ports.in.RejectOrderCommand;
+import ec.barriomarket.order.ports.in.RejectOrderUseCase;
 import ec.barriomarket.shared.web.AllowedGroups;
 import ec.barriomarket.shared.web.Group;
 import io.swagger.v3.oas.annotations.Operation;
@@ -63,15 +66,17 @@ public class OrderController {
     private final CreateOrderUseCase createOrder;
     private final ConfirmPaymentUseCase confirmPayment;
     private final AcceptOrderUseCase acceptOrder;
+    private final RejectOrderUseCase rejectOrder;
     private final MarkOrderReadyUseCase markOrderReady;
     private final CancelOrderUseCase cancelOrder;
 
     public OrderController(CreateOrderUseCase createOrder, ConfirmPaymentUseCase confirmPayment,
-                           AcceptOrderUseCase acceptOrder, MarkOrderReadyUseCase markOrderReady,
-                           CancelOrderUseCase cancelOrder) {
+                           AcceptOrderUseCase acceptOrder, RejectOrderUseCase rejectOrder,
+                           MarkOrderReadyUseCase markOrderReady, CancelOrderUseCase cancelOrder) {
         this.createOrder = createOrder;
         this.confirmPayment = confirmPayment;
         this.acceptOrder = acceptOrder;
+        this.rejectOrder = rejectOrder;
         this.markOrderReady = markOrderReady;
         this.cancelOrder = cancelOrder;
     }
@@ -132,6 +137,23 @@ public class OrderController {
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> accept(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId) {
         acceptOrder.accept(new AcceptOrderCommand(new OrderId(orderId), context.tenantId()));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{orderId}/rejection")
+    @Operation(operationId = "rejectOrder", summary = "Merchant rejects the order",
+            description = """
+                    Moves the order from PAID to REJECTED and records OrderRejected. The customer can read the \
+                    reason in order-query-service. An order that was already accepted cannot be rejected.""")
+    @AllowedGroups({Group.TENANT_OWNER, Group.TENANT_STAFF})
+    @ApiResponse(responseCode = "204", description = "Order is REJECTED")
+    @ApiResponse(responseCode = "404", description = "No such order for the tenant",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "The order is not PAID, or concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<Void> reject(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId,
+                                       @Valid @RequestBody RejectionRequest request) {
+        rejectOrder.reject(new RejectOrderCommand(new OrderId(orderId), context.tenantId(), request.reason()));
         return ResponseEntity.noContent().build();
     }
 

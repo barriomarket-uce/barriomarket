@@ -6,6 +6,7 @@ import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
+import ec.barriomarket.order.domain.event.OrderRejected;
 import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
@@ -39,6 +40,7 @@ public final class Order {
     private OrderStatus status;
     private String paymentReference;
     private String cancellationReason;
+    private String rejectionReason;
     private Instant updatedAt;
     private boolean changedSinceLoad;
     private final List<DomainEvent> pendingEvents = new ArrayList<>();
@@ -59,6 +61,7 @@ public final class Order {
         this.status = Objects.requireNonNull(s.status(), "status");
         this.paymentReference = s.paymentReference();
         this.cancellationReason = s.cancellationReason();
+        this.rejectionReason = s.rejectionReason();
         this.createdAt = Objects.requireNonNull(s.createdAt(), "createdAt");
         this.updatedAt = Objects.requireNonNull(s.updatedAt(), "updatedAt");
         this.version = s.version();
@@ -73,7 +76,7 @@ public final class Order {
         }
         Money total = pricing.total(lines, deliveryFee, discount);
         Order order = new Order(new Snapshot(id, tenantId, customerId, lines, deliveryFee, discount, total,
-                pickup, deliveryAddress, OrderStatus.CREATED, null, null, now, now, 0L));
+                pickup, deliveryAddress, OrderStatus.CREATED, null, null, null, now, now, 0L));
         order.pendingEvents.add(new OrderCreated(UUID.randomUUID(), id, order.tenantId, 0L, now,
                 order.customerId, order.lines, deliveryFee, discount, total, pickup,
                 deliveryAddress.location()));
@@ -95,6 +98,14 @@ public final class Order {
     public void accept(Instant now) {
         transitionTo(OrderStatus.ACCEPTED, now);
         pendingEvents.add(new OrderAccepted(UUID.randomUUID(), id, tenantId, nextVersion(), now));
+    }
+
+    /** The merchant declines a paid order, with a reason that the customer can read. */
+    public void reject(String reason, Instant now) {
+        String cleanReason = requireText(reason, "A rejection reason is required");
+        transitionTo(OrderStatus.REJECTED, now);
+        this.rejectionReason = cleanReason;
+        pendingEvents.add(new OrderRejected(UUID.randomUUID(), id, tenantId, nextVersion(), now, cleanReason));
     }
 
     public void markReadyForPickup(Instant now) {
@@ -133,7 +144,8 @@ public final class Order {
 
     public Snapshot snapshot() {
         return new Snapshot(id, tenantId, customerId, lines, deliveryFee, discount, total, pickup,
-                deliveryAddress, status, paymentReference, cancellationReason, createdAt, updatedAt, version);
+                deliveryAddress, status, paymentReference, cancellationReason, rejectionReason, createdAt, updatedAt,
+                version);
     }
 
     private void transitionTo(OrderStatus target, Instant now) {
@@ -208,6 +220,10 @@ public final class Order {
         return cancellationReason;
     }
 
+    public String rejectionReason() {
+        return rejectionReason;
+    }
+
     public Instant createdAt() {
         return createdAt;
     }
@@ -234,6 +250,7 @@ public final class Order {
             OrderStatus status,
             String paymentReference,
             String cancellationReason,
+            String rejectionReason,
             Instant createdAt,
             Instant updatedAt,
             long version) {

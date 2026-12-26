@@ -399,6 +399,87 @@ paths:
       summary: Order ready for pickup
       tags:
       - orders
+  /api/v1/orders/{orderId}/rejection:
+    post:
+      description: Moves the order from PAID to REJECTED and records OrderRejected.
+        The customer can read the reason in order-query-service. An order that was
+        already accepted cannot be rejected.
+      operationId: rejectOrder
+      parameters:
+      - in: path
+        name: orderId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Caller, from the claim sub; the customer of a new order. Set\
+          \ by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs and the Kafka headers;
+          generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectionRequest"
+        required: true
+      responses:
+        "204":
+          description: Order is REJECTED
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups TENANT_OWNER, TENANT_STAFF"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: No such order for the tenant
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The order is not PAID, or concurrent update"
+      summary: Merchant rejects the order
+      tags:
+      - orders
 components:
   schemas:
     CancellationRequest:
@@ -565,6 +646,16 @@ components:
         type:
           type: string
           format: uri
+    RejectionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: We ran out of chicken
+          maxLength: 500
+          minLength: 0
+      required:
+      - reason
   securitySchemes:
     cognitoAccessToken:
       bearerFormat: JWT
