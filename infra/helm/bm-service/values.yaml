@@ -11,6 +11,12 @@ image:
 replicas: 1
 containerPort: 8080
 
+# Second port for gRPC calls between services, in the container and in the Service. It is plaintext and
+# has no route in Kong: only the namespaces of the NetworkPolicy reach it (ADR-004).
+grpc:
+  enabled: false
+  port: 9090
+
 # Only tracking-service, billing-sri-acl and ai-vision-service set it to true: the pod may
 # then reach IMDS and use the node credentials (LabRole). See netpol-imds.yaml (ADR-013).
 awsAccess: false

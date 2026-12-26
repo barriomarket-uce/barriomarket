@@ -2,6 +2,11 @@
 # up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml).
 containerPort: 8080
 
+# DispatchService, called by order-command-service (default GRPC_ADDR :9090)
+grpc:
+  enabled: true
+  port: 9090
+
 env:
   KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
   SCHEMA_REGISTRY_URL: http://apicurio-registry.bm-messaging.svc:8080/apis/ccompat/v7
