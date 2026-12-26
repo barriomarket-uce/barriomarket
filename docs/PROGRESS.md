@@ -669,6 +669,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - `nx affected -t lint typecheck test integration-test build` en verde para 12 proyectos; 106 pruebas unitarias en la web.
     - `test-kong-gateway.mjs`: 76/76. El router `traditional` no cambió el resultado de ninguna de las 51 comprobaciones anteriores.
     - E2E: 10/10. En la primera pasada falló el caso (j): el ticket conoce el fin del viaje por Redis, y el recorrido lo lee del read model, que puede ir atrasado. La prueba no esperaba; ahora sí. El servicio no cambió.
+    - En CI falló una prueba de integración de `tracking-service` por una carrera parecida: comprobaba la métrica antes de que la réplica la sumara. También se corrigió solo la prueba.
     - Playwright por Kong: 48/48 (24 casos en móvil y escritorio) en 23–34 s, sin problemas graves de axe ni bloqueos de la CSP.
     - `helm lint` y `template` de todos los values, `terraform validate`, `actionlint`, `shellcheck` de `up.sh` y `k6 inspect` del smoke.
   - **Memoria** (`docker stats`, límite 64 MiB): 3,3 MiB en reposo y 2,7–3,0 MiB después de Playwright.
