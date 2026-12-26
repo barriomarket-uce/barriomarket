@@ -9,6 +9,7 @@ import ec.barriomarket.order.domain.model.TripCancellation;
 import io.grpc.ManagedChannel;
 import io.grpc.Status;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -28,17 +29,30 @@ import static ec.barriomarket.order.adapters.out.grpc.FakeDispatchServer.respons
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** The client against a real server: results, codes, deadlines and connections. */
-@Timeout(30)
+/**
+ * The client against a real server: results, codes, deadlines and connections. The deadline is wide, so a busy
+ * machine does not change the result; only the cases that need an expired deadline use a short one.
+ */
+@Timeout(60)
 class GrpcTripCancellerTest {
 
     private static final String TENANT = "tenant-1";
-    private static final Duration DEADLINE = Duration.ofMillis(400);
+    private static final Duration DEADLINE = Duration.ofSeconds(5);
+    /** Of the attempts that must expire, and long enough for their request to reach the server. */
+    private static final Duration SHORT_DEADLINE = Duration.ofSeconds(1);
 
     private final FakeDispatchServer engine = new FakeDispatchServer();
     private final OrderId order = OrderId.newId();
     private ManagedChannel channel;
     private GrpcTripCanceller canceller;
+
+    @BeforeAll
+    static void loadTheClasses() {
+        FakeDispatchServer server = new FakeDispatchServer();
+        server.start();
+        server.warmUp();
+        server.stop();
+    }
 
     @BeforeEach
     void setUp() {
@@ -64,19 +78,20 @@ class GrpcTripCancellerTest {
         };
     }
 
-    private static Supplier<CancelTripResponse> after(long millis) {
-        return () -> {
-            sleep(millis);
-            return response(true, TripStatus.TRIP_STATUS_CANCELLED);
-        };
-    }
-
-    private static void sleep(long millis) {
+    /** Cancelled, once the latch opens. The server interrupts the wait when the attempt or the test ends. */
+    private static CancelTripResponse cancelledAfter(CountDownLatch latch) {
         try {
-            Thread.sleep(millis);
+            latch.await();
         } catch (InterruptedException e) {
             throw Status.CANCELLED.asRuntimeException();
         }
+        return response(true, TripStatus.TRIP_STATUS_CANCELLED);
+    }
+
+    /** Another client on the same channel, and so on the same connection. */
+    private GrpcTripCanceller withShortDeadline() {
+        cancel(OrderId.newId()); // the connection is open
+        return new GrpcTripCanceller(channel, SHORT_DEADLINE);
     }
 
     @ParameterizedTest
@@ -99,7 +114,9 @@ class GrpcTripCancellerTest {
     void anUnexpectedFinalStatusIsNotTakenAsAResult() {
         engine.answer(order, () -> response(false, TripStatus.TRIP_STATUS_ASSIGNED));
 
-        assertThatThrownBy(() -> cancel(order)).isInstanceOf(TripCancellationUnavailableException.class);
+        assertThatThrownBy(() -> cancel(order)).isInstanceOf(TripCancellationUnavailableException.class)
+                .hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(engine.calls(order)).hasSize(1);
     }
 
     @Test
@@ -114,7 +131,8 @@ class GrpcTripCancellerTest {
     void onlyUnavailableAndDeadlineExceededAreRepeatedOnce(Status.Code code) {
         engine.answer(order, failure(code));
 
-        assertThatThrownBy(() -> cancel(order)).isInstanceOf(TripCancellationUnavailableException.class);
+        assertThatThrownBy(() -> cancel(order)).isInstanceOf(TripCancellationUnavailableException.class)
+                .cause().extracting(Status::fromThrowable).extracting(Status::getCode).isEqualTo(code);
 
         boolean repeated = code == Status.Code.UNAVAILABLE || code == Status.Code.DEADLINE_EXCEEDED;
         assertThat(engine.calls(order)).hasSize(repeated ? 2 : 1);
@@ -131,59 +149,61 @@ class GrpcTripCancellerTest {
 
     @Test
     void aSlowEngineIsBoundedByTheTwoDeadlines() {
-        engine.answer(order, after(5_000));
+        GrpcTripCanceller impatient = withShortDeadline();
+        engine.answer(order, () -> cancelledAfter(new CountDownLatch(1))); // never
 
         long start = System.nanoTime();
-        assertThatThrownBy(() -> cancel(order)).isInstanceOf(TripCancellationUnavailableException.class);
+        assertThatThrownBy(() -> impatient.cancelTrip(order, TENANT))
+                .isInstanceOf(TripCancellationUnavailableException.class);
 
+        Duration bound = SHORT_DEADLINE.multipliedBy(2);
         assertThat(Duration.ofNanos(System.nanoTime() - start))
-                .isBetween(DEADLINE.multipliedBy(2).minusMillis(50), DEADLINE.multipliedBy(2).plusSeconds(1));
+                .isBetween(bound.minusMillis(50), bound.plusSeconds(5));
         assertThat(engine.calls(order)).hasSize(2);
     }
 
     /** The retry of one order replaces the connection: the call of another order must finish on the old one. */
     @Test
     void theRetryDoesNotCutTheOtherCallsInProgress() throws Exception {
-        cancel(OrderId.newId()); // the connection is open
+        GrpcTripCanceller impatient = withShortDeadline();
+        GrpcTripCanceller patient = new GrpcTripCanceller(channel, Duration.ofSeconds(30));
         OrderId slow = OrderId.newId();
         OrderId other = OrderId.newId();
-        engine.answer(slow, after(5_000));
-        CountDownLatch received = new CountDownLatch(1);
+        CountDownLatch otherReceived = new CountDownLatch(1);
+        CountDownLatch slowRetried = new CountDownLatch(2);
         engine.answer(other, () -> {
-            received.countDown();
-            sleep(DEADLINE.toMillis() * 3 / 4);
-            return response(true, TripStatus.TRIP_STATUS_CANCELLED);
+            otherReceived.countDown();
+            return cancelledAfter(slowRetried);
+        });
+        engine.answer(slow, () -> {
+            slowRetried.countDown();
+            return cancelledAfter(new CountDownLatch(1)); // never
         });
 
-        CompletableFuture<Throwable> expired = CompletableFuture.supplyAsync(() -> {
-            try {
-                cancel(slow);
-                return null;
-            } catch (TripCancellationUnavailableException e) {
-                return e;
-            }
-        });
-        sleep(DEADLINE.toMillis() / 2);
-        CompletableFuture<TripCancellation> finished = CompletableFuture.supplyAsync(() -> cancel(other));
-        assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(engine.calls(slow)).as("the first attempt is still running").hasSize(1);
+        CompletableFuture<TripCancellation> finished =
+                CompletableFuture.supplyAsync(() -> patient.cancelTrip(other, TENANT));
+        assertThat(otherReceived.await(10, TimeUnit.SECONDS)).isTrue();
+        // Its first attempt expires while the other call waits, and its second one lets the other call finish
+        assertThatThrownBy(() -> impatient.cancelTrip(slow, TENANT))
+                .isInstanceOf(TripCancellationUnavailableException.class);
 
-        assertThat(finished.get(5, TimeUnit.SECONDS)).isEqualTo(TripCancellation.CANCELLED);
-        assertThat(engine.calls(slow)).as("the connection was replaced meanwhile").hasSize(2);
+        assertThat(engine.calls(slow)).as("the retry reached the server").hasSize(2);
+        assertThat(finished.get(10, TimeUnit.SECONDS)).isEqualTo(TripCancellation.CANCELLED);
         assertThat(engine.calls(other)).as("answered at the first attempt").hasSize(1);
-        assertThat(expired.get(5, TimeUnit.SECONDS)).isInstanceOf(TripCancellationUnavailableException.class);
     }
 
     @Test
     void anEngineThatComesBackIsUsedWithoutWaitingForTheBackoff() {
-        cancel(order);
+        // The short deadline also covers the last call: a wide one would hide a wait for the backoff
+        GrpcTripCanceller impatient = withShortDeadline();
         engine.stop();
         for (int i = 0; i < 4; i++) { // the backoff of gRPC grows with every failed connection
-            assertThatThrownBy(() -> cancel(order)).isInstanceOf(TripCancellationUnavailableException.class);
+            assertThatThrownBy(() -> impatient.cancelTrip(order, TENANT))
+                    .isInstanceOf(TripCancellationUnavailableException.class);
         }
         engine.start();
 
-        assertThat(cancel(order)).isEqualTo(TripCancellation.CANCELLED);
+        assertThat(impatient.cancelTrip(order, TENANT)).isEqualTo(TripCancellation.CANCELLED);
     }
 
     @Test

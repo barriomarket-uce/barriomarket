@@ -20,6 +20,7 @@ import io.grpc.stub.StreamObserver;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -39,6 +40,7 @@ public final class FakeDispatchServer {
     }
 
     private static final Context.Key<String> CORRELATION = Context.key("correlation");
+    private static final Duration WARM_UP_DEADLINE = Duration.ofSeconds(30);
 
     private final Map<String, Supplier<CancelTripResponse>> answers = new ConcurrentHashMap<>();
     private final List<Call> calls = new CopyOnWriteArrayList<>();
@@ -61,6 +63,17 @@ public final class FakeDispatchServer {
             server.awaitTermination(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Makes one call with a wide deadline. The first gRPC call of a JVM loads and links hundreds of classes, which
+     * takes longer than the deadlines of the tests on a busy machine.
+     */
+    public void warmUp() {
+        try (GrpcTripCanceller canceller =
+                     new GrpcTripCanceller(FleetGrpcConfiguration.channel(target()), WARM_UP_DEADLINE)) {
+            canceller.cancelTrip(OrderId.newId(), "warm-up");
         }
     }
 

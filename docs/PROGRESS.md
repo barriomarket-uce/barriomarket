@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `feat/BM-45-dispatch-grpc` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-45-grpc-client-test` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -617,6 +617,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Memoria** (`docker stats`, en reposo y después de la E2E): `fleet-dispatch-engine` 9,5 y 11,7 MiB de 128; `order-command-service` 291 y 326 MiB de 512.
   - **Limitaciones conocidas:** la app del repartidor no recibe aviso de la cancelación. Si el viaje se canceló y guardar el pedido falla del todo, el pedido queda activo sin viaje hasta repetir la cancelación.
   - **Despliegue gradual:** `fleet-dispatch-engine` antes que `order-command-service` (ADR-003). QA y PROD se crean de cero.
+  - **Prueba inestable corregida (`fix/BM-45-grpc-client-test`):** Functional Tests falló en `qa` porque la primera llamada gRPC de la JVM agotó los dos intentos de 400 ms de `GrpcTripCancellerTest`. Con 0,5 CPU fallaba 8 de 8 veces. Ahora hay una llamada previa con plazo amplio, también para las pruebas de integración, y el plazo corto queda solo donde se comprueba. Con el mismo límite: `GrpcTripCancellerTest` 20/20 y `TripCancellationIT` 5/5. El código de producción no cambia.
   - **Matriz:** ningún `[REQ-XX]` se marca. REQ-15 espera su evidencia en QA y PROD.
 
 ---
