@@ -1,0 +1,64 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "web",
+  "projectType": "application",
+  "sourceRoot": "apps/web/src",
+  "tags": ["scope:edge", "type:app", "lang:ts"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "options": { "cwd": "{projectRoot}", "command": "eslint . --max-warnings 0" }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default"],
+      "options": { "cwd": "{projectRoot}", "command": "tsc --noEmit --incremental false" }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "{workspaceRoot}/docs/ux/propuesta/tokens.json"],
+      "options": { "cwd": "{projectRoot}", "command": "vitest run" }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "outputs": ["{projectRoot}/out"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": ["next build", "node scripts/check-build.mjs"],
+        "parallel": false,
+        "env": { "NEXT_TELEMETRY_DISABLED": "1" }
+      }
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "next dev --port 3000",
+        "env": { "NEXT_TELEMETRY_DISABLED": "1" }
+      }
+    },
+    "e2e": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "cwd": "{projectRoot}", "command": "playwright test" }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/web/Dockerfile -t barriomarket/web:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/web/Dockerfile -t ${ECR_REGISTRY}/barriomarket/web:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}

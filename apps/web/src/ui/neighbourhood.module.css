@@ -1,0 +1,15 @@
+.picture {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+}
+
+.sun { fill: var(--accent-maiz); }
+.ground { fill: var(--border-default); }
+.wall { fill: var(--bg-surface); stroke: var(--border-strong); stroke-width: 2; }
+.soft { fill: var(--brand-soft); }
+.brand { fill: var(--brand-primary); }
+.leaf { fill: var(--feedback-success); }
+.dark { fill: var(--text-secondary); }
+.route { fill: none; stroke: var(--brand-primary); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 2 12; }

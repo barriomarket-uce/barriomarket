@@ -1,0 +1,54 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.box {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-input);
+  background: var(--bg-input);
+}
+
+.box:focus-within {
+  border-color: var(--text-link);
+  box-shadow: 0 0 0 1.5px var(--text-link);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 14px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  /* 16 px: with less, iOS zooms the page when the field gets the focus */
+  font-size: 16px;
+  outline: none;
+}
+
+.input:disabled {
+  opacity: 0.6;
+}
+
+.toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius-input);
+  background: none;
+  cursor: pointer;
+}
