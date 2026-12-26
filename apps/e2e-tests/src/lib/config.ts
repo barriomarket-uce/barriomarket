@@ -1,5 +1,6 @@
 import dispatchArea from '../../dispatch-area.json' with { type: 'json' };
 import reuseArea from '../../reuse-area.json' with { type: 'json' };
+import trackingArea from '../../tracking-area.json' with { type: 'json' };
 
 /** Endpoints of the local Compose stack (deploy/compose/docker-compose.yml). */
 export interface E2eConfig {
@@ -7,6 +8,8 @@ export interface E2eConfig {
   /** order-query-service: GET /api/v1/orders (behind Kong in AWS, direct in Compose). */
   orderQueryBaseUrl: string;
   tenantsBaseUrl: string;
+  /** tracking-service: the ticket and the WebSocket (case j). */
+  trackingBaseUrl: string;
   kafkaBrokers: string[];
   schemaRegistryUrl: string;
   fleetMetricsUrl: string;
@@ -27,6 +30,7 @@ export const DEFAULTS = {
   ORDER_BASE_URL: 'http://localhost:8081',
   ORDER_QUERY_BASE_URL: 'http://localhost:8084',
   TENANTS_BASE_URL: 'http://localhost:8083',
+  TRACKING_BASE_URL: 'http://localhost:8086',
   KAFKA_BROKERS: 'localhost:29092',
   SCHEMA_REGISTRY_URL: 'http://localhost:8085/apis/ccompat/v7',
   FLEET_METRICS_URL: 'http://localhost:8082/metrics',
@@ -44,6 +48,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2eConfig {
     orderBaseUrl: read(env, 'ORDER_BASE_URL').replace(/\/+$/, ''),
     orderQueryBaseUrl: read(env, 'ORDER_QUERY_BASE_URL').replace(/\/+$/, ''),
     tenantsBaseUrl: read(env, 'TENANTS_BASE_URL').replace(/\/+$/, ''),
+    trackingBaseUrl: read(env, 'TRACKING_BASE_URL').replace(/\/+$/, ''),
     kafkaBrokers: read(env, 'KAFKA_BROKERS')
       .split(',')
       .map((broker) => broker.trim())
@@ -72,3 +77,10 @@ export const SEARCH_RADIUS_KM = 3;
  */
 export const REUSE_AREA: DispatchArea = reuseArea;
 export const REUSE_COURIER_ID = 'reuse-courier-001';
+
+/**
+ * Area of the live tracking case (tracking-area.json), also with a single courier. Its courier-sim drives
+ * longer legs and reports its position every second, so the client gets several positions.
+ */
+export const TRACKING_AREA: DispatchArea = trackingArea;
+export const TRACKING_COURIER_ID = 'tracking-courier-001';
