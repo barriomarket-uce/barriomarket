@@ -29,30 +29,34 @@ El criterio es el mismo en los dos runtimes: **cobertura del paquete `domain` me
 
 Cada servicio se prueba como caja negra contra contenedores reales con Testcontainers, sin Compose. Son las mismas pruebas de integración de BM-23 y BM-24, ahora reconocidas como la capa funcional:
 
-- `order-command-service`: migraciones y repositorio, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, `OrderFlowIT` (flujo REST hasta Kafka) y drift de OpenAPI.
-- `fleet-dispatch-engine`: migraciones, flujo HU-01 completo (oferta en menos de 1 s y `CourierAssigned` leído con el registry), oferta vencida, `DispatchFailed` sin candidatos y evento duplicado.
+- `order-command-service`: migraciones y repositorio, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, `OrderFlowIT` (flujo REST hasta Kafka), `FleetEventsConsumerIT` (avance del pedido con el viaje, pedido cancelado, conflicto de versión y registry caído) y drift de OpenAPI.
+- `fleet-dispatch-engine`: migraciones, flujo HU-01 completo (oferta en menos de 1 s y `CourierAssigned` leído con el registry), oferta vencida, `DispatchFailed` sin candidatos, evento duplicado y el ciclo del viaje hasta la entrega (segundo viaje, entrega repetida, repartidor desconectado y entrega procesada antes que el retiro).
 
 ## 4. E2E (release gate)
 
-Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondición: Compose con los perfiles `infra` y `apps` y courier-sim en marcha; el target no los levanta.
+Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondición: Compose con los perfiles `infra` y `apps` y dos courier-sim en marcha (20 repartidores en la zona compartida y 1 en la de reutilización, con tramos de 3 s); el target no los levanta.
 
-- **(a) Camino feliz HU-01:** create → payment-confirmation → acceptance → ready; `CourierAssigned` con ese `orderId` en `fleet-events` en menos de 5 s, y `OrderCreated`, `OrderPaid`, `OrderAccepted` y `OrderReadyForPickup` en orden y con el `tenantId` como clave.
+- **(a) Camino feliz HU-01:** create → payment-confirmation → acceptance → ready; `CourierAssigned` con ese `orderId` en `fleet-events` en menos de 5 s, y `OrderCreated`, `OrderPaid`, `OrderAccepted` y `OrderReadyForPickup` en orden y con el `tenantId` como clave. El estado leído puede ser `ASSIGNED`, `IN_TRANSIT` o `DELIVERED`, según el ritmo del simulador.
 - **(b) Cancelación:** `OrderCancelled` en `order-events`; `ready` después → 409 con ProblemDetail.
 - **(c) Transición inválida:** `ready` sin acceptance → 409 y ningún evento nuevo durante 3 s.
 - **(d) RBAC y aislamiento:** un `CUSTOMER` en `payment-confirmation` → 403; el dueño de otro tenant → 404.
 - **(e) Tenant suspendido** (`tenants.e2e.ts`): crear un pedido → 409; tras la reactivación, 201.
 - **(f) Rechazo (BM-38):** pedido pagado y rechazado por `TENANT_STAFF` → `OrderRejected` en `order-events`; el cliente lee `REJECTED` con el motivo en `order-query-service`, y `acceptance` después → 409.
+- **(g) Entrega (BM-44):** de `CREATED` a `DELIVERED`, leído por el cliente con todas sus fechas en orden; cada evento del viaje y del pedido aparece una vez, con el `correlationId` de `OrderReadyForPickup`.
+- **(h) Segundo viaje (BM-44):** dos pedidos seguidos en la zona de reutilización van al mismo repartidor, en viajes distintos.
 
 Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Detalle en `apps/e2e-tests/README.md`.
 
 **Zona de dispatch:** `apps/e2e-tests/dispatch-area.json` es la única fuente del centro (−0,1807, −78,4678, Quito) y del radio (1,5 km) que usan courier-sim, la E2E y k6. Repartidores y puntos de recogida quedan a ≤ 1,5 km del centro, así que cualquier par está a ≤ 3 km, dentro del radio de búsqueda de `fleet-dispatch-engine`. Una prueba unitaria falla si el radio supera 1,5 km.
+
+**Zona de reutilización:** `apps/e2e-tests/reuse-area.json` (−0,2800, −78,5400, radio 0,5 km) tiene un solo repartidor, `reuse-courier-001`. Queda a unos 13 km de la otra, así que ninguna alcanza a la otra y el caso (h) es determinista. Una prueba unitaria lo comprueba.
 
 **Snappy:** `fleet-dispatch-engine` produce con franz-go, que comprime los lotes con Snappy por defecto; kafkajs solo trae gzip, por eso `apps/e2e-tests` registra el códec `kafkajs-snappy`. Sin él, el consumidor se cae al leer `fleet-events`, y el colector ahora convierte esa caída en un error de la prueba en lugar de un timeout.
 
 ## 5. Carga (release gate)
 
 - `infra/k6/order-dispatch-load.js` (no `smoke.js`, que `up.sh` ejecuta contra Kong y llega con sus rutas): escenario `constant-arrival-rate` de **3 flujos/s durante 60 s**, cada flujo con 4 requests (create → payment-confirmation → acceptance → ready): ≈ 180 pedidos y ≈ 12 req/s. Thresholds: `http_req_failed < 1 %` y `p(95)` de `http_req_duration < 500 ms`.
-- Hasta que exista `TripCompleted` (H3) cada repartidor toma un solo trip, así que el job usa courier-sim con **200 repartidores**.
+- El job usa courier-sim con **200 repartidores**, al menos uno por pedido: así ningún pedido espera a que termine otra entrega y la medida es la del despacho.
 - `nx run e2e-tests:load-verify` lee el resumen de k6, los eventos de la corrida en `order-ready-topic` y `fleet-events` (prefijo de tenant `load-<RUN_ID>-`) y `/metrics` de `fleet-dispatch-engine`. Falla si algún pedido listo no tiene `CourierAssigned`, si hay `DispatchFailed` o si el **p99 de `dispatch_assignment_seconds` (interpolado por buckets, como `histogram_quantile`) es ≥ 1 s**. El reporte va al job summary.
 - La carga de REQ-08 en PROD (≈ 50 RPS contra el NLB, errores < 0,1 %) no es de este gate: ver §8.
 
@@ -74,11 +78,12 @@ npx nx affected -t lint test integration-test build --base=origin/qa
 # Stack de Compose
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait
 
-# courier-sim en otra consola, en la zona de dispatch compartida (20 repartidores para E2E, 200 para carga)
+# courier-sim en otra consola, en la zona de dispatch compartida (20 repartidores para E2E, 200 para carga).
+# La E2E necesita además el de la zona de reutilización: ver apps/e2e-tests/README.md
 $area = Get-Content apps/e2e-tests/dispatch-area.json | ConvertFrom-Json
 $env:MQTT_USERNAME = "bm-dev"; $env:MQTT_PASSWORD = "dev_mqtt"
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept `
-  -center "$($area.centerLat),$($area.centerLon)" -radius-km $area.radiusKm
+  -center "$($area.centerLat),$($area.centerLon)" -radius-km $area.radiusKm -leg-duration 3s
 
 # E2E
 npx nx run e2e-tests:e2e
@@ -91,7 +96,7 @@ npx nx run e2e-tests:load-verify
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
 ```
 
-La carga debe correr sobre un stack limpio: cada repartidor que aceptó un pedido queda `BUSY` y no recibe otro.
+La carga debe correr sobre un stack limpio, para que los histogramas y los repartidores no arrastren datos de otra corrida.
 
 ## 8. Carga de PROD (REQ-08, BM-35)
 
@@ -107,7 +112,7 @@ Criterio PROD de REQ-08: k6 de ≈ 50 RPS contra el NLB con errores < 0,1 %. A d
 | `flow` | 1 flujo/s ≈ 4/s | create → payment-confirmation → acceptance → ready; ≈ 120 pedidos que asigna courier-sim |
 
 - Total ≈ 50 solicitudes/s; el 72 % son lecturas de `order-query-service`.
-- Hasta que exista `TripCompleted` (H3) cada repartidor toma un solo trip, así que `prod-load.sh` inicia 200 repartidores con un prefijo de ID propio por corrida (`load-<RUN_ID>`).
+- Al menos un repartidor por flujo, para que ningún pedido espere una entrega: `prod-load.sh` inicia 200 repartidores con un prefijo de ID propio por corrida (`load-<RUN_ID>`).
 
 **Clasificación de respuestas (umbral de 0,1 %, ≈ 6 errores de 6.000):**
 
@@ -118,7 +123,7 @@ Criterio PROD de REQ-08: k6 de ≈ 50 RPS contra el NLB con errores < 0,1 %. A d
 
 **Verificador (`nx run e2e-tests:prod-load-verify`):** en AWS el tenant sale del token (todos los flujos usan el tenant demo) y Kafka no es accesible desde fuera del clúster, así que no se reutiliza `load-verify`:
 
-- Toma los pedidos de la corrida de la API de lectura por Kong (owner, `from` = `createdAt` del primer pedido del *pool*, en hora del servidor), con paginación *keyset*. Espera hasta 60 s a que cada flujo completado esté `ASSIGNED` (o con `DispatchFailed`).
+- Toma los pedidos de la corrida de la API de lectura por Kong (owner, `from` = `createdAt` del primer pedido del *pool*, en hora del servidor), con paginación *keyset*. Espera hasta 60 s a que cada flujo completado tenga repartidor (`ASSIGNED`, `IN_TRANSIT` o `DELIVERED`) o `DispatchFailed`.
 - Lee las métricas de **cada pod** de `fleet-dispatch-engine` y `order-query-service` (un `port-forward` por pod) y suma sus histogramas: en PROD hay 2 réplicas de cada servicio.
 - Aplica `PROD_LIMITS`: p99 de `dispatch_assignment_seconds` < 1 s, p95 de `order_projection_lag_seconds` < 500 ms, errores < 0,1 % y p95 HTTP < 500 ms.
 

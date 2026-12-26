@@ -9,7 +9,7 @@ of the path comes here (ADR-010).
 
 - Java 21, Spring Boot 3.5.16, Maven Wrapper 3.9.16 (`mvnw` at the repository root)
 - PostgreSQL 16, schema `order_write` (role `svc_order_cmd`, created by `infra/sql/bm-schemas.sql`)
-- Kafka 4.3 (produces `order-events`, `order-ready-topic`; consumes `tenant-events`), Avro with Apicurio
+- Kafka 4.3 (produces `order-events`, `order-ready-topic`; consumes `tenant-events`, `fleet-events`), Avro with Apicurio
   Registry 3.3 (Confluent-compatible API)
 
 ## Architecture (hexagonal)
@@ -18,7 +18,7 @@ of the path comes here (ADR-010).
 ec.barriomarket.order
 ├── domain        Order aggregate, OrderStatus state machine, Money, events, OrderPricingPolicy (plain Java)
 ├── ports
-│   ├── in        CreateOrder, ConfirmPayment, AcceptOrder, MarkOrderReady, CancelOrder use cases
+│   ├── in        CreateOrder, ConfirmPayment, AcceptOrder, MarkOrderReady, CancelOrder, RecordTripProgress use cases
 │   └── out       OrderRepository, DomainEventPublisher
 ├── application   One service per use case (no Spring annotations)
 └── adapters
@@ -40,6 +40,9 @@ CREATED -> PAID -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP -> ASSIGNED -> IN_T
 ```
 
 READY_FOR_PICKUP is only reachable from ACCEPTED or PREPARING.
+
+ASSIGNED, IN_TRANSIT and DELIVERED follow the trip of `fleet-dispatch-engine` (see
+[Trip progress](#trip-progress)); there is no endpoint for them.
 
 Who cancels matters (`Canceller`, checked by `Order.cancel`): the merchant can cancel in any status
 before IN_TRANSIT (`OrderStatus.CANCELLABLE`), and a customer only their own order in CREATED or PAID,
@@ -148,6 +151,42 @@ The Avro schemas live in [`libs/contracts/avro/order`](../../libs/contracts/avro
 - **Wire format:** Confluent (magic byte + schema id). Subjects follow `TopicRecordNameStrategy`
   (`<topic>-<record full name>`), because `order-events` carries several record types.
 
+- **`OrderInTransit` and `OrderDelivered`** carry only the common fields, on `order-events`. Their
+  `occurredAt` is the time this service applied the change, like every other order event.
+- **ASSIGNED is the only status without an event of its own.** It takes a version (4 in the usual cycle),
+  so `orderVersion` jumps from 3 to 5. `CourierAssigned` already announces it on `fleet-events`, and
+  `order-query-service` derives it from there; a second event would only repeat it (ADR-003).
+
+## Trip progress
+
+`fleet-dispatch-engine` owns the trip and this service owns the order. `FleetEventsListener` consumes
+`fleet-events` and moves the order with the same state machine and transaction as any command:
+
+| Event | Order |
+|---|---|
+| `CourierAssigned` | READY_FOR_PICKUP → ASSIGNED (no event) |
+| `TripStarted` | ASSIGNED → IN_TRANSIT, publishes `OrderInTransit` |
+| `TripCompleted` | IN_TRANSIT → DELIVERED, publishes `OrderDelivered` |
+| `DispatchFailed` | ignored: the order stays READY_FOR_PICKUP |
+
+An event that does not apply is an expected result, not an error, so it never stops the partition:
+
+| Situation | Result |
+|---|---|
+| Valid transition | applied |
+| Repeated or late event | skipped (INFO); nothing is stored or published |
+| Cancelled order, or any transition the state machine does not allow | skipped (WARN) |
+| Unknown order, order of another tenant or malformed id | skipped (WARN) |
+| Version conflict, database down, timeout | retried; the order is loaded again |
+
+If the merchant cancels while the event is being applied, optimistic locking lets one win: when the
+cancellation does, the retry finds CANCELLED and skips the event.
+
+- **Consumer group** `order-command-service-trip-progress`, `auto.offset.reset=earliest`.
+- **Trace:** the events published here keep the `correlationId` of the fleet event. One longer than 128
+  characters is dropped, because it does not fit in the outbox.
+- **Image:** `fleet-events` is compressed with Snappy, whose native library needs `gcompat` on Alpine.
+
 ## Suspended tenants
 
 A SUSPENDED tenant receives no orders (section 3.2.1). `TenantEventsListener` consumes
@@ -172,8 +211,9 @@ per tenant with its status and `tenantVersion`):
   or out-of-date events change nothing.
 - **Consumer group** `order-command-service-tenant-status` with `auto.offset.reset=earliest`: its
   first deployment reads every tenant event already published (`tenant-events` keeps them forever).
-- **Errors:** `ErrorHandlingDeserializer` wraps the Avro deserializer. A record that cannot be
-  deserialized is logged at WARN and skipped. Any other error (database down, timeouts) is retried
+- **Errors** (both consumers): `ErrorHandlingDeserializer` wraps the Avro deserializer. A record that
+  cannot be deserialized, or whose schema the registry does not know, is logged at WARN and skipped. Any
+  other error (database down, registry unavailable, timeouts) is retried
   with exponential backoff (0.5 s doubling up to 30 s) without limit, and the record is never
   skipped: losing a `TenantSuspended` would silently break the rule. The partition waits meanwhile.
   The handler is shared with `order-query-service` through
@@ -271,6 +311,9 @@ run at the same time on `target/`.
   and Apicurio 3.3.6. `TenantSuspensionIT` drives the tenant status through `tenant-events`;
   `TenantEventsConsumerIT` checks the consumer with its own group: events published before it starts
   are applied (earliest), a transient error is retried until applied and a corrupt record is skipped.
+  `FleetEventsConsumerIT` drives an order up to DELIVERED with repeated events, checks that the events of a
+  cancelled order do not stop the partition, a real version conflict with a cancellation, and a registry
+  that stops answering, comes back and gets the event applied.
 - **Contract drift:** `OpenApiDriftIT` fails when `openapi.yaml` differs from the generated document.
   Regenerate it with:
 

@@ -45,7 +45,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 `apps/fleet-dispatch-engine` (módulo `github.com/barriomarket/fleet-dispatch-engine`) concreta la decisión para HU-01 con estas elecciones:
 
 - **Kafka:** cliente franz-go (`kgo`), grupo `fleet-dispatch-engine` sobre `order-ready-topic`. Una goroutine por partición asignada procesa sus registros en orden y hace commit del offset después de procesarlos; las particiones avanzan en paralelo. La idempotencia la da `UNIQUE(order_id)` en `fleet.trips`.
-- **Avro:** hamba/avro v2 con su cliente de registry sobre la API ccompat v7 de Apicurio (formato Confluent: byte mágico + id de esquema). Los structs se generan con `avrogen` desde `libs/contracts/avro` y una prueba compara sus fingerprints con los `.avsc`. Los eventos propios (`CourierAssigned`, `DispatchFailed`) van al tópico nuevo `fleet-events` con `TopicRecordNameStrategy` y autorregistro.
+- **Avro:** hamba/avro v2 con su cliente de registry sobre la API ccompat v7 de Apicurio (formato Confluent: byte mágico + id de esquema). Los structs se generan con `avrogen` desde `libs/contracts/avro` y una prueba compara sus fingerprints con los `.avsc`. Los eventos propios (`CourierAssigned`, `DispatchFailed` y, desde BM-44, `TripStarted` y `TripCompleted`) van al tópico `fleet-events` con `TopicRecordNameStrategy` y autorregistro.
 - **Presencia por MQTT:** el estado (`couriers/{id}/status`, con Last Will `OFFLINE`) y la telemetría (`couriers/{id}/telemetry`, QoS 0) se reciben con suscripciones compartidas `$share/fleet-dispatch-engine/...`, de modo que cada mensaje lo procesa una sola réplica. Los mensajes de un mismo repartidor van siempre al mismo worker, lo que preserva su orden.
 - **Respuesta a la oferta por MQTT y no por gRPC-Web:** el repartidor responde en `couriers/{id}/offer-responses` (`{tripId, accepted}`) por la misma conexión MQTT por la que recibe la oferta. El servidor gRPC `DispatchService` (`dispatch.proto`) pasa a H3, cuando exista un cliente que lo use.
 - **Contratos MQTT:** `libs/contracts/mqtt/topics.md` y un JSON Schema por payload, validados en el adaptador antes de llegar a los casos de uso.
@@ -56,10 +56,10 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
   | Clave | Tipo | Contenido |
   |---|---|---|
   | `fleet:geo:available` | GEO | Solo repartidores `ONLINE`; se consulta con `GEOSEARCH` (3 km, `COUNT 50`, `ASC`) |
-  | `fleet:courier:{id}` | HASH | `status`, `load`, `rating`, `lat`, `lon`, `lastSeen` (TTL 24 h) |
+  | `fleet:courier:{id}` | HASH | `status`, `load`, `trip` (viaje activo), `rating`, `lat`, `lon`, `lastSeen` (TTL 24 h) |
   | `fleet:lock:courier:{id}` | STRING | `tripId` de la oferta en curso, `SET NX PX 20000`; se libera con compare-and-delete en Lua |
 
-- **Invariante:** un repartidor tiene como máximo un trip `ASSIGNED`, como regla de dominio y como índice único parcial. Hasta que exista `TripCompleted` (H3), cada repartidor recibe un solo trip.
+- **Invariante:** un repartidor tiene como máximo un trip activo (`ASSIGNED` o `IN_TRANSIT`), como regla de dominio y como índice único parcial. Al entregar puede recibir otro (ver [Ciclo del viaje](#ciclo-del-viaje-hasta-la-entrega-bm-44)).
 - **Arquitectura:** `.go-arch-lint.yml` (go-arch-lint v1.19.3, fijado en `tools.mod`) impide que el dominio dependa de otros paquetes, que los puertos dependan de algo distinto del dominio y que un adaptador importe otro adaptador.
 - **deepScan desactivado solo en `app`.** El análisis profundo de go-arch-lint trata como dependencia que una función del componente A reciba una implementación del componente B. El composition root (`cmd`) inyecta en el núcleo implementaciones de adaptadores a través de los puertos; ese es el patrón hexagonal, y deepScan lo lee como una dependencia de `app` hacia los adaptadores. Por eso `app` tiene `deepScan: false`. Su regla de imports sigue estricta: `domain`, `ports` y `errgroup`. En el resto de componentes deepScan sigue activo y detecta, por ejemplo, un adaptador inyectado en otro.
 - **`kafka` con `mayDependOn: app`.** El consumidor recibe el caso de uso como `ports.DispatchUseCase`, y deepScan necesita esa entrada para aceptar que la implementación (`app.DispatchService`) llegue desde `cmd`. Como la entrada también permitiría un import real, el target `lint` ejecuta `scripts/check-adapter-imports.mjs`, que falla si `internal/adapters/kafka` o `internal/adapters/mqtt` importan `internal/app` (`go list -deps`). `mqtt` recibe los casos de uso en un struct y no necesita la entrada.
@@ -67,3 +67,19 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 - **Imagen:** distroless `static-debian12:nonroot` fijada por digest y binario estático (`CGO_ENABLED=0`, `-trimpath`, `-s -w`): 12,2 MB comprimida, por debajo del objetivo de 25 MB.
 
 **Riesgo:** el Redis in-cluster usa `maxmemory 256mb` con `allkeys-lru`. Si se llena, puede expulsar un lock (otra réplica podría ofertar al mismo repartidor; la base de datos sigue impidiendo la doble asignación) o la posición de un repartidor (deja de ser candidato hasta su siguiente telemetría). Se vigila el uso de memoria de Redis; si se acerca al límite, se separa la memoria de `fleet:` o se cambia la política a `volatile-lru`.
+
+## Ciclo del viaje hasta la entrega (BM-44)
+
+`ASSIGNED → IN_TRANSIT → DELIVERED`. Un viaje `IN_TRANSIT` no se puede cancelar y `DELIVERED` es final. El repartidor avisa el retiro y la entrega en `couriers/{id}/trip-events` (QoS 1, suscripción compartida).
+
+- **Identidad:** el id del repartidor sale del tópico, nunca del payload, y solo el repartidor asignado mueve el viaje. La hora del evento es la del servidor.
+- **Liberación:** ocurre después del commit, en un script Lua atómico que compara el viaje activo (`trip`) con el entregado. Una entrega repetida o tardía no libera al repartidor de su viaje siguiente. Si se desconectó durante el viaje queda libre pero `OFFLINE`. Si Redis falla, el reintento o el reenvío encuentra el viaje `DELIVERED` y repite solo la liberación.
+- **Reintentos acotados:** 5 intentos con esperas de 100, 200, 400 y 800 ms, fuera del worker. Después el mensaje se confirma, con WARN y métrica. El límite es corto porque el cliente MQTT confirma en orden de llegada y Mosquitto admite 20 mensajes sin confirmar por conexión: retener uno frenaría a todos los repartidores de la réplica.
+- **Entrega antes que el retiro:** con varias réplicas, dos avisos seguidos pueden procesarse a la vez. La entrega adelantada se trata como fallo transitorio y su reintento encuentra el viaje `IN_TRANSIT`. Si el retiro nunca llega, el viaje no se completa.
+
+**Limitaciones conocidas:**
+
+- Si el dueño cancela un pedido ya asignado, el viaje sigue activo hasta BM-45. Los avisos del repartidor completan el viaje, pero el pedido sigue `CANCELLED`.
+- Un aviso publicado cuando ninguna réplica del motor está conectada se pierde, porque la suscripción compartida no guarda mensajes. La app debe reenviarlo.
+
+**Alternativa descartada:** reintentar sin límite, como en Kafka. MQTT no tiene particiones: el mensaje retenido bloquearía a repartidores sin relación con el fallo.

@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `fix/BM-40-hide-account-id-and-kong-version` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-44-trip-lifecycle` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -572,6 +572,33 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - `nx affected -t lint test integration-test build --base=origin/qa`: 0 tareas, ningún proyecto afectado.
   - **Prueba en vivo de la máscara:** se ejecuta `academy-publish` desde esta rama antes del merge; su resultado queda como comentario en el PR.
   - **Pendiente para el ciclo de QA (BM-50):** comprobar las cabeceras en el clúster con `smoke.js` y repetir OWASP ZAP (regla 10036).
+  - **Matriz:** ningún `[REQ-XX]` se marca.
+- 2026-12-25: REQ-05, REQ-15 y REQ-16 (en curso, `feat/BM-44-trip-lifecycle`) — **BM-44, ciclo del viaje hasta la entrega.** El repartidor avisa el retiro y la entrega, el pedido llega a DELIVERED y el repartidor queda libre para otro viaje. BM-45 y BM-46 dependen de esto.
+  - **Contratos nuevos:** MQTT `couriers/{id}/trip-events`; Avro `TripStarted` y `TripCompleted` (`fleet-events`), `OrderInTransit` y `OrderDelivered` (`order-events`). Los existentes no cambian.
+  - **Viaje (`fleet-dispatch-engine`):** `ASSIGNED → IN_TRANSIT → DELIVERED`, migración 3. Un viaje activo por repartidor cuenta los dos estados. La liberación en Redis es atómica y solo actúa sobre el viaje entregado. Reintentos MQTT acotados a 1,5 s de espera (ADR-004).
+  - **Pedido (`order-command-service`):** consume `fleet-events` y avanza con la tabla de transiciones actual, sin modificarla. `ASSIGNED` no publica evento (excepción en ADR-003). Un evento repetido o de un pedido cancelado se salta y no detiene la partición.
+  - **Lectura (`order-query-service`):** `IN_TRANSIT` y `DELIVERED`, `inTransitAt` y `deliveredAt` (migración V3), también como filtro de estado.
+  - **`libs/java/kafka-consumer`:** un registry caído (conexión, *timeout* o 5xx) ya no cuenta como registro corrupto: se reintenta. Los datos corruptos y el esquema desconocido (404) se saltan (ADR-003).
+  - **Validación local:** `nx affected -t lint test integration-test build --base=origin/qa` en verde (8 proyectos):
+    - `fleet-dispatch-engine`: 98 pruebas unitarias y 10 de integración; cobertura de `domain` 94,3 % (99/105). go-arch-lint también en Linux, sin avisos.
+    - `order-command-service`: 340 unitarias y 26 de integración; `domain` 95,6 % de líneas (216/226).
+    - `order-query-service`: 235 unitarias y 19 de integración; `domain` 100 % (227/227).
+    - `auth-tenant-service`: 142 unitarias y 15 de integración, sin cambios en su código. Librerías Java: 70 unitarias. `e2e-tests`: 57 pruebas de los helpers.
+  - **E2E contra Compose** (imágenes reconstruidas, proyecto `bm44` aparte): 8/8, con los casos nuevos (g) y (h). La primera corrida falló y encontró un error que las pruebas de integración no ven: la imagen Alpine de `order-command-service` no podía descomprimir `fleet-events` (Snappy). Se agregó `gcompat`, como en `order-query-service`; al arrancar la imagen corregida, los pedidos atascados llegaron solos a DELIVERED.
+  - **Carga contra Compose** (200 repartidores, umbrales sin cambios): **el gate no pasa en este equipo, tampoco con `qa` sin estos cambios.** En todas las corridas se asignó el 100 % de los pedidos, sin errores HTTP; en la primera se comprobó además que los 180 llegaron a DELIVERED.
+
+    | Corrida | p99 de asignación (< 1 s) | p95 de proyección (< 500 ms) | Resultado |
+    |---|---|---|---|
+    | Rama, 1.ª | 2,05 s | 128,7 ms | No pasa |
+    | Rama, 2.ª | 2,10 s | 137,4 ms | No pasa |
+    | `qa` (`9906b4b`) | 1,05 s | 96,1 ms | No pasa |
+    | Rama, PostgreSQL sin `fsync` | 65,9 ms | 25,0 ms | Diagnóstico |
+    | `qa`, PostgreSQL sin `fsync` | 64,9 ms | 24,5 ms | Diagnóstico |
+
+    De 2 a 5 asignaciones por corrida caen en pausas de 1 a 3 s del disco, que frenan a la vez a todos los servicios; el resto tarda menos de 100 ms. Sin esperas de disco, la rama y `qa` dan lo mismo. El resultado válido es el del workflow Load Tests en GitHub, que queda en el PR.
+  - `docs/ux/README.md`: CUS-13, CUR-06, CUR-08 y CUR-09 ya tienen endpoint o tópico y siguen incompletas. Totales iguales (6, 61 y 17); las incompletas sin endpoint pasan de 41 a 37.
+  - **Limitaciones conocidas:** si el dueño cancela un pedido ya asignado, el viaje sigue activo hasta BM-45. Un aviso publicado sin ninguna réplica del motor conectada se pierde y la app debe reenviarlo.
+  - **Despliegue gradual:** lectura, comandos y fleet, en ese orden (ADR-003). QA y PROD se crean de cero.
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---

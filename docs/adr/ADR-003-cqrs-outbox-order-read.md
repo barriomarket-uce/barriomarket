@@ -1,7 +1,7 @@
 # ADR-003 — CQRS con Transactional Outbox en Core Order y modelo de lectura en el esquema `order_read`
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (relevo del outbox fijado el 2026-12-10, BM-23; lado de lectura implementado el 2026-12-10, BM-34; rechazo de pedidos el 2026-12-25, BM-38)
+- **Fecha:** 2026-11-17 (relevo del outbox fijado el 2026-12-10, BM-23; lado de lectura implementado el 2026-12-10, BM-34; rechazo de pedidos y ciclo hasta la entrega el 2026-12-25, BM-38 y BM-44)
 - **Requerimientos relacionados:** REQ-16, REQ-11
 
 ## Contexto
@@ -13,6 +13,17 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
 - **Escritura:** `order-command-service` persiste en el esquema `order_write` de la RDS (rol `svc_order_cmd`), con aislamiento READ COMMITTED y bloqueo optimista (`@Version`).
 - **Transactional Outbox:** el pedido y el registro del evento se guardan en la misma transacción. El evento queda en `order_write.outbox_events` como codificación JSON de Avro, sin contactar Kafka ni el registry. Un relevo los publica en Kafka (Strimzi, ADR-005) con semántica *at-least-once*: `OrderReadyForPickup` va a `order-ready-topic` y el resto a `order-events`. La clave es `tenant_id` y las cabeceras son `eventId`, `eventType`, `tenantId` y `correlationId`. Los esquemas se registran en Apicurio (API compatible con Confluent, `TopicRecordNameStrategy`).
 - **Rechazo (BM-38):** `PAID → REJECTED` publica `OrderRejected` en `order-events`, con los campos comunes y `reason`. No lleva `previousStatus` porque siempre es `PAID`. El motivo se guarda en `order_write.orders.rejection_reason`, separado de `cancellation_reason`. Si la tienda acepta y rechaza a la vez, el bloqueo optimista deja pasar una sola operación.
+- **Ciclo hasta la entrega (BM-44):** `fleet-dispatch-engine` es dueño del viaje y `order-command-service`, del pedido. Este último consume `fleet-events` (grupo `order-command-service-trip-progress`) y avanza el pedido con la misma máquina de estados y la misma transacción que un comando:
+
+  | Evento de fleet | Pedido | Evento publicado en `order-events` |
+  |---|---|---|
+  | `CourierAssigned` | `READY_FOR_PICKUP → ASSIGNED` | Ninguno |
+  | `TripStarted` | `ASSIGNED → IN_TRANSIT` | `OrderInTransit` |
+  | `TripCompleted` | `IN_TRANSIT → DELIVERED` | `OrderDelivered` |
+
+  - **Excepción:** `ASSIGNED` es el único cambio de estado sin evento propio. Ocupa una versión, así que `orderVersion` salta de 3 a 5. `CourierAssigned` ya lo anuncia y la lectura lo deriva de ahí; un segundo evento repetiría lo mismo. A cambio, al cancelar un pedido asignado, `OrderCancelled.previousStatus` dice `ASSIGNED`; antes decía `READY_FOR_PICKUP`.
+  - **Lo esperable no es un error:** un evento repetido, atrasado, de un pedido cancelado o de un pedido desconocido se registra y se salta. Así no detiene la partición. Solo se reintentan los fallos transitorios y los conflictos de versión, volviendo a cargar el pedido.
+  - `occurredAt` es la hora en que `order-command-service` aplica el cambio, como en los demás eventos del pedido.
 - **Relevo del outbox (BM-23):** *poller* dentro de `order-command-service` (`OutboxRelay`, cada 500 ms), sin procesos adicionales. Cada ciclo es una transacción:
   1. Toma `pg_try_advisory_xact_lock(<constante>)`; si otra réplica lo tiene, sale. Así publica **una sola réplica** aunque el HPA escale a 3, y se conserva el **orden por `id`**.
   2. Bloquea las filas pendientes más antiguas (`ORDER BY id LIMIT <lote> FOR UPDATE`).
@@ -30,17 +41,33 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
 
 - **Tabla única desnormalizada** `order_read.orders`, una fila por pedido: datos del pedido (líneas en `jsonb`, importes, pickup y dropoff), `order_status` y `order_version`, asignación (`courier_id`, `trip_id`, `trip_version`, `assigned_at`, falla de despacho) y el instante de cada transición. Acceso con `JdbcClient` de Spring, sin JPA: la tabla es un documento por pedido y no hay grafo de entidades. Migraciones con Flyway (`create-schemas=false`; esquema y rol los crea `bm-schemas.sql`).
 - **Aplicación de un evento:** una transacción READ COMMITTED por evento. `INSERT … ON CONFLICT DO NOTHING` crea la fila si falta, `SELECT … FOR UPDATE` la bloquea, el dominio (`OrderView`) aplica la regla y la fila se guarda solo si cambió. El bloqueo serializa los tres consumidores, que pueden tocar el mismo pedido a la vez desde particiones distintas, así que la comparación de versión es atómica.
-- **Reglas** (en el dominio, probadas con las 120 permutaciones de llegada del ciclo de vida y las 24 de un rechazo repetido):
+- **Reglas** (en el dominio, probadas con las 120 permutaciones de llegada hasta la asignación, las 5.040 del ciclo completo hasta la entrega y las 24 de un rechazo repetido):
   1. Los hechos inmutables (datos de `OrderCreated` y el instante de cada transición) se completan si faltan, en cualquier orden de llegada.
   2. El estado del pedido cambia solo si el `orderVersion` del evento es mayor que el guardado. Los eventos repetidos o atrasados no cambian nada.
   3. Los eventos de fleet cambian solo las columnas de asignación, y solo con una versión de trip mayor. Nunca tocan las columnas del pedido.
   4. El estado expuesto es **derivado**: `ASSIGNED` si el estado del pedido es `READY_FOR_PICKUP` y hay repartidor; si no, el estado del pedido. Un pedido `CANCELLED` o `REJECTED` nunca pasa a `ASSIGNED`, y un `CourierAssigned` que llega antes del `OrderReadyForPickup` se refleja cuando llega este.
   5. `OrderRejected` sigue las reglas 1 y 2: completa `rejection_reason` y `rejected_at` si faltan, y el estado pasa a `REJECTED` según `orderVersion`. El cliente dueño del pedido lee el motivo en la API.
-  6. `DispatchFailed` se guarda como dato (motivo, ofertas e instante); no cambia el estado.
-  7. Un evento de fleet que llega antes de `OrderCreated` crea una **fila parcial** (sin cliente). La API nunca la devuelve (404), y `OrderCreated` la completa sin pisar la asignación.
-- **Consumidor:** grupo propio `order-query-service-projection`, `auto.offset.reset=earliest` y commit manual. Solo se saltan los registros que no se pueden deserializar; cualquier otro error se reintenta sin límite (backoff de 0,5 s a 30 s). Saltar un evento válido dejaría la proyección mal para siempre. Esta regla la comparten `order-command-service` (`tenant-events`) y `order-query-service` mediante la librería `libs/java/kafka-consumer`.
+  6. `IN_TRANSIT` y `DELIVERED` salen de `order-events` y siguen las reglas 1 y 2: completan `in_transit_at` y `delivered_at`. El repartidor sigue visible. `TripStarted` y `TripCompleted` se ignoran, para que el estado tenga una sola fuente.
+  7. `DispatchFailed` se guarda como dato (motivo, ofertas e instante); no cambia el estado.
+  8. Un evento de fleet que llega antes de `OrderCreated` crea una **fila parcial** (sin cliente). La API nunca la devuelve (404), y `OrderCreated` la completa sin pisar la asignación.
+- **Consumidor:** grupo propio `order-query-service-projection`, `auto.offset.reset=earliest` y commit manual. Qué se salta y qué se reintenta está en [Errores de los consumidores](#errores-de-los-consumidores-bm-44).
 - **API:** `GET /api/v1/orders/{id}` y `GET /api/v1/orders` con filtros de estado y rango de fechas y paginación **keyset** por `(created_at DESC, order_id DESC)`, con un cursor opaco. Un `CUSTOMER` ve solo sus pedidos y `TENANT_OWNER`/`TENANT_STAFF` los de su tenant. Lo que el lector no puede ver responde 404, igual que lo inexistente. Kong enruta los GET a este servicio y el resto de métodos a `order-command-service` (ADR-010).
 - **Índices:** `(tenant_id, status, created_at DESC, order_id DESC)` para el filtro por estado, `(tenant_id, customer_id, created_at DESC, order_id DESC)` para la lista del cliente y `(tenant_id, created_at DESC, order_id DESC)` para la lista sin filtro del comercio. Este último no estaba en la tarea, pero sin él la consulta más común del comercio recorrería el índice por estado.
+
+### Errores de los consumidores (BM-44)
+
+La librería `libs/java/kafka-consumer` fija la regla para `order-command-service` (`tenant-events` y `fleet-events`) y `order-query-service`:
+
+| Fallo | Qué se hace |
+|---|---|
+| Datos corruptos | Se salta, con WARN |
+| Esquema que el registry no conoce (404) u otra respuesta 4xx definitiva | Se salta, con WARN |
+| Registry inaccesible: conexión fallida, *timeout* o respuesta 5xx | Se reintenta sin límite |
+| Cualquier otro error (base caída, conflicto de versión) | Se reintenta sin límite (backoff de 0,5 s a 30 s) |
+
+- **Por qué se reintenta el registry caído:** antes, cualquier error al leer el esquema contaba como registro corrupto. Una caída breve de Apicurio habría saltado eventos válidos, y un `TripCompleted` perdido deja el pedido en `IN_TRANSIT` para siempre.
+- **Por qué se salta el 404:** Apicurio guarda los esquemas en memoria. Si se reinicia vacío, los ids anteriores no vuelven a existir y reintentar un 404 bloquearía la partición para siempre. El costo es perder esos eventos; queda un WARN con tópico, partición y offset.
+- Cada caso tiene una prueba unitaria. Una de integración corta el registry, lo recupera y comprueba que el evento se aplica.
 
 ### Métricas del lado de lectura y gate de REQ-16
 
@@ -85,5 +112,5 @@ Las dos son histogramas con *buckets* fijos de 5 ms a 10 s, registradas después
 - Un solo publicador limita el rendimiento del relevo al de una réplica; las demás réplicas solo atienden la API.
 - La tabla `outbox_events` crece con el tráfico hasta la limpieza programada (retención de 7 días).
 - Un GET justo después de un comando puede devolver 404 o el estado anterior. Se documenta en el OpenAPI y en el README de `order-query-service`, y los clientes (E2E y smoke) consultan con sondeo.
-- **Un tipo de evento nuevo exige desplegar primero a sus consumidores.** Un `order-query-service` sin la clase `OrderRejected` no puede deserializar el evento, así que lo salta y el pedido queda en `PAID` en la lectura. En una actualización gradual, `order-query-service` va antes que `order-command-service`. QA y PROD se crean de cero con el mismo tag, así que hoy no les afecta.
+- **Un tipo de evento nuevo exige desplegar primero a sus consumidores.** Un `order-query-service` sin la clase `OrderRejected` no puede deserializar el evento, así que lo salta y el pedido queda en `PAID` en la lectura. En una actualización gradual, `order-query-service` va antes que `order-command-service` y este, antes que `fleet-dispatch-engine` (BM-44: `OrderInTransit` y `OrderDelivered` primero en la lectura; `TripStarted` y `TripCompleted` primero en los comandos). QA y PROD se crean de cero con el mismo tag, así que hoy no les afecta.
 - Un error transitorio persistente (por ejemplo, la RDS caída) detiene la partición afectada hasta que se recupera. Es preferible a perder eventos, y se ve en el aumento de `order_projection_lag_seconds`.
