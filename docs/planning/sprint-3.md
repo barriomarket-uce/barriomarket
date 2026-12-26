@@ -19,7 +19,7 @@
 | BM-44 | Viaje hasta la entrega: IN_TRANSIT, DELIVERED y repartidor libre al terminar | H3 | — |
 | BM-45 | gRPC `DispatchService`: consultar y cancelar viajes | H3 | BM-44 |
 | BM-46 | `tracking-service`: MQTT, Redis y WebSocket por Kong | H3 | BM-44 |
-| BM-47 | Historial del recorrido en DynamoDB y `GET /api/v1/orders/{id}/track` | H3 | BM-46 |
+| BM-47 | Historial del recorrido en DynamoDB y `GET /api/v1/tracking/orders/{orderId}/track` | H3 | BM-46 |
 | BM-48 | Mapa en vivo y estados de entrega en la web del cliente | H5 | BM-42, BM-46 |
 | BM-49 | Pendientes de H2: latencia de Kong, Swagger por Kong, HPA y recuperación de pods | H3 | — |
 | BM-50 | Pruebas de HU-02 y ciclo de QA, con EV-H3-01 y EV-H3-02 | H3 | BM-45, BM-47 |
@@ -34,7 +34,7 @@ Fuera del sprint: apps móviles, escritorio, web de administrador, varias tienda
 - **Estados de entrega:** `order-command-service` es dueño de IN_TRANSIT y DELIVERED. `fleet-dispatch-engine` registra el retiro y la entrega que informa el repartidor y publica los eventos.
 - **Cancelación con viaje activo:** `order-command-service` cancela antes el viaje por gRPC (`CancelTrip`) y el repartidor queda libre. `GetTrip` queda servido, sin consumidor todavía (BM-45).
 - **`tracking-service`:** Go 1.27 (ADR-004). Consume la telemetría con su propio grupo de suscripción compartida, guarda la última posición en Redis y la envía por WebSocket.
-- **Historial:** tabla `bm-tracking-history`, que ya está en la pila persistente (clave `tripId` y `ts`, con TTL).
+- **Historial:** tabla `bm-tracking-history`, que ya está en la pila persistente (clave `tripId` y `ts`, con TTL). Se escribe en segundo plano y se consulta bajo `/api/v1/tracking`, no bajo `/api/v1/orders`, que en Kong es de `order-query-service` (ADR-010).
 - **Acceso al recorrido:** solo el cliente del pedido y el personal de su tienda.
 - **Contratos:** los esquemas Avro y MQTT que ya existen solo reciben campos opcionales. Los eventos y tópicos nuevos, como el retiro y la entrega de BM-44, se agregan aparte.
 - **Metas:** asignación p99 < 1 s (HU-01) y tracking p95 < 300 ms (HU-02).

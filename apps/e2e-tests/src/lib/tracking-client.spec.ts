@@ -37,6 +37,17 @@ describe('TrackingClient', () => {
     });
   });
 
+  it('reads the route of an order with the identity headers', async () => {
+    const seen: Record<string, unknown> = {};
+    const url = await listen(((req: { method: string; url: string; headers: object }, res: import('node:http').ServerResponse) => {
+      Object.assign(seen, { method: req.method, url: req.url, ...req.headers });
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"points":[{"lat":1,"lon":2,"ts":3}],"nextAfter":null}');
+    }) as never);
+    const response = await new TrackingClient(url, 't-1').track('o-1', customer('c-1'));
+    expect(response.body).toEqual({ points: [{ lat: 1, lon: 2, ts: 3 }], nextAfter: null });
+    expect(seen).toMatchObject({ method: 'GET', url: '/api/v1/tracking/orders/o-1/track', 'x-tenant-id': 't-1', 'x-user-id': 'c-1', 'x-user-groups': 'CUSTOMER' });
+  });
+
   it('reports the status of a refused handshake, sending the ticket only as a subprotocol', async () => {
     let protocols = '';
     let path = '';

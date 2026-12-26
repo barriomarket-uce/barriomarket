@@ -9,7 +9,7 @@
 #   6. Unless --infra-only: deploys the platform (deploy-platform.sh), the backup CronJob,
 #      the gateway identity (Kong jwt credential with the Cognito access-token key, shared
 #      KongPlugins and the bm-apps ingress NetworkPolicy, ADR-014; pool, clients and demo tenant
-#      from the outputs of the persistent stack), the microservices (Helm)
+#      from the outputs of the persistent stack, like the DynamoDB table), the microservices (Helm)
 #      and runs the k6 smoke test through Kong. Each step is skipped with a warning while its
 #      script or values do not exist yet.
 # Always finish the cycle with scripts/academy/down.sh.
@@ -354,6 +354,9 @@ BM_ADMIN_CLIENT_ID="$(persistent_output bm_admin_client_id)"
 DEMO_TENANT_ID="$(persistent_output demo_tenant_id)"
 [[ -n "$USER_POOL_ID" && -n "$BM_API_CLIENT_ID" && -n "$BM_ADMIN_CLIENT_ID" && -n "$DEMO_TENANT_ID" ]] ||
   fail "Outputs of the persistent stack not found (user_pool_id, bm_api_client_id, bm_admin_client_id, demo_tenant_id). Run bash scripts/academy/bootstrap.sh first."
+TRACKING_TABLE="$(persistent_output tracking_table)"
+[[ -n "$TRACKING_TABLE" ]] ||
+  fail "Output tracking_table of the persistent stack not found (DynamoDB table of tracking-service). Run bash scripts/academy/bootstrap.sh first."
 COGNITO_ISSUER="https://cognito-idp.${REGION}.amazonaws.com/${USER_POOL_ID}"
 SMOKE_CUSTOMER_PASSWORD="$(seed_store_get demo-customer)"
 SMOKE_OWNER_PASSWORD="$(seed_store_get demo-owner)"
@@ -420,6 +423,9 @@ else
       # Cognito pool of the persistent stack and the demo tenant of its seed users (Flyway placeholder)
       extra_values+=(--set-string env.USER_POOL_ID="$USER_POOL_ID" --set-string env.DEMO_TENANT_ID="$DEMO_TENANT_ID")
       SMOKE_TENANTS=1
+    fi
+    if [[ "$app" == "tracking-service" ]]; then
+      extra_values+=(--set-string env.TRACKING_TABLE="$TRACKING_TABLE")
     fi
     if [[ "$app" == "order-query-service" ]]; then
       SMOKE_ORDER_QUERY=1

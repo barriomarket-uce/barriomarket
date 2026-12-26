@@ -19,6 +19,8 @@ type Metrics struct {
 	connections prometheus.Gauge
 	tickets     *prometheus.CounterVec
 	positions   *prometheus.CounterVec
+	history     *prometheus.CounterVec
+	tracks      *prometheus.CounterVec
 	dependency  *prometheus.GaugeVec
 }
 
@@ -49,9 +51,17 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "tracking_positions_total",
 			Help: "Positions received: recorded, or dropped by reason (no_trip, stale, future, invalid, overflow, error).",
 		}, []string{"result"}),
+		history: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "tracking_history_points_total",
+			Help: "Points of the history: saved, or dropped by reason (queue_full, retries_exhausted, rejected, duplicate, shutdown).",
+		}, []string{"result"}),
+		tracks: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "tracking_track_requests_total",
+			Help: "Requests for the route of an order (served, forbidden, not_found, not_trackable, unavailable).",
+		}, []string{"result"}),
 		dependency: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "tracking_dependency_up",
-			Help: "1 while the dependency works: live_feed (Redis Pub/Sub subscription), mqtt (subscription), kafka (brokers).",
+			Help: "1 while the dependency works: live_feed (Redis Pub/Sub subscription), mqtt (subscription), kafka (brokers), history (DynamoDB).",
 		}, []string{"dependency"}),
 	}
 	for _, r := range []ports.TicketResult{ports.TicketIssued, ports.TicketForbidden, ports.TicketNotFound,
@@ -61,6 +71,14 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	for _, o := range []ports.RecordOutcome{ports.PositionRecorded, ports.PositionNoTrip, ports.PositionStale,
 		ports.PositionFuture, ports.PositionInvalid, ports.PositionOverflow, ports.PositionError} {
 		m.positions.WithLabelValues(string(o))
+	}
+	for _, r := range []ports.HistoryResult{ports.HistorySaved, ports.HistoryQueueFull, ports.HistoryExhausted,
+		ports.HistoryRejected, ports.HistoryDuplicate, ports.HistoryShutdown} {
+		m.history.WithLabelValues(string(r))
+	}
+	for _, r := range []ports.TrackResult{ports.TrackServed, ports.TrackForbidden, ports.TrackNotFound,
+		ports.TrackNotTrackable, ports.TrackUnavailable} {
+		m.tracks.WithLabelValues(string(r))
 	}
 	m.Dependency("live_feed")
 	return m
@@ -74,6 +92,14 @@ func (m *Metrics) Position(o ports.RecordOutcome) { m.positions.WithLabelValues(
 
 // Ticket implements ports.Metrics.
 func (m *Metrics) Ticket(r ports.TicketResult) { m.tickets.WithLabelValues(string(r)).Inc() }
+
+// History implements ports.Metrics.
+func (m *Metrics) History(r ports.HistoryResult, points int) {
+	m.history.WithLabelValues(string(r)).Add(float64(points))
+}
+
+// Track implements ports.Metrics.
+func (m *Metrics) Track(r ports.TrackResult) { m.tracks.WithLabelValues(string(r)).Inc() }
 
 // Connections implements ports.Metrics.
 func (m *Metrics) Connections(active int) { m.connections.Set(float64(active)) }

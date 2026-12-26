@@ -72,7 +72,7 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 | Necesidad | Implementación |
 |---|---|
 | Base relacional | 1 RDS PostgreSQL 16 `db.t4g.micro` Single-AZ, 20 GiB gp3, **13 esquemas** con un rol por servicio (`infra/sql/bm-schemas.sql`), respaldos automáticos de 1 día |
-| Historial de tracking | DynamoDB `bm-tracking-history` on-demand (pila persistente) |
+| Historial de tracking | DynamoDB `bm-tracking-history` on-demand (pila persistente). `up.sh` pasa el nombre a `tracking-service` desde la salida `tracking_table`. QA y PROD de una misma cuenta comparten la tabla; los viajes no se mezclan, porque `tripId` es un UUID |
 | Catálogo de respaldos | Lambda `bm-backup-manifest` (Python 3.12, rol de ejecución `LabRole`) disparada por `s3:ObjectCreated:*` en `backups/` del bucket de artefactos; escribe un manifiesto JSON (`key`, `size_bytes`, `created_at`, `environment`) en `catalog/backups/`. Base de datos Glue `bm_backups`, tabla `backup_manifests` y workgroup de Athena `bm-academy` (resultados en `athena-results/`, límite de 10 MB escaneados por consulta). Todo en la pila persistente, sin costo en reposo |
 | Caché y geoíndice | Redis standalone con imagen oficial `redis:7.4-alpine` (`infra/helm/redis-standalone`) |
 | Eventos y colas | Kafka Strimzi KRaft + Apicurio; RabbitMQ Cluster Operator (ADR-005) |
@@ -93,7 +93,7 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 
 Como todos los pods podrían heredar los permisos de `LabRole`, se aplican tres medidas para no diluir el mínimo privilegio:
 
-1. Con `enableNetworkPolicy` del VPC CNI activo, la NetworkPolicy `deny-imds-unless-aws-access` (`infra/k8s/academy/netpol-imds.yaml`) bloquea la salida a `169.254.169.254/32` para todos los pods del namespace `bm-apps` excepto los etiquetados `aws-access: "true"`: `auth-tenant-service`, `billing-sri-acl`, `ai-vision-service`, el CronJob de respaldo y, desde BM-47, `tracking-service`.
+1. Con `enableNetworkPolicy` del VPC CNI activo, la NetworkPolicy `deny-imds-unless-aws-access` (`infra/k8s/academy/netpol-imds.yaml`) bloquea la salida a `169.254.169.254/32` para todos los pods del namespace `bm-apps` excepto los etiquetados `aws-access: "true"`: `auth-tenant-service`, `billing-sri-acl`, `ai-vision-service`, el CronJob de respaldo y `tracking-service` (DynamoDB, BM-47). Falta comprobar en QA que `tracking-service` escribe y lee la tabla con LabRole desde el pod (BM-50).
 2. Los adaptadores AWS solo existen en esos componentes.
 3. Los entornos no manejan datos personales reales; solo datos sintéticos y de demostración.
 

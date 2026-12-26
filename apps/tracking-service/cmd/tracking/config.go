@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barriomarket/tracking-service/internal/adapters/dynamo"
 	"github.com/barriomarket/tracking-service/internal/adapters/redisstore"
 	"github.com/barriomarket/tracking-service/internal/adapters/ws"
 )
@@ -28,6 +29,8 @@ type config struct {
 	MQTTUsername string
 	MQTTPassword string
 	MQTTWorkers  int
+
+	History dynamo.Config
 
 	MaxConnections  int
 	ShutdownTimeout time.Duration
@@ -98,6 +101,10 @@ func loadConfig() (config, error) {
 		MQTTUsername: r.required("MQTT_USERNAME"),
 		MQTTPassword: r.required("MQTT_PASSWORD"),
 		MQTTWorkers:  r.integer("MQTT_WORKERS", 8),
+
+		// The endpoint is only for DynamoDB Local.
+		History: dynamo.Config{Table: r.required("TRACKING_TABLE"), Region: r.required("AWS_REGION"),
+			Endpoint: r.str("DYNAMODB_ENDPOINT", "")},
 
 		MaxConnections:  r.integer("WS_MAX_CONNECTIONS", 1000),
 		ShutdownTimeout: r.duration("SHUTDOWN_TIMEOUT", 20*time.Second),

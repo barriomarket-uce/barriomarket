@@ -17,8 +17,8 @@ grpc:
   enabled: false
   port: 9090
 
-# Only auth-tenant-service, billing-sri-acl, ai-vision-service and, from BM-47 on (DynamoDB history),
-# tracking-service set it to true: the pod may then reach IMDS and use the node credentials (LabRole).
+# Only auth-tenant-service, billing-sri-acl, ai-vision-service and tracking-service (DynamoDB history) set
+# it to true: the pod may then reach IMDS and use the node credentials (LabRole).
 # See netpol-imds.yaml (ADR-013).
 awsAccess: false
 

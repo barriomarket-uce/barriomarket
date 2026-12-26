@@ -18,7 +18,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 `fleet-dispatch-engine` y `tracking-service` se implementan en **Go 1.27** (versión fijada en `go.work` y en la imagen `golang:1.27-alpine`; antes Go 1.23, actualizada en BM-24):
 
 - `fleet-dispatch-engine`: consumidor Kafka de `order-ready-topic`, servidor gRPC (`dispatch.proto`), índice Redis Geo y publicación de ofertas por MQTT; la asignación usa fan-out/fan-in con goroutines (`internal/app/dispatch_service.go`) y estrategias de puntuación intercambiables (`scoreFn`).
-- `tracking-service`: suscriptor MQTT y servidor WebSocket hacia el cliente ([BM-46](#tracking-service-bm-46)); el historial asíncrono en DynamoDB `bm-tracking-history` llega en BM-47.
+- `tracking-service`: suscriptor MQTT y servidor WebSocket hacia el cliente ([BM-46](#tracking-service-bm-46)); el recorrido se guarda de forma asíncrona en DynamoDB `bm-tracking-history` ([BM-47](#historial-del-recorrido-bm-47)).
 - Estructura hexagonal en `internal/domain`, `internal/ports` e `internal/app` (ADR-002); verificación con go-arch-lint y `go test -race`.
 - Imágenes distroless multi-arquitectura con objetivo < 25 MB (REQ-09).
 
@@ -123,11 +123,29 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 ### Excepción: consulta REST a order-query-service
 
-La regla del proyecto es gRPC entre servicios. Para emitir un ticket, `tracking-service` llama a `GET /api/v1/orders/{orderId}` por REST, con las cabeceras de identidad de quien pide y 1 s de plazo.
+La regla del proyecto es gRPC entre servicios. Para emitir un ticket o servir el recorrido (BM-47), `tracking-service` llama a `GET /api/v1/orders/{orderId}` por REST, con las cabeceras de identidad de quien pide y 1 s de plazo.
 
 - **Motivo:** quién puede ver un pedido ya lo decide ese endpoint (cliente dueño del pedido, o personal de su tienda). Un método gRPC nuevo repetiría esas reglas en otro sitio, y una diferencia entre los dos dejaría ver un recorrido ajeno.
 - **Alcance:** solo esta consulta. Las llamadas nuevas entre servicios siguen siendo gRPC.
-- **Costo:** sin `order-query-service` no se emiten tickets (503). Las conexiones abiertas siguen funcionando.
+- **Costo:** sin `order-query-service` no se emiten tickets ni se consulta el recorrido (503). Las conexiones abiertas siguen funcionando.
+
+### Historial del recorrido (BM-47)
+
+- **La posición en vivo no espera a DynamoDB.** El script de Redis publica la posición y devuelve el viaje. Después, el punto entra en una cola en memoria de 4096 por réplica, sin bloquear nunca. Un solo escritor guarda lotes de hasta 25 puntos, al llenarse o al cabo de un segundo.
+- **Reintentos.** 6 intentos de hasta 1 s, con esperas de 100 ms a 1,6 s y variación aleatoria. Se repiten los `UnprocessedItems` y los errores temporales. La falta de permisos y la tabla inexistente no se reintentan. Lo que se descarta se cuenta por motivo.
+- **Credenciales.** Un token caducado o un IMDS que no responde son temporales: se reintentan. Si DynamoDB rechaza un token por caducado, el SDK lo descarta y pide otro a IMDS en el siguiente intento; una prueba lo comprueba con un IMDS falso.
+- **Qué se guarda:** viaje, hora, posición, velocidad y rumbo. Ni el repartidor ni la batería. Caduca a los 30 días de recibirse, según la hora del servidor: con la del teléfono, un reloj muy atrasado guardaría puntos ya caducados.
+- **Lectura.** DynamoDB filtra los puntos caducados después de cortar la página, así que una página corta o vacía no es el final. El servicio sigue `LastEvaluatedKey` hasta reunir un punto más de los pedidos; ese punto dice si hay más.
+- **Apagado:** clientes, HTTP, MQTT, historial, Kafka y Redis, en ese orden. El historial tiene 5 s propios, aparte de los 20 s que pueden gastar los clientes lentos, dentro de los 30 s del pod.
+- **DynamoDB no entra en la readiness:** sin él, el seguimiento en vivo funciona igual.
+- **Alternativas descartadas:**
+  - escribir en DynamoDB antes de publicar: una escritura lenta retrasaría el mapa;
+  - un consumidor aparte con Kafka en medio: no perdería los puntos en memoria al caer un pod, pero suma un tópico y un componente para un dato que admite huecos.
+
+**Limitaciones conocidas:**
+
+- Se pueden perder puntos: los que están en memoria si el pod muere, los que no caben en la cola (unos 80 s sin DynamoDB a 50 posiciones por segundo) y los que agotan sus reintentos.
+- Con el pedido `IN_TRANSIT`, un lote reintentado puede guardarse después de otro más nuevo, y quien avanza con `after` no lo vería. El recorrido completo se pide tras la entrega.
 
 ### Código duplicado con el motor
 

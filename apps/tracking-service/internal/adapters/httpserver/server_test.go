@@ -26,10 +26,10 @@ const orderID = "0b6a3f5e-8f0c-4c39-9f4e-3c1a2b9d7e10"
 type fakeTickets struct {
 	issued ports.IssuedTicket
 	err    error
-	req    *ports.TicketRequest
+	req    *ports.OrderRequest
 }
 
-func (f *fakeTickets) Issue(_ context.Context, r ports.TicketRequest) (ports.IssuedTicket, error) {
+func (f *fakeTickets) Issue(_ context.Context, r ports.OrderRequest) (ports.IssuedTicket, error) {
 	f.req = &r
 	return f.issued, f.err
 }
@@ -37,7 +37,11 @@ func (f *fakeTickets) Issue(_ context.Context, r ports.TicketRequest) (ports.Iss
 func server(tickets ports.TicketUseCase, logs io.Writer, checks ...Check) http.Handler {
 	reg := prometheus.NewRegistry()
 	NewMetrics(reg)
-	return New(":0", tickets, http.NotFoundHandler(), reg, checks, slog.New(slog.NewJSONHandler(logs, nil))).Handler()
+	return New(":0", tickets, &fakeTracks{}, http.NotFoundHandler(), reg, checks, slog.New(slog.NewJSONHandler(logs, nil))).Handler()
+}
+
+func trackServer(tracks ports.TrackUseCase, logs io.Writer) http.Handler {
+	return New(":0", &fakeTickets{}, tracks, http.NotFoundHandler(), prometheus.NewRegistry(), nil, slog.New(slog.NewJSONHandler(logs, nil))).Handler()
 }
 
 func post(h http.Handler, order string, header map[string]string) *httptest.ResponseRecorder {
@@ -139,18 +143,26 @@ func TestOpenAPI(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	op, ok := doc.Paths["/api/v1/tracking/orders/{orderId}/tickets"]["post"]
-	if !ok || len(doc.Paths) != 1 {
+	if len(doc.Paths) != 2 {
 		t.Fatalf("paths: %v", doc.Paths)
 	}
-	// 401 and 429 are answered by Kong; the rest is checked by the tests above.
-	want := []string{"201", "400", "401", "403", "404", "409", "429", "503"}
-	if len(op.Responses) != len(want) {
-		t.Errorf("responses: %v", op.Responses)
-	}
-	for _, code := range want {
-		if _, ok := op.Responses[code]; !ok {
-			t.Errorf("openapi.yaml does not document %s", code)
+	for _, c := range []struct{ path, method, success string }{
+		{"/api/v1/tracking/orders/{orderId}/tickets", "post", "201"},
+		{"/api/v1/tracking/orders/{orderId}/track", "get", "200"},
+	} {
+		op, ok := doc.Paths[c.path][c.method]
+		if !ok {
+			t.Fatalf("openapi.yaml does not document %s %s", c.method, c.path)
+		}
+		// 401 and 429 are answered by Kong; the rest is checked by the tests of the handlers.
+		want := []string{c.success, "400", "401", "403", "404", "409", "429", "503"}
+		if len(op.Responses) != len(want) {
+			t.Errorf("%s: responses %v", c.path, op.Responses)
+		}
+		for _, code := range want {
+			if _, ok := op.Responses[code]; !ok {
+				t.Errorf("%s: openapi.yaml does not document %s", c.path, code)
+			}
 		}
 	}
 }
@@ -189,8 +201,10 @@ func TestMetrics(t *testing.T) {
 	m.Position(ports.PositionStale)
 	m.Ticket(ports.TicketIssued)
 	m.Connections(3)
+	m.History(ports.HistorySaved, 25)
+	m.Track(ports.TrackServed)
 	m.FeedUp(true)
-	h := New(":0", &fakeTickets{}, http.NotFoundHandler(), reg, nil, slog.Default()).Handler()
+	h := New(":0", &fakeTickets{}, &fakeTracks{}, http.NotFoundHandler(), reg, nil, slog.Default()).Handler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	for _, want := range []string{
@@ -202,6 +216,9 @@ func TestMetrics(t *testing.T) {
 		`tracking_positions_total{result="no_trip"} 0`,
 		`tracking_tickets_total{result="issued"} 1`,
 		`tracking_ws_connections 3`,
+		`tracking_history_points_total{result="saved"} 25`,
+		`tracking_history_points_total{result="queue_full"} 0`,
+		`tracking_track_requests_total{result="served"} 1`,
 		`tracking_dependency_up{dependency="live_feed"} 1`,
 	} {
 		if !strings.Contains(rec.Body.String(), want) {

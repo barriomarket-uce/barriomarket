@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -49,7 +49,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
   | Ingress | Path | Métodos | Plugins |
   |---|---|---|---|
-  | `tracking-service` | `/api/v1/tracking` (Prefix) | `POST`, `OPTIONS` | `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS |
+  | `tracking-service` | `/api/v1/tracking` (Prefix) | `GET` (BM-47), `POST`, `OPTIONS` | `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS |
   | `tracking-service-public` | `/ws/v1/tracking` (Exact) | `GET` | `bm-strip-identity`, `bm-rate-limit` |
 
   - **`OPTIONS` en la ruta protegida:** ninguna otra ruta cubre `/api/v1/tracking`, así que sin ese método Kong responde 404 al *preflight* CORS y el navegador no pide el ticket. Un `OPTIONS` sin token que no sea un *preflight* recibe 401.
@@ -57,6 +57,8 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **El esquema del chart lo exige:** una ruta pública sin `bm-strip-identity`, o con `bm-jwt` o `bm-claims`, no renderiza.
   - `bm-rate-limit` cuenta las aperturas, no los mensajes de una conexión abierta.
   - **Verificación local:** `test-kong-gateway.mjs` hace un *upgrade* real por Kong con cabeceras de identidad falsas, que no llegan al servicio; un 401 al pedir el ticket sin token; y el cierre por inactividad con y sin ping.
+- **Ruta del recorrido (BM-47):** `GET /api/v1/tracking/orders/{orderId}/track`, en `tracking-service`. El plan del sprint decía `GET /api/v1/orders/{id}/track`, pero `GET /api/v1/orders` (Prefix) es de `order-query-service`. Separarla pedía una ruta con expresión regular sobre el path de otro servicio, y un error en ella desviaría lecturas de pedidos. Con el prefijo propio basta añadir `GET` a los métodos.
+  - `test-kong-gateway.mjs` comprueba el recorrido con token e identidad, el 401 sin token, el *preflight* y que `GET /api/v1/orders/{id}` sigue llegando a `order-query-service`.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:

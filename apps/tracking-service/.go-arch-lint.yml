@@ -18,6 +18,7 @@ vendors:
   jsonschema: { in: github.com/santhosh-tekuri/jsonschema/v6 }
   websocket: { in: github.com/coder/websocket }
   uuid: { in: github.com/google/uuid }
+  aws: { in: [github.com/aws/aws-sdk-go-v2/**, github.com/aws/smithy-go] }
 
 components:
   domain: { in: internal/domain }
@@ -29,6 +30,7 @@ components:
   mqttschema: { in: internal/adapters/mqtt/schema }
   redisstore: { in: internal/adapters/redisstore }
   orderquery: { in: internal/adapters/orderquery }
+  dynamo: { in: internal/adapters/dynamo }
   httpserver: { in: internal/adapters/httpserver }
   ws: { in: internal/adapters/ws }
   problem: { in: internal/adapters/problem }
@@ -74,6 +76,11 @@ deps:
   orderquery:
     mayDependOn: [domain, ports]
     canUse: [prometheus]
+
+  # The only component with the AWS SDK (ADR-013)
+  dynamo:
+    mayDependOn: [domain, ports]
+    canUse: [aws, prometheus]
 
   httpserver:
     mayDependOn: [domain, ports, problem, app, ws]

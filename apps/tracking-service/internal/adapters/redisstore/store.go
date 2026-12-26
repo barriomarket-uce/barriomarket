@@ -68,15 +68,15 @@ return 'applied'
 `)
 
 // recordScript: KEYS courier; ARGV ts, position (JSON), channel. The position is inserted as text, so
-// cjson does not round its numbers.
+// cjson does not round its numbers. Returns the outcome and, when recorded, the trip.
 var recordScript = redis.NewScript(`
 local current = redis.call('HMGET', KEYS[1], 'tripId', 'lastTs')
-if not current[1] then return 'no_trip' end
-if current[2] and tonumber(ARGV[1]) <= tonumber(current[2]) then return 'stale' end
+if not current[1] then return {'no_trip', ''} end
+if current[2] and tonumber(ARGV[1]) <= tonumber(current[2]) then return {'stale', ''} end
 redis.call('HSET', KEYS[1], 'lastTs', ARGV[1], 'position', ARGV[2])
 redis.call('PUBLISH', ARGV[3],
   '{"type":"position","tripId":' .. cjson.encode(current[1]) .. ',"position":' .. ARGV[2] .. '}')
-return 'recorded'
+return {'recorded', current[1]}
 `)
 
 // snapshotScript: KEYS courier, finished; ARGV tripId, startedAt. Returns the state and the position.
@@ -147,16 +147,19 @@ func (s *Store) CompleteTrip(ctx context.Context, trip domain.Trip) (ports.TripO
 }
 
 // RecordPosition implements ports.TripStore.
-func (s *Store) RecordPosition(ctx context.Context, courierID string, p domain.Position) (ports.RecordOutcome, error) {
+func (s *Store) RecordPosition(ctx context.Context, courierID string, p domain.Position) (ports.RecordResult, error) {
 	body, err := json.Marshal(position(p))
 	if err != nil {
-		return "", fmt.Errorf("record position: %w", err)
+		return ports.RecordResult{}, fmt.Errorf("record position: %w", err)
 	}
-	out, err := recordScript.Run(ctx, s.rdb, []string{CourierKey(courierID)}, p.Ts, body, EventsChannel).Text()
+	out, err := recordScript.Run(ctx, s.rdb, []string{CourierKey(courierID)}, p.Ts, body, EventsChannel).StringSlice()
 	if err != nil {
-		return "", fmt.Errorf("record position: %w", err)
+		return ports.RecordResult{}, fmt.Errorf("record position: %w", err)
 	}
-	return ports.RecordOutcome(out), nil
+	if len(out) != 2 {
+		return ports.RecordResult{}, fmt.Errorf("record position: unexpected answer of %d values", len(out))
+	}
+	return ports.RecordResult{Outcome: ports.RecordOutcome(out[0]), TripID: out[1]}, nil
 }
 
 // Snapshot implements ports.TripStore.

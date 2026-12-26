@@ -94,9 +94,9 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 | CUS-11 · Pedido enviado · P0 | order-query, tracking | `GET /orders/{id}` | Conflicto | Mismo límite de una tienda por cliente. No hay autocancelación a los 3 min ni WS `orderStatus`. "Pendiente" son dos estados reales: CREATED y PAID. |
 | CUS-12 · Seguimiento en vivo · P0 | tracking | `POST /tracking/orders/{id}/tickets`, WS `/ws/v1/tracking` (sin el prefijo) | Incompleto | ETA. Al empezar el viaje no hay posición hasta la siguiente telemetría. Sin servicio para llamar ni chatear. Datos del repartidor: solo `courierId`. |
 | CUS-12.m1 · Cancelar pedido (diálogo) · P0 | order-command | `POST /orders/{id}/cancellation` | Incompleto | Falta el reembolso completo (payment-service). La regla del backend ya es la acordada (decisión 6): 404 si el pedido es de otro cliente y 409 desde ACCEPTED. |
-| CUS-13 · Pedido entregado · P1 | order-query, ai-vision | `GET /orders/{id}` (DELIVERED y `deliveredAt`) | Incompleto | Falta la foto y nadie es dueño de las calificaciones. |
+| CUS-13 · Pedido entregado · P1 | order-query, tracking, ai-vision | `GET /orders/{id}` (DELIVERED y `deliveredAt`), `GET /tracking/orders/{id}/track` | Incompleto | Falta la foto y nadie es dueño de las calificaciones. |
 | CUS-14 · Mis pedidos · P1 | order-query | `GET /orders` | Conflicto | Lista solo los pedidos de la tienda del token. Falta el nombre de la tienda. |
-| CUS-15 · Detalle de pedido · P1 | order-query, billing | `GET /orders/{id}` | Conflicto | Mismo límite de tienda. Faltan factura (RIDE), propina, número corto y nombre de la tienda. |
+| CUS-15 · Detalle de pedido · P1 | order-query, tracking, billing | `GET /orders/{id}`, `GET /tracking/orders/{id}/track` | Conflicto | Mismo límite de tienda. Faltan factura (RIDE), propina, número corto y nombre de la tienda. |
 | CUS-16 · Reportar un problema · P1 | merchant-ops | — | Incompleto | `openDispute`. Las disputas no tienen servicio dueño en la propuesta. |
 | CUS-17 · Favoritos · P2 | Sin dueño | — | Incompleto | Favoritos y repetir pedido no están en ningún contexto. |
 | CUS-18 · Promos y puntos · P2 | Sin dueño | — | Incompleto | Promos y puntos no están en la arquitectura. |
@@ -132,7 +132,7 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 |---|---|---|---|---|
 | MER-01 · Alta del comercio (asistente) · P1 | auth-tenant, billing, catalog, n8n | `POST /tenants` (solo GLOBAL_ADMIN) | Conflicto | El comercio no puede registrarse solo. ZIP y Figma muestran pasos distintos. |
 | MER-02 · Pedidos en vivo · P0 | order-query, order-command | `GET /orders`, `POST …/acceptance`, `…/rejection`, `…/ready` | Incompleto | WS de pedidos nuevos, pausar tienda, nombre del cliente, número corto. PREPARING no es alcanzable. |
-| MER-03 · Detalle de pedido (panel) · P0 | order-query, order-command | `GET /orders/{id}`, `…/acceptance`, `…/rejection`, `…/ready` | Incompleto | Cliente, teléfono, dirección escrita, método de pago y opciones no están en la respuesta. |
+| MER-03 · Detalle de pedido (panel) · P0 | order-query, order-command, tracking | `GET /orders/{id}`, `GET /tracking/orders/{id}/track`, `…/acceptance`, `…/rejection`, `…/ready` | Incompleto | Cliente, teléfono, dirección escrita, método de pago y opciones no están en la respuesta. |
 | MER-04 · Rechazar pedido (modal) · P0 | order-command, catalog | `POST /orders/{id}/rejection` | Incompleto | Marcar productos agotados (catálogo) y reembolso (payment-service). El rechazo ya funciona para los dos roles, solo con el pedido en PAID (decisión 7), y el cliente lee el motivo. |
 | MER-05 · Ajustar tiempo de preparación (modal) · P1 | order-command | — | Incompleto | PREPARING, tiempo estimado y evento `PrepTimeChanged`. |
 | MER-06 · Ticket e impresora · P1 | Local (Electron) | Datos de `GET /orders/{id}` | Cubierto | Impresión ESC/POS local. El nombre del cliente depende de MER-03. |

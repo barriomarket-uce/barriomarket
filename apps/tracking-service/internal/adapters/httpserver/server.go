@@ -1,4 +1,4 @@
-// Package httpserver serves the ticket API, the WebSocket route, the health endpoints and the metrics.
+// Package httpserver serves the ticket and the route of an order, the WebSocket route, the health endpoints and the metrics.
 package httpserver
 
 import (
@@ -29,12 +29,13 @@ type Server struct {
 	log *slog.Logger
 }
 
-// New builds the server. Kafka, MQTT and order-query-service are not part of the readiness: without them
-// the connected clients keep their stream, and their state is in the metrics.
-func New(addr string, tickets ports.TicketUseCase, stream http.Handler, gatherer prometheus.Gatherer,
+// New builds the server. Kafka, MQTT, DynamoDB and order-query-service are not part of the readiness: without
+// them the connected clients keep their stream, and their state is in the metrics.
+func New(addr string, tickets ports.TicketUseCase, tracks ports.TrackUseCase, stream http.Handler, gatherer prometheus.Gatherer,
 	checks []Check, log *slog.Logger) *Server {
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/v1/tracking/orders/{orderId}/tickets", withCorrelationID(&ticketHandler{tickets: tickets, log: log}))
+	mux.Handle("GET /api/v1/tracking/orders/{orderId}/track", withCorrelationID(&trackHandler{tracks: tracks, log: log}))
 	mux.Handle("GET /ws/v1/tracking", withCorrelationID(stream))
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "UP"})
