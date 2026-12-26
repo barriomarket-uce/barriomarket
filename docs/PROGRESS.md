@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `feat/BM-38-order-rejection` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-40-hide-account-id-and-kong-version` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -528,8 +528,8 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - REQ-21: Swagger UI no está publicado por Kong.
     - REQ-22: el Cluster Autoscaler agregó el 4.º nodo en D; **falta el escalado del HPA** de `order-command-service` de 2 a 3 réplicas.
   - **Pendientes para ramas aparte:**
-    - ocultar el ID de la cuenta de AWS en el log de `academy-publish` (el repositorio es público);
-    - ocultar la versión de Kong en la cabecera `Server` (`KONG_HEADERS=off`), único Low de ZAP.
+    - ~~ocultar el ID de la cuenta de AWS en el log de `academy-publish` (el repositorio es público);~~ Cerrado en BM-40.
+    - ~~ocultar la versión de Kong en la cabecera `Server` (`KONG_HEADERS=off`), único Low de ZAP.~~ Cerrado en BM-40, sin usar `off`.
 - 2026-12-24: **Inicio del Sprint 3 (H3 — Logística en vivo + web)** y planificación (`docs/BM-39-sprint-3-planning`, BM-39).
   - [ADR-015](adr/ADR-015-apps-cliente-y-dominio.md): las apps crecen con el backend, configuración en ejecución, web servida por Kong y dominio en enero. La web de REQ-03 se adelanta de H5; el requerimiento se cierra en H5.
   - Propuesta de diseño incorporada en `docs/ux/`, con la cobertura de sus 84 piezas frente al backend: 6 cubiertas, 59 incompletas y 19 en conflicto.
@@ -558,6 +558,20 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - `e2e-tests`: 55 pruebas de los helpers.
   - **E2E contra Compose** (imágenes reconstruidas, proyecto `bm38` aparte): 6/6, con el caso nuevo (f).
   - `docs/ux/README.md`: MER-04 pasa de Conflicto a Incompleto; faltan marcar productos agotados y el reembolso. Totales: 6 cubiertas, 61 incompletas y 17 en conflicto.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
+- 2026-12-25: REQ-05, REQ-07 y REQ-14 (en curso, `fix/BM-40-hide-account-id-and-kong-version`) — **BM-40, ID de la cuenta de AWS oculto en los logs de publicación y Kong sin cabeceras de versión.** Cierra los dos pendientes de BM-25.
+  - **`academy-publish.yml`:**
+    - `mask-aws-account-id: true` en `configure-aws-credentials`: GitHub enmascara la cuenta desde ese paso, también dentro del registry (login y logout de ECR, `ECR_REGISTRY` y buildx). Los mensajes propios solo muestran la región y el tag.
+    - `NX_NO_CLOUD=true` en "Build and push to ECR", para que la salida de buildx no llegue a Nx Cloud, donde la máscara de GitHub no se aplica. `docker-push` no usa caché ni depende de otros targets. Se quita `NX_CLOUD_ACCESS_TOKEN`, porque ningún otro paso ejecuta Nx.
+    - `ECR_REGISTRY` es la salida de un paso del mismo job, así que la máscara no cambia su valor.
+  - **Kong:** `env.headers: "latency_tokens, X-Kong-Request-Id"` en `kong.yaml`: se quitan `Server` y `Via` y se conservan las latencias para BM-49 (ADR-010).
+  - **Validación local:**
+    - `test-kong-gateway.mjs` con `kong:3.9.5`: 35/35. Sin el cambio, 28/35: fallan las 7 comprobaciones de `Server` y `Via`.
+    - `helm template` del chart 3.4.1 con los values de QA y de PROD: `KONG_HEADERS` con el valor correcto.
+    - actionlint 1.7.12 sin hallazgos y `k6 inspect` de `smoke.js` correcto. Sus comprobaciones nuevas, ejecutadas con k6 contra un Kong local, fallan sin el cambio y pasan con él.
+    - `nx affected -t lint test integration-test build --base=origin/qa`: 0 tareas, ningún proyecto afectado.
+  - **Prueba en vivo de la máscara:** se ejecuta `academy-publish` desde esta rama antes del merge; su resultado queda como comentario en el PR.
+  - **Pendiente para el ciclo de QA (BM-50):** comprobar las cabeceras en el clúster con `smoke.js` y repetir OWASP ZAP (regla 10036).
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---

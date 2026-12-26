@@ -9,16 +9,20 @@
 // (route with methods: [GET], the Ingress annotation konghq.com/methods) and every other method to
 // order-command-service. Each upstream is an echo server that answers with its own name.
 //
+// KONG_HEADERS comes from env.headers of the cluster values (infra/helm/values/academy/kong.yaml):
+// Server and Via must be absent from every kind of response, and the latency headers present.
+//
 // Requires Docker. Uses host port 18000 (Kong proxy) and two ephemeral ports for the echo
 // upstreams, reached from the container through host.docker.internal.
 import { execFileSync } from 'node:child_process';
 import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CONSUMER, pluginConfigs, RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
 
+const KONG_VALUES = new URL('../../infra/helm/values/academy/kong.yaml', import.meta.url);
 const KONG_IMAGE = 'kong:3.9.5';
 const CONTAINER = `bm-kong-test-${process.pid}`;
 const PROXY_PORT = 18000;
@@ -63,6 +67,23 @@ const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+
+// env.headers of the chart values, or undefined when it is not set. In that case KONG_HEADERS is not
+// passed either and Kong uses its default, as it would in the cluster.
+function clusterHeaders() {
+  return /^ {2}headers: "([^"]*)"\r?$/m.exec(readFileSync(KONG_VALUES, 'utf8'))?.[1];
+}
+
+// ZAP rule 10036. The echo upstreams send neither header, so any value comes from the gateway.
+function checkNoServerHeaders(name, status, response) {
+  const server = response?.headers.get('server') ?? null;
+  const via = response?.headers.get('via') ?? null;
+  check(
+    `${name}: no Server or Via`,
+    response?.status === status && server === null && via === null,
+    `status ${response?.status}, Server: ${server ?? 'absent'}, Via: ${via ?? 'absent'}`,
+  );
 }
 
 async function call(token, headers = {}) {
@@ -144,6 +165,8 @@ async function waitForKong() {
 }
 
 async function run() {
+  const kongHeaders = clusterHeaders();
+  console.log(`KONG_HEADERS: ${kongHeaders ?? '(not set in kong.yaml, Kong default)'}`);
   const echo = await startEcho('order-command-service');
   const queryEcho = await startEcho('order-query-service');
   const dir = mkdtempSync(join(tmpdir(), 'bm-kong-'));
@@ -160,6 +183,7 @@ async function run() {
       '-e', 'KONG_DECLARATIVE_CONFIG=/kong/kong.json',
       '-e', 'KONG_UNTRUSTED_LUA_SANDBOX_REQUIRES=cjson.safe',
       '-e', 'KONG_PROXY_ERROR_LOG=/dev/stderr',
+      ...(kongHeaders === undefined ? [] : ['-e', `KONG_HEADERS=${kongHeaders}`]),
       KONG_IMAGE,
     ], { stdio: 'ignore' });
     await waitForKong();
@@ -178,16 +202,25 @@ async function run() {
     check('X-User-Groups comes from cognito:groups', seen['x-user-groups'] === 'CUSTOMER', seen['x-user-groups']);
     check('X-User-Scope comes from scope', seen['x-user-scope'] === 'aws.cognito.signin.user.admin');
     check('POST /api/v1/orders/... -> order-command-service', valid.body?.service === 'order-command-service', valid.body?.service);
+    checkNoServerHeaders('proxied POST 200', 200, valid);
+    for (const header of ['x-kong-proxy-latency', 'x-kong-upstream-latency']) {
+      const value = valid.headers.get(header);
+      check(`proxied POST 200: ${header} is kept`, /^\d+$/.test(value ?? ''), value ?? 'absent');
+    }
+    check('proxied POST 200: x-kong-request-id is kept', Boolean(valid.headers.get('x-kong-request-id')));
 
     const reader = sign(accessClaims({ sub }));
     for (const path of [`/api/v1/orders/${randomUUID()}`, '/api/v1/orders?status=ASSIGNED']) {
       const read = await fetch(`${PROXY}${path}`, { headers: { Authorization: `Bearer ${reader}` } });
       const body = await read.json().catch(() => undefined);
+      checkNoServerHeaders(`proxied GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} 200`, 200, read);
       check(`GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} -> order-query-service`, read.status === 200 && body?.service === 'order-query-service', `status ${read.status}, ${body?.service}`);
       check(`GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} carries the identity headers`, body?.headers?.['x-user-id'] === sub && body?.headers?.['x-tenant-id'] === TENANT);
     }
     const anonymousRead = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`);
     check('GET without token -> 401', anonymousRead.status === 401);
+    checkNoServerHeaders('401', 401, anonymousRead);
+    checkNoServerHeaders('404 without a route', 404, await fetch(`${PROXY}/no-such-route`));
     const create = await fetch(`${PROXY}/api/v1/orders`, { method: 'POST', headers: { Authorization: `Bearer ${reader}` } });
     check('POST /api/v1/orders -> order-command-service', (await create.json())?.service === 'order-command-service');
 
@@ -219,6 +252,7 @@ async function run() {
       headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' },
     });
     check('CORS preflight from the dev origin', preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+    checkNoServerHeaders('CORS preflight', 200, preflight);
     const readPreflight = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`, {
       method: 'OPTIONS',
       headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
@@ -230,6 +264,7 @@ async function run() {
     const burst = await Promise.all(Array.from({ length: BURST }, () => call(token)));
     const limited = burst.filter((r) => r.status === 429).length;
     check(`burst of ${BURST} requests -> 429 above ${RATE_LIMIT_PER_SECOND}/s`, limited > 0, `${limited} x 429`);
+    checkNoServerHeaders('429', 429, burst.find((r) => r.status === 429));
   } finally {
     try {
       const logs = execFileSync('docker', ['logs', CONTAINER], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

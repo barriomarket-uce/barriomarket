@@ -11,6 +11,10 @@ env:
   # (ngx.decode_base64). Decoding the token payload also needs JSON, so cjson.safe is the
   # only module the sandbox may require (ADR-014).
   untrusted_lua_sandbox_requires: cjson.safe
+  # Response headers added by Kong. The default also has server_tokens (Server and Via), which
+  # disclose the Kong version (ZAP rule 10036). Not "off": the latency headers are needed to
+  # measure the latency the gateway adds (REQ-14, ADR-010).
+  headers: "latency_tokens, X-Kong-Request-Id"
 
 ingressController:
   enabled: true

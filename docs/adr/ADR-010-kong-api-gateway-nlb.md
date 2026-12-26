@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -36,6 +36,15 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **Verificación local:** `scripts/academy/test-kong-gateway.mjs` declara las dos rutas con dos servidores *echo*. Comprueba que `GET /api/v1/orders/{id}` y `GET /api/v1/orders?…` llegan a query con las cabeceras de identidad, que `POST` llega a command, que un GET sin token recibe 401 y que el *preflight* de GET y POST pasa.
 - **Límite de 100 solicitudes por segundo por IP:** la prueba de carga de REQ-08 genera ≈ 50 RPS desde una sola máquina, así que el límite la deja pasar con un margen del doble, y una ráfaga de 300 solicitudes en paralelo (`infra/k6/smoke.js`) lo supera con claridad. Con política `local`, cada réplica de Kong cuenta por separado.
 - **IP real del cliente:** con `externalTrafficPolicy: Cluster` (valor por defecto), el NLB en modo instancia entrega el tráfico a cualquier nodo y kube-proxy aplica SNAT, así que Kong vería la IP de un nodo y el límite por IP sería, en la práctica, global. En PROD `kong.yaml` fija `proxy.externalTrafficPolicy: Local`: el NLB solo envía a los nodos con un pod de Kong (health check del NodePort) y se conserva la IP de origen. En QA el Service es `ClusterIP` y `deploy-platform.sh` vacía ese valor (`--set proxy.externalTrafficPolicy=`), porque un Service `ClusterIP` no lo admite; con `port-forward` todo el tráfico llega desde `127.0.0.1`.
+- **Cabeceras de respuesta (BM-40):** `kong.yaml` fija `env.headers: "latency_tokens, X-Kong-Request-Id"` (variable `KONG_HEADERS`), que es el valor por defecto de Kong sin `server_tokens`.
+
+  | Cabecera | Decisión | Motivo |
+  |---|---|---|
+  | `Server`, `Via` (`server_tokens`) | Se quitan | Muestran la versión de Kong (`kong/3.9.5`), único Low de OWASP ZAP (regla 10036) en H2. Facilitan buscar vulnerabilidades de esa versión y ningún cliente las usa |
+  | `X-Kong-Proxy-Latency`, `X-Kong-Upstream-Latency`, `X-Kong-Response-Latency` (`latency_tokens`) | Se conservan | Separan el tiempo de Kong del tiempo del servicio; con ellas se mide la latencia que añade el gateway (REQ-14, BM-49). No revelan la versión |
+  | `X-Kong-Request-Id` | Se conserva | Relaciona una respuesta con los logs de Kong |
+
+  - **Verificación:** `scripts/academy/test-kong-gateway.mjs` lee el valor de `kong.yaml` y exige que `Server` y `Via` estén ausentes en respuestas reenviadas (GET y POST), 401, 404 sin ruta, 429 y *preflight*, y que se conserven las cabeceras de latencia. `infra/k6/smoke.js` lo repite contra el clúster en una respuesta reenviada y en un 401.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:
@@ -57,6 +66,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - **Bastion EC2 por SSM para acceso administrativo:** descartado; se reemplaza por `kubectl port-forward` con la identidad de la sesión del laboratorio.
 - **Prefijo distinto para las lecturas (`/api/v1/order-views`):** descartado. Rompe la forma REST del recurso (`GET /orders/{id}`) y filtraría la separación CQRS, un detalle interno, en el contrato público.
 - **Enrutar lecturas y comandos por un BFF:** descartado por ahora. `bff-graphql` aún no existe, y la API REST debe funcionar sin él.
+- **`KONG_HEADERS=off`:** descartado. También oculta la versión, pero elimina las cabeceras de latencia y `X-Kong-Request-Id`.
 - **Un balanceador por servicio:** descartado por costo (cada NLB suma ≈ USD 0,023/h) y por ampliar la superficie expuesta.
 
 ## Consecuencias
