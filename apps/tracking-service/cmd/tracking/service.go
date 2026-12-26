@@ -5,10 +5,13 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 
+	"github.com/barriomarket/tracking-service/internal/adapters/dynamo"
 	"github.com/barriomarket/tracking-service/internal/adapters/httpserver"
 	"github.com/barriomarket/tracking-service/internal/adapters/kafka"
 	"github.com/barriomarket/tracking-service/internal/adapters/mqtt"
@@ -19,6 +22,10 @@ import (
 	"github.com/barriomarket/tracking-service/internal/app"
 )
 
+// historyFlushTimeout is the time to save the queued points on shutdown. It is apart from SHUTDOWN_TIMEOUT,
+// which slow clients can use up; both together fit in the 30 s of the pod.
+const historyFlushTimeout = 5 * time.Second
+
 // service is the wired service: adapters, use cases and background loops.
 type service struct {
 	log      *slog.Logger
@@ -26,6 +33,7 @@ type service struct {
 	hub      *app.Hub
 	server   *httpserver.Server
 	mqtt     *mqtt.Client
+	history  *app.HistoryRecorder
 	consumer *kafka.FleetEventsConsumer
 
 	cancel  context.CancelFunc
@@ -57,15 +65,24 @@ func startService(ctx context.Context, cfg config, log *slog.Logger) (_ *service
 		return nil, err
 	}
 	s.closers = append(s.closers, orders.Close)
+	routes, err := dynamo.New(ctx, cfg.History, s.registry, metrics.Dependency("history"), log)
+	if err != nil {
+		return nil, err
+	}
 
 	// ---- Use cases
+	s.history = app.NewHistoryRecorder(routes, clock, metrics, log)
+	promauto.With(s.registry).NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "tracking_history_queue_size", Help: "Points waiting to be saved in DynamoDB.",
+	}, func() float64 { return float64(s.history.Queued()) })
 	trips := app.NewTripService(store)
-	telemetry := app.NewTelemetryService(store, clock, metrics)
+	telemetry := app.NewTelemetryService(store, s.history, clock, metrics)
 	tickets := app.NewTicketService(orders, store, store, clock, rand.Reader, metrics)
+	tracks := app.NewTrackService(orders, routes, clock, metrics)
 	s.hub = app.NewHub(store, store, clock, metrics, cfg.MaxConnections, log)
 
 	// ---- Inbound adapters
-	s.server = httpserver.New(cfg.HTTPAddr, tickets, ws.NewHandler(cfg.WebSocket, s.hub, log), s.registry,
+	s.server = httpserver.New(cfg.HTTPAddr, tickets, tracks, ws.NewHandler(cfg.WebSocket, s.hub, log), s.registry,
 		[]httpserver.Check{{Name: "redis", Ping: store.Ping}, {Name: "live-feed", Ping: s.hub.Ready}}, log)
 	if err := s.server.Start(); err != nil {
 		s.server = nil
@@ -91,7 +108,7 @@ func startService(ctx context.Context, cfg config, log *slog.Logger) (_ *service
 	}
 
 	feed := redisstore.NewFeed(rdb, cfg.Feed, s.hub, log)
-	for _, loop := range []func(context.Context){feed.Run, s.consumer.Run, s.consumer.WatchBrokers} {
+	for _, loop := range []func(context.Context){feed.Run, s.consumer.Run, s.consumer.WatchBrokers, routes.Watch} {
 		s.loops.Add(1)
 		go func() {
 			defer s.loops.Done()
@@ -102,8 +119,8 @@ func startService(ctx context.Context, cfg config, log *slog.Logger) (_ *service
 	return s, nil
 }
 
-// Stop shuts down in order: the clients are sent to another replica (1001), then the HTTP server, MQTT
-// and Kafka stop, and the connections to Redis close last. It also cleans up a failed start.
+// Stop shuts down in order: the clients are sent to another replica (1001), then the HTTP server and MQTT
+// stop, the history saves what MQTT left in its queue, Kafka stops, and the connections to Redis close last. It also cleans up a failed start.
 func (s *service) Stop(ctx context.Context) {
 	if s.hub != nil {
 		if err := s.hub.Shutdown(ctx); err != nil {
@@ -119,6 +136,13 @@ func (s *service) Stop(ctx context.Context) {
 		if err := s.mqtt.Close(ctx); err != nil {
 			s.log.Warn("mqtt disconnect", "error", err)
 		}
+	}
+	if s.history != nil {
+		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyFlushTimeout)
+		if err := s.history.Close(flushCtx); err != nil {
+			s.log.Warn("the history was not saved in time", "error", err)
+		}
+		cancel()
 	}
 	s.cancel()
 	s.loops.Wait()

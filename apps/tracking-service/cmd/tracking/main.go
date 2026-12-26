@@ -1,6 +1,6 @@
 // Command tracking runs tracking-service: it follows the trips of fleet-events, keeps the last position
 // that each courier on a trip reports over MQTT and sends it live to the customer and the store over
-// WebSocket (HU-02). main.go and service.go are the composition root.
+// WebSocket (HU-02). It also saves the route in DynamoDB and serves it afterwards. main.go and service.go are the composition root.
 package main
 
 import (
