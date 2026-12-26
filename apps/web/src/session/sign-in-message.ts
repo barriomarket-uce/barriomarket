@@ -1,4 +1,4 @@
-import { NetworkError } from '../api/errors';
+import { NetworkError, TimeoutError } from '../api/errors';
 import { ChallengeError, CognitoError } from './cognito';
 
 const WRONG_CREDENTIALS = 'Usuario o contraseña incorrectos.';
@@ -10,6 +10,7 @@ const OTHER = 'No pudimos iniciar tu sesión. Vuelve a intentar en un momento.';
 
 /** Text for a failed sign-in. It never tells whether the user exists. */
 export function signInMessage(error: unknown): string {
+  if (error instanceof TimeoutError) return OTHER;
   if (error instanceof NetworkError) return NO_NETWORK;
   if (error instanceof ChallengeError) {
     if (error.challenge === 'NEW_PASSWORD_REQUIRED') return TEMPORARY_PASSWORD;

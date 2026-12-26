@@ -3,6 +3,11 @@ export class NetworkError extends Error {
   override name = 'NetworkError';
 }
 
+/** The server did not answer in time. The network works, so the user must not be told to check it. */
+export class TimeoutError extends NetworkError {
+  override name = 'TimeoutError';
+}
+
 /** The server answered with an error status. */
 export class HttpError extends Error {
   override name = 'HttpError';
@@ -26,11 +31,12 @@ export class SessionEndedError extends Error {
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** fetch that turns "no answer" into NetworkError. An aborted request keeps its own error. */
+/** fetch that turns "no answer" into NetworkError, or TimeoutError when its AbortSignal.timeout ended. An aborted request keeps its own error. */
 export async function send(fetchFn: Fetch, url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetchFn(url, init);
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') throw new TimeoutError('No answer in time', { cause: error });
     if (init?.signal?.aborted) throw error;
     throw new NetworkError('No answer', { cause: error });
   }

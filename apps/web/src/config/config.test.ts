@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { type Fetch, HttpError, NetworkError } from '../api/errors';
+import { type Fetch, HttpError, NetworkError, TimeoutError } from '../api/errors';
 import { InvalidConfigError, loadPublicConfig } from './public-config';
 import { serverUrl, setDevServerUrl } from './server-url';
 
@@ -21,7 +21,7 @@ describe('public configuration', () => {
   test('each way to fail', async () => {
     await expect(load(async () => new Response(null, { status: 503 }))).rejects.toEqual(new HttpError(503));
     await expect(load(async () => Promise.reject(new TypeError('Failed to fetch')))).rejects.toThrow(NetworkError);
-    await expect(load(async () => Promise.reject(new DOMException('x', 'TimeoutError')))).rejects.toThrow(NetworkError);
+    await expect(load(async () => Promise.reject(new DOMException('x', 'TimeoutError')))).rejects.toThrow(TimeoutError);
     await expect(load(async () => new Response('<html>'))).rejects.toThrow(InvalidConfigError);
     await expect(load(async () => Response.json({ cognito: { ...cognito, clientId: '' } }))).rejects.toThrow('cognito.clientId');
   });
