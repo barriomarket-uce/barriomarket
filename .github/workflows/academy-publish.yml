@@ -53,8 +53,6 @@ jobs:
     timeout-minutes: 45
     env:
       AWS_REGION: us-east-1
-      # Nx Cloud remote cache in read-only mode: publishing never writes to the cache.
-      NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN_READ_ONLY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,14 +112,17 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ env.AWS_REGION }}
+          # The repository is public: hide the account ID (also inside the ECR registry name) in the
+          # log of every later step. Off by default in this action.
+          mask-aws-account-id: true
 
       - name: Verify the lab session
         run: |
-          if ! account="$(aws sts get-caller-identity --query Account --output text)"; then
+          if ! aws sts get-caller-identity >/dev/null; then
             echo "::error::The lab credentials expired. Start the Learner Lab and load the new credentials with gh secret set."
             exit 1
           fi
-          echo "Publishing to account ${account} (${AWS_REGION})."
+          echo "The lab session is valid (${AWS_REGION})."
 
       - id: ecr
         uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
@@ -144,11 +145,15 @@ jobs:
 
       - name: Build and push to ECR
         env:
+          # GitHub masks the account ID only in its own log. Without Nx Cloud, the buildx output, which
+          # includes the registry, is not uploaded there. docker-push is not cached and has no
+          # dependencies, so there is no remote cache to lose.
+          NX_NO_CLOUD: "true"
           ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
           IMAGE_TAG: ${{ steps.tag.outputs.value }}
           PROJECTS: ${{ inputs.projects }}
         run: |
-          echo "Registry: ${ECR_REGISTRY}  Tag: ${IMAGE_TAG}"
+          echo "Region: ${AWS_REGION}  Tag: ${IMAGE_TAG}"
           if [ -n "$PROJECTS" ]; then
             npx nx run-many -t docker-push --projects="$PROJECTS" --parallel=3
           else
