@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `feat/BM-44-trip-lifecycle` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-45-dispatch-grpc` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -598,9 +598,26 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 
     De 2 a 5 asignaciones por corrida caen en pausas de 1 a 3 s del disco, que frenan a la vez a todos los servicios; el resto tarda menos de 100 ms. Sin esperas de disco, la rama y `qa` dan lo mismo. El workflow E2E Tests también pasa sobre esta rama: 8/8.
   - `docs/ux/README.md`: CUS-13, CUR-06, CUR-08 y CUR-09 ya tienen endpoint o tópico y siguen incompletas. Totales iguales (6, 61 y 17); las incompletas sin endpoint pasan de 41 a 37.
-  - **Limitaciones conocidas:** si el dueño cancela un pedido ya asignado, el viaje sigue activo hasta BM-45. Un aviso publicado sin ninguna réplica del motor conectada se pierde y la app debe reenviarlo.
+  - **Limitaciones conocidas:** si el dueño cancela un pedido ya asignado, el viaje sigue activo hasta BM-45 (resuelto el 2026-12-26, ver la entrada siguiente). Un aviso publicado sin ninguna réplica del motor conectada se pierde y la app debe reenviarlo.
   - **Despliegue gradual:** lectura, comandos y fleet, en ese orden (ADR-003). QA y PROD se crean de cero.
   - **Matriz:** ningún `[REQ-XX]` se marca.
+- 2026-12-26: REQ-15 (en curso, `feat/BM-45-dispatch-grpc`) — **BM-45, gRPC `DispatchService`: consultar y cancelar viajes.** Si el dueño cancela un pedido listo o asignado, el viaje se cancela y el repartidor queda libre. Resuelve la limitación de BM-44.
+  - **Contrato:** `dispatch.proto` con `GetTrip` y `CancelTrip` (diferencias con el diseño en §6.3 de la propuesta). Proyecto Nx `contracts-proto` con `buf lint`; `buf breaking` en «Lint and Build». La primera versión no tiene línea base y se salta de forma explícita; en local, renumerar un campo o borrar un archivo falla y agregar un campo pasa.
+  - **Servidor (`fleet-dispatch-engine`):** puerto 9090, migración 4. `CancelTrip` es idempotente y libera al repartidor después del commit. Cubre la cancelación que llega antes que el viaje y la que llega justo después de aceptar (ADR-004).
+  - **Cliente (`order-command-service`):** comprueba el pedido, detiene el viaje sin transacción abierta y después cancela el pedido, con un máximo de 3 intentos. 409 si el repartidor ya lo retiró y 503 con `Retry-After` si el motor no responde; en los dos casos el pedido no cambia (ADR-003).
+  - **Versiones:** grpc-java 1.86.0 con protobuf 3.25.9 y transporte OkHttp; grpc-go 1.86.0; buf 1.76.0. La etapa de build de la imagen Java pasa de Alpine a Ubuntu, porque `protoc` necesita glibc; la final sigue en Alpine.
+  - **Despliegue:** puerto gRPC opcional en el chart `bm-service`, desactivado por defecto; los demás servicios renderizan igual que antes. Sin ruta en Kong y sin cambios en la NetworkPolicy.
+  - **CI:** E2E Tests y Load Tests dejan de usar Nx Cloud (`NX_NO_CLOUD: "true"`, sin token): sus targets no usan caché, cada ejecución conectada gasta 500 créditos y el plan gratuito está al 90 % (ADR-001). Los demás workflows no cambian.
+  - **Validación local:** `nx affected -t lint test integration-test build --base=origin/qa` en verde (9 proyectos):
+    - `fleet-dispatch-engine`: 122 pruebas unitarias y 16 de integración; cobertura de `domain` 94,4 % (102/108). `-race` y go-arch-lint también en Linux, sin avisos. Sin el arreglo de cada carrera, sus pruebas fallan.
+    - `order-command-service`: 387 unitarias y 34 de integración; `domain` 96,0 % de líneas (238/248).
+    - `order-query-service`: 235 unitarias y 19 de integración. `auth-tenant-service`: 142 y 15. Sin cambios en su código. Librerías Java: 70 unitarias. `e2e-tests`: 59 pruebas de los helpers..
+  - **E2E contra Compose** (imágenes reconstruidas, proyecto `bm45` aparte): 9/9, con el caso nuevo (i). Con un motor modificado para no liberar al repartidor, el caso (i) falla en la lectura de Redis, como debe.
+  - **Prueba manual con el motor detenido:** 503 en 2,3 s con `Retry-After: 2`, pedido y outbox sin cambios y readiness en 200. Al arrancar el motor, la misma cancelación responde 204. En Compose hay que esperar unos 10 s: el nombre de un contenedor detenido desaparece del DNS y la JVM recuerda ese fallo. En Kubernetes el nombre del Service no desaparece.
+  - **Memoria** (`docker stats`, en reposo y después de la E2E): `fleet-dispatch-engine` 9,5 y 11,7 MiB de 128; `order-command-service` 291 y 326 MiB de 512.
+  - **Limitaciones conocidas:** la app del repartidor no recibe aviso de la cancelación. Si el viaje se canceló y guardar el pedido falla del todo, el pedido queda activo sin viaje hasta repetir la cancelación.
+  - **Despliegue gradual:** `fleet-dispatch-engine` antes que `order-command-service` (ADR-003). QA y PROD se crean de cero.
+  - **Matriz:** ningún `[REQ-XX]` se marca. REQ-15 espera su evidencia en QA y PROD.
 
 ---
 

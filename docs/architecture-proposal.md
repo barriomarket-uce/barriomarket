@@ -534,7 +534,7 @@ apps/fleet-dispatch-engine/
 **Implementación (BM-24).** El árbol real de `apps/fleet-dispatch-engine` es la referencia vigente. Difiere del anterior en esto:
 
 - `internal/app` tiene, además de `dispatch_service.go`, `offer_response_service.go` (aceptar o rechazar una oferta), `offer_reaper.go` (vencimiento de ofertas con `SKIP LOCKED`) y `presence_service.go` (estado y posición del repartidor).
-- No hay adaptador `grpcserver`: la respuesta a la oferta llega por MQTT y el servidor gRPC pasa a H3 (§6.3).
+- El adaptador `grpcserver` llega en BM-45 (`dispatch_handler.go`, `interceptor.go` y `server.go`, con el código generado en `fleetv1/`) y su caso de uso está en `trip_control_service.go`. La respuesta a la oferta sigue llegando por MQTT (§6.3).
 - Adaptadores añadidos: `httpserver` (`/health/live`, `/health/ready` y `/metrics`) y `system` (reloj y generador de UUID).
 - El relevo del outbox está en `internal/app/outbox_relay.go`; `kafka/` contiene el `OutboxSink` que serializa y produce, y los structs Avro generados (`kafka/events`).
 - `cmd/courier-sim` simula repartidores por MQTT; no forma parte de la imagen.
@@ -790,9 +790,26 @@ Figura 7 — Topología de comunicación: gRPC, Kafka (Strimzi), RabbitMQ, MQTT 
 
 ## 6.3 Contrato gRPC: Order Context ↔ Fleet Engine
 
-**Implementación (BM-24).** El servidor gRPC `DispatchService` se implementa en H3. En H2 la asignación se dispara solo por `order-ready-topic` y el repartidor responde a la oferta por MQTT (`couriers/{courierId}/offer-responses`, §6.4), sin gRPC-Web. El contrato de abajo sigue siendo el diseño de referencia para H3.
+**Implementación (BM-45).** `fleet-dispatch-engine` sirve `DispatchService` en el puerto 9090 con dos métodos: `GetTrip` y `CancelTrip`. `order-command-service` usa `CancelTrip` para detener el viaje antes de cancelar un pedido (ADR-003). `GetTrip` está servido y probado, todavía sin consumidor. El contrato vigente es `libs/contracts/proto/barriomarket/fleet/v1/dispatch.proto`; el que aparece más abajo es el diseño de referencia. Diferencias:
 
-Ubicación: libs/contracts/proto/barriomarket/fleet/v1/dispatch.proto. Se versiona con buf y se valida con buf lint y buf breaking --against '.git#branch=main'.
+| Tema | Diseño de referencia | Implementado |
+| --- | --- | --- |
+| Métodos | Seis | `GetTrip` y `CancelTrip`. En H2 y H3 la asignación llega por `order-ready-topic` y el repartidor responde por MQTT (§6.4) |
+| Identificador | `trip_id` | `order_id` y `tenant_id` en las dos peticiones: `order-command-service` no conoce el `tripId` y hay un viaje por pedido |
+| Respuesta de `GetTrip` | `Trip` | `GetTripResponse`, con un `Trip` dentro (regla STANDARD de `buf lint`) |
+| `CancelTripResponse` | `cancelled` y `final_status` | Igual |
+| `CancelReason`, `eta` y `last_known_position` | Incluidos | Fuera: nadie los usa y se pueden agregar después sin romper el contrato |
+| `TripStatus` | Con `AT_PICKUP` (4) | Mismos números; el 4 queda `reserved`, porque el motor no tiene ese estado |
+| `go_package` | En el `.proto` | En `buf.gen.yaml` del motor: el contrato no depende de un consumidor |
+| Deadline y reintentos | 300 ms en `GetTrip`; hasta 3 reintentos en `UNAVAILABLE` | `CancelTrip`: 1 s por intento y un reintento, en `UNAVAILABLE` y `DEADLINE_EXCEEDED`. Es idempotente |
+| Autenticación | Token de servicio en `authorization` | Sin token: texto plano dentro del clúster, limitado por la NetworkPolicy (ADR-004) |
+
+- **Códigos:** `NOT_FOUND` (sin viaje, o de otra tienda), `INVALID_ARGUMENT` (datos vacíos o inválidos), `UNAVAILABLE` (PostgreSQL o Redis no responden) y `DEADLINE_EXCEEDED`. Que el viaje ya esté en camino no es un error: `cancelled=false` con su `final_status`.
+- **Metadatos:** `x-correlation-id`, que el motor copia en sus logs.
+- **Verificación:** el proyecto Nx `contracts-proto` ejecuta `buf lint` en su target `lint`. `buf breaking` corre en CI contra la rama base del PR, o contra el último commit correcto en un push; solo se salta si la base no tiene ningún `.proto`.
+- **Código generado:** en Go se versiona dentro del módulo y una prueba detecta el desfase; en Java lo genera Maven en cada build.
+
+Ubicación del diseño de referencia y del contrato vigente: libs/contracts/proto/barriomarket/fleet/v1/dispatch.proto.
 
 syntax = "proto3";
 
@@ -953,7 +970,7 @@ message RespondToOfferResponse {
  bool offer\_expired = 2;
 }
 
-**Políticas del contrato:** deadline de cliente de 800 ms para QuoteDelivery y 300 ms para GetTrip; reintentos solo en UNAVAILABLE con backoff exponencial (máx. 3); RequestDispatch es idempotente por idempotency\_key; autenticación con token de servicio en la metadata authorization y NetworkPolicies que limitan qué pods pueden llamar al servicio. El mTLS intra-clúster con una malla de servicios (Linkerd) queda **fuera de alcance en AWS Academy**: sus proxies no caben en el presupuesto de memoria del §13.4.
+**Políticas del contrato (diseño de referencia; las vigentes están al inicio de esta sección):** deadline de cliente de 800 ms para QuoteDelivery y 300 ms para GetTrip; reintentos solo en UNAVAILABLE con backoff exponencial (máx. 3); RequestDispatch es idempotente por idempotency\_key; autenticación con token de servicio en la metadata authorization y NetworkPolicies que limitan qué pods pueden llamar al servicio. El mTLS intra-clúster con una malla de servicios (Linkerd) queda **fuera de alcance en AWS Academy**: sus proxies no caben en el presupuesto de memoria del §13.4.
 
 ## 6.4 Contratos de Eventos y APIs Externas
 
@@ -2106,7 +2123,7 @@ PROD se levanta desde main con up.sh --profile full únicamente para los dos ens
 | AWS Secrets Manager | Descartada | Se usan Kubernetes Secrets por decisión del proyecto | Secrets generados por up.sh desde las salidas de Terraform | ADR-013 |
 | IRSA / EKS Pod Identity (mínimo privilegio por servicio) | Descartada | No se pueden crear roles ni proveedores OIDC | Controles compensatorios de 13.3 | ADR-013 |
 | Cloudflare WAF | Opcional | Requiere dominio propio | JWT y rate limiting en Kong; Cloudflare plan gratuito solo con dominio propio | ADR-010 |
-| mTLS intra-clúster con malla de servicios (Linkerd) | Fuera de alcance | Los proxies de la malla no caben en el presupuesto de memoria | Token de servicio en metadata gRPC y NetworkPolicies | — |
+| mTLS intra-clúster con malla de servicios (Linkerd) | Fuera de alcance | Los proxies de la malla no caben en el presupuesto de memoria | NetworkPolicies: solo `bm-edge`, `bm-apps` y `bm-observability` alcanzan los pods. Sin token de servicio en gRPC (BM-45) | ADR-004 |
 | Alertmanager con guardia 24/7, Loki y Tempo | Fuera de alcance | Entornos efímeros sin operación continua | Dashboards de Grafana, Sentry y Site24x7 durante la demostración | — |
 
 # Anexo A. Glosario

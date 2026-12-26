@@ -32,6 +32,8 @@ All payloads are UTF-8 JSON. `{courierId}` is the courier identifier; it must no
 - **Availability after a delivery:** a courier that is still connected gets offers again once the
   delivery is applied. The app also publishes `ONLINE` on `status` after `DELIVERED`. A courier that
   disconnected during the trip stays `OFFLINE` until the app publishes `ONLINE`.
+- **Cancelled trips:** no message tells the app that its trip was cancelled. The engine ignores the trip
+  events of a cancelled trip and may offer another trip to the courier, who may still be driving.
 - **Shared subscriptions:** fleet-dispatch-engine subscribes with MQTT 5 shared subscriptions so that
   each message is handled by exactly one replica:
   - `$share/fleet-dispatch-engine/couriers/+/status`

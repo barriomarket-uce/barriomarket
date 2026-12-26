@@ -1,7 +1,7 @@
 # ADR-004 — Go para Fleet Dispatch y Tracking
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17
+- **Fecha:** 2026-11-17 (ciclo del viaje el 2026-12-25, BM-44; servidor gRPC el 2026-12-26, BM-45)
 - **Requerimientos relacionados:** REQ-02, REQ-15
 
 ## Contexto
@@ -47,7 +47,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 - **Kafka:** cliente franz-go (`kgo`), grupo `fleet-dispatch-engine` sobre `order-ready-topic`. Una goroutine por partición asignada procesa sus registros en orden y hace commit del offset después de procesarlos; las particiones avanzan en paralelo. La idempotencia la da `UNIQUE(order_id)` en `fleet.trips`.
 - **Avro:** hamba/avro v2 con su cliente de registry sobre la API ccompat v7 de Apicurio (formato Confluent: byte mágico + id de esquema). Los structs se generan con `avrogen` desde `libs/contracts/avro` y una prueba compara sus fingerprints con los `.avsc`. Los eventos propios (`CourierAssigned`, `DispatchFailed` y, desde BM-44, `TripStarted` y `TripCompleted`) van al tópico `fleet-events` con `TopicRecordNameStrategy` y autorregistro.
 - **Presencia por MQTT:** el estado (`couriers/{id}/status`, con Last Will `OFFLINE`) y la telemetría (`couriers/{id}/telemetry`, QoS 0) se reciben con suscripciones compartidas `$share/fleet-dispatch-engine/...`, de modo que cada mensaje lo procesa una sola réplica. Los mensajes de un mismo repartidor van siempre al mismo worker, lo que preserva su orden.
-- **Respuesta a la oferta por MQTT y no por gRPC-Web:** el repartidor responde en `couriers/{id}/offer-responses` (`{tripId, accepted}`) por la misma conexión MQTT por la que recibe la oferta. El servidor gRPC `DispatchService` (`dispatch.proto`) pasa a H3, cuando exista un cliente que lo use.
+- **Respuesta a la oferta por MQTT y no por gRPC-Web:** el repartidor responde en `couriers/{id}/offer-responses` (`{tripId, accepted}`) por la misma conexión MQTT por la que recibe la oferta. El servidor gRPC `DispatchService` (`dispatch.proto`) llega en H3 con su primer cliente ([BM-45](#consulta-y-cancelación-por-grpc-bm-45)).
 - **Contratos MQTT:** `libs/contracts/mqtt/topics.md` y un JSON Schema por payload, validados en el adaptador antes de llegar a los casos de uso.
 - **Vencimiento de ofertas en Postgres:** un reaper (ticker de 1 s) reclama los trips con la oferta vencida o atascados en `SEARCHING` con `FOR UPDATE SKIP LOCKED`, de modo que varias réplicas no procesan el mismo trip. La oferta vence a los 20 s; sin más candidatos, el trip pasa a `FAILED_NO_COURIER` y se publica `DispatchFailed`.
 - **Outbox en Go:** misma tabla que BM-23 y mismo relevo que el ADR-003 (lock consultivo propio, `0x424D464C454554` = "BMFLEET"; lote ordenado; se detiene en el primer fallo y registra `attempts` y `last_error`). La orquestación del relevo vive en `app` (`OutboxRelayService`) y recibe los puertos `OutboxStore` (postgres), `OutboxSink` (kafka: serializa con el registry y produce), `Clock` y `OutboxMetrics`. Así ningún adaptador recibe otro adaptador.
@@ -79,7 +79,33 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 **Limitaciones conocidas:**
 
-- Si el dueño cancela un pedido ya asignado, el viaje sigue activo hasta BM-45. Los avisos del repartidor completan el viaje, pero el pedido sigue `CANCELLED`.
+- La app del repartidor no recibe aviso de una cancelación (ver [Consulta y cancelación por gRPC](#consulta-y-cancelación-por-grpc-bm-45)).
 - Un aviso publicado cuando ninguna réplica del motor está conectada se pierde, porque la suscripción compartida no guarda mensajes. La app debe reenviarlo.
 
 **Alternativa descartada:** reintentar sin límite, como en Kafka. MQTT no tiene particiones: el mensaje retenido bloquearía a repartidores sin relación con el fallo.
+
+## Consulta y cancelación por gRPC (BM-45)
+
+`DispatchService` (§6.3 de la propuesta) atiende `GetTrip` y `CancelTrip` en el puerto 9090. Lo usa `order-command-service` para detener el viaje antes de cancelar un pedido (ADR-003).
+
+| Viaje al llegar `CancelTrip` | Respuesta | Efecto |
+|---|---|---|
+| `SEARCHING`, `PROPOSED` o `ASSIGNED` | `cancelled=true`, `CANCELLED` | Se cancela, se cierra la oferta pendiente (`CANCELLED`) y se libera al repartidor |
+| `CANCELLED` | `cancelled=true`, `CANCELLED` | Solo repite la liberación |
+| `IN_TRANSIT`, `DELIVERED` o `FAILED_NO_COURIER` | `cancelled=false` y su estado | Ninguno |
+| No existe | `cancelled=true`, `CANCELLED` | Se anota la cancelación del pedido |
+| De otra tienda | `NOT_FOUND` | Ninguno |
+
+- **Liberación después del commit.** Se llama siempre a `ReleaseLock` y `ReleaseCourier`: en una repetición ya no se sabe si el repartidor tenía la oferta o el viaje. Las dos comparan el `tripId`, así que la que no aplica no hace nada. Si Redis falla, la respuesta es `UNAVAILABLE` y el reintento encuentra `CANCELLED` y solo libera. El viaje conserva su `courierId`.
+- **Cancelación antes que el viaje.** `OrderReadyForPickup` puede seguir en el outbox o en Kafka cuando llega `CancelTrip`. La cancelación se guarda en `fleet.order_cancellations` y el motor no crea el viaje al recibir el evento. En READ COMMITTED, comprobar antes de insertar deja un hueco entre las dos transacciones; por eso ambas toman primero `pg_advisory_xact_lock` con el pedido. La clave incluye la tienda: una cancelación con otra tienda no bloquea el pedido real.
+- **Cancelación justo después de aceptar.** `MarkAssigned` escribe en Redis después del commit de la aceptación. Si la cancelación libera antes de esa escritura, el repartidor quedaría ocupado con un viaje cancelado. Tras `MarkAssigned` el motor vuelve a leer el viaje y, si está `CANCELLED`, libera al repartidor (hasta 3 intentos).
+- **Avisos tardíos.** Una aceptación, `PICKED_UP` o `DELIVERED` de un viaje `CANCELLED` no lo cambia ni publica nada. Los avisos del repartidor repiten además la liberación.
+- **Sin evento nuevo:** `OrderCancelled` ya existe en `order-events`.
+- **Conexiones:** `MaxConnectionAge` de 5 min con 10 s de gracia, para que las conexiones largas se repartan entre réplicas sin un Service *headless*.
+- **Apagado:** el servidor gRPC es lo primero que se detiene (`GracefulStop`, con límite de 5 s), siempre antes de cerrar PostgreSQL y Redis.
+- **Seguridad:** texto plano dentro del clúster. La NetworkPolicy de `bm-apps` solo admite tráfico de `bm-edge`, `bm-apps` y `bm-observability`, y Kong no tiene ruta hacia el puerto. No hay token de servicio ni mTLS: cualquier pod de esos namespaces puede llamar al motor. Se acepta porque son los del proyecto y los proxies de una malla no caben en la memoria disponible (§13.4). Las reglas de quién cancela las aplica `order-command-service`, no el motor.
+
+**Limitaciones conocidas:**
+
+- La app del repartidor no recibe aviso de la cancelación. Puede seguir hacia la tienda, y sus avisos de ese viaje se ignoran. El motor ya lo considera libre y puede ofrecerle otro viaje mientras conduce.
+- Si Redis falla justo después de `MarkAssigned` y se agotan los 3 intentos, el repartidor queda ocupado hasta que envíe el siguiente aviso de ese viaje. Queda un WARN.

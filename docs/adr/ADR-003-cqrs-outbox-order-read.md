@@ -1,7 +1,7 @@
 # ADR-003 — CQRS con Transactional Outbox en Core Order y modelo de lectura en el esquema `order_read`
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (relevo del outbox fijado el 2026-12-10, BM-23; lado de lectura implementado el 2026-12-10, BM-34; rechazo de pedidos y ciclo hasta la entrega el 2026-12-25, BM-38 y BM-44)
+- **Fecha:** 2026-11-17 (relevo del outbox fijado el 2026-12-10, BM-23; lado de lectura implementado el 2026-12-10, BM-34; rechazo de pedidos y ciclo hasta la entrega el 2026-12-25, BM-38 y BM-44; cancelación con viaje el 2026-12-26, BM-45)
 - **Requerimientos relacionados:** REQ-16, REQ-11
 
 ## Contexto
@@ -24,6 +24,7 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
   - **Excepción:** `ASSIGNED` es el único cambio de estado sin evento propio. Ocupa una versión, así que `orderVersion` salta de 3 a 5. `CourierAssigned` ya lo anuncia y la lectura lo deriva de ahí; un segundo evento repetiría lo mismo. A cambio, al cancelar un pedido asignado, `OrderCancelled.previousStatus` dice `ASSIGNED`; antes decía `READY_FOR_PICKUP`.
   - **Lo esperable no es un error:** un evento repetido, atrasado, de un pedido cancelado o de un pedido desconocido se registra y se salta. Así no detiene la partición. Solo se reintentan los fallos transitorios y los conflictos de versión, volviendo a cargar el pedido.
   - `occurredAt` es la hora en que `order-command-service` aplica el cambio, como en los demás eventos del pedido.
+- **Cancelación con viaje (BM-45):** en `READY_FOR_PICKUP` y `ASSIGNED` el motor puede tener un viaje y un repartidor. `order-command-service` detiene primero el viaje y después cancela el pedido. El detalle está en [Cancelación de un pedido con viaje](#cancelación-de-un-pedido-con-viaje-bm-45).
 - **Relevo del outbox (BM-23):** *poller* dentro de `order-command-service` (`OutboxRelay`, cada 500 ms), sin procesos adicionales. Cada ciclo es una transacción:
   1. Toma `pg_try_advisory_xact_lock(<constante>)`; si otra réplica lo tiene, sale. Así publica **una sola réplica** aunque el HPA escale a 3, y se conserva el **orden por `id`**.
   2. Bloquea las filas pendientes más antiguas (`ORDER BY id LIMIT <lote> FOR UPDATE`).
@@ -36,6 +37,24 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
 - **Lectura:** `order-query-service` mantiene una proyección propia en el esquema **`order_read`** de la misma RDS (rol `svc_order_qry`), alimentada por `order-events`, `order-ready-topic` y `fleet-events`. El detalle está en [Lado de lectura (BM-34)](#lado-de-lectura-bm-34).
 - **Idempotencia de consumidores:** la proyección es idempotente por versión (`orderVersion` del pedido y versión del trip), sin tabla `processed_events`. Los consumidores que no tengan una versión monótona usan `processed_events(event_id PK)` o una clave Redis `SETNX` con TTL de 7 días.
 - **Consistencia:** eventual en lectura, con objetivo de retraso de proyección p95 < 500 ms; el cliente recibe los cambios por WebSocket (ADR-006).
+
+### Cancelación de un pedido con viaje (BM-45)
+
+1. **Comprobar.** Se carga el pedido y se validan propiedad, motivo y estado (`Order.checkCancellation`, las mismas reglas que usa `Order.cancel`). Una petición no permitida nunca llega al motor: un cliente no puede cancelar un viaje.
+2. **Detener el viaje.** Solo en `READY_FOR_PICKUP` o `ASSIGNED`, con `CancelTrip` por gRPC (§6.3 de la propuesta, ADR-004), **sin transacción abierta ni conexión de base de datos retenida**. El pool tiene 5 conexiones: retenerlas durante la llamada pararía el servicio si el motor tarda.
+3. **Cancelar el pedido** en su transacción, con el outbox.
+
+| Respuesta del motor | Resultado |
+|---|---|
+| Viaje cancelado, o terminado sin repartidor | `204`; el pedido pasa a `CANCELLED` |
+| Viaje `IN_TRANSIT` o `DELIVERED` | `409`; el pedido no cambia |
+| *Timeout*, `UNAVAILABLE` u otro código | `503` con `Retry-After`; el pedido no cambia |
+
+- **Por qué primero el viaje:** el motor es el dueño del viaje y el único que sabe si el repartidor ya retiró el pedido. Al revés, el pedido quedaría cancelado con un repartidor en camino.
+- **Cambios en medio:** si el pedido pasó a `READY_FOR_PICKUP` después del paso 1, o el paso 3 pierde contra otra escritura (por ejemplo, `CourierAssigned`), se repite el proceso, con un máximo de 3 intentos. Un viaje ya detenido no se vuelve a cancelar.
+- **Deadline** de 1 s por intento y un solo reintento, en `UNAVAILABLE` y `DEADLINE_EXCEEDED`; `CancelTrip` es idempotente. Sin *circuit breaker*: las cancelaciones son pocas y el plazo ya acota la espera.
+- **Excepción al decorador transaccional:** los demás casos de uso corren enteros en una transacción. Este usa el puerto `UnitOfWork`, con una transacción corta por paso.
+- **Límite conocido:** si el viaje se canceló y el paso 3 falla del todo, el pedido queda activo sin viaje. Repetir la cancelación lo completa: el motor responde lo mismo y el pedido se cancela. No hay compensación automática, porque un viaje cancelado no se reabre.
 
 ### Lado de lectura (BM-34)
 
@@ -91,6 +110,7 @@ Las dos son histogramas con *buckets* fijos de 5 ms a 10 s, registradas después
 - **`processed_events` o `SETNX` en la proyección:** no se usa. La condición de versión bajo el bloqueo de la fila ya hace idempotente cada evento, sin una escritura extra por evento.
 - **`PostgresOrderReadModelAdapter` con JPA (diseño de referencia):** sustituido por `JdbcOrderViewStore` con `JdbcClient`. La proyección necesita `INSERT … ON CONFLICT`, `FOR UPDATE` y consultas *keyset* dinámicas; con JPA serían consultas nativas de todos modos.
 - **Gate de REQ-16 sobre el tiempo de extremo a extremo (`occurredAt` → proyección):** descartado; ver [Métricas del lado de lectura](#métricas-del-lado-de-lectura-y-gate-de-req-16).
+- **Cancelar el viaje al consumir `OrderCancelled` en el motor:** descartado. El pedido ya estaría cancelado cuando el motor descubriera que el repartidor lo retiró, y el dueño no recibiría el rechazo.
 - **Orquestador de sagas:** descartado por KISS; la coreografía basta para el flujo de checkout (§5.3).
 - **Relevo con Debezium / Kafka Connect (CDC sobre el WAL):** descartado. Un clúster de Kafka Connect no cabe en el presupuesto de memoria de QA (§13.4: quedan ≈ 1,4 GiB para microservicios) y exige replicación lógica en la RDS, un componente más que operar en cada ciclo efímero.
 - **`SELECT … FOR UPDATE SKIP LOCKED` con varias réplicas publicando:** descartado. Reparte las filas entre réplicas que envían en paralelo, así que dos eventos del mismo pedido pueden llegar a Kafka fuera de orden. El *advisory lock* mantiene un único publicador y el orden por `id`; el rendimiento de una réplica basta para el volumen del proyecto.
@@ -112,5 +132,5 @@ Las dos son histogramas con *buckets* fijos de 5 ms a 10 s, registradas después
 - Un solo publicador limita el rendimiento del relevo al de una réplica; las demás réplicas solo atienden la API.
 - La tabla `outbox_events` crece con el tráfico hasta la limpieza programada (retención de 7 días).
 - Un GET justo después de un comando puede devolver 404 o el estado anterior. Se documenta en el OpenAPI y en el README de `order-query-service`, y los clientes (E2E y smoke) consultan con sondeo.
-- **Un tipo de evento nuevo exige desplegar primero a sus consumidores.** Un `order-query-service` sin la clase `OrderRejected` no puede deserializar el evento, así que lo salta y el pedido queda en `PAID` en la lectura. En una actualización gradual, `order-query-service` va antes que `order-command-service` y este, antes que `fleet-dispatch-engine` (BM-44: `OrderInTransit` y `OrderDelivered` primero en la lectura; `TripStarted` y `TripCompleted` primero en los comandos). QA y PROD se crean de cero con el mismo tag, así que hoy no les afecta.
+- **Un tipo de evento nuevo exige desplegar primero a sus consumidores.** Un `order-query-service` sin la clase `OrderRejected` no puede deserializar el evento, así que lo salta y el pedido queda en `PAID` en la lectura. En una actualización gradual, `order-query-service` va antes que `order-command-service` y este, antes que `fleet-dispatch-engine` (BM-44: `OrderInTransit` y `OrderDelivered` primero en la lectura; `TripStarted` y `TripCompleted` primero en los comandos). QA y PROD se crean de cero con el mismo tag, así que hoy no les afecta. BM-45 invierte el orden de los dos últimos: `fleet-dispatch-engine` va antes que `order-command-service`, porque sin su servidor gRPC cancelar un pedido listo responde 503.
 - Un error transitorio persistente (por ejemplo, la RDS caída) detiene la partición afectada hasta que se recupera. Es preferible a perder eventos, y se ve en el aumento de `order_projection_lag_seconds`.
