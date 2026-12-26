@@ -1,0 +1,20 @@
+# Lint/template scenario: a public route with CORS for the development origins (same shape as
+# infra/helm/values/academy/auth-tenant-service.yaml).
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/auth-tenant-service
+  tag: 6f706ef
+ingress:
+  enabled: true
+  paths:
+    - path: /api/v1/tenants
+      pathType: Prefix
+  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  public:
+    enabled: true
+    paths:
+      - path: /api/v1/config
+        pathType: Exact
+    methods: [GET, OPTIONS]
+    plugins: [bm-strip-identity, bm-rate-limit]
+    cors:
+      origins: ["http://localhost:5173", "http://localhost:3000"]

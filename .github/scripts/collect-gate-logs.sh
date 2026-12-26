@@ -14,7 +14,7 @@ else
   sim_logs=("${RUNNER_TEMP:-/tmp}/courier-sim.log")
 fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-compose=(docker compose -f "${root}/deploy/compose/docker-compose.yml" --profile infra --profile apps)
+compose=(docker compose -f "${root}/deploy/compose/docker-compose.yml" --profile infra --profile apps --profile web)
 
 mkdir -p "$out"
 stopped=0

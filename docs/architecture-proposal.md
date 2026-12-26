@@ -160,7 +160,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | --- | --- | --- | --- | --- | --- | --- |
 | **REQ-01** | Mono Repo | Workspace Nx raíz (nx.json, apps/, libs/) | Monorepo con grafo de dependencias, caché remoto, @nx-go/nx-go, @nx/node, @nxlv/python, @jnxplus/nx-maven | Refactorizaciones atómicas entre dominios, versiones únicas de contratos y builds incrementales | nx graph sin ciclos; nx affected solo construye lo impactado | main compila hermético; caché remoto ≥ 70% |
 | **REQ-02** | Lenguajes & Frameworks | Order/Payment/Inventory/Auth/Merchant (Java 21 + Spring Boot 3.5), Fleet/Tracking (Go 1.27), Billing ACL/Catalog/BFF (Node 22 + TS), Notification/Reporting/IA (Python 3.12) | Políglota por idoneidad: JVM para transacciones ACID, Go para concurrencia, TS para integraciones, Python para IA | Cada lenguaje se asigna al problema que resuelve mejor; los contratos .proto/Avro unifican la interoperabilidad | Tests de los 4 runtimes en CI | Imágenes multi-arquitectura de los 4 runtimes en EKS |
-| **REQ-03** | Multiplataforma | apps/web-customer (Next.js), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD |
+| **REQ-03** | Multiplataforma | apps/web (Next.js, cliente y comercio), apps/mobile-customer y apps/mobile-courier (Flutter), apps/desktop-merchant (Electron), apps/web-admin | RBAC por claims JWT + BFF por canal | Cada actor opera en un dispositivo y protocolo distinto | E2E por rol con accesos denegados verificados | Web, emulador móvil y desktop contra el NLB de PROD |
 | **REQ-04** | Microservicios (≥ 10) | 16 microservicios independientes (§3.3), cada uno con su Helm release (infra/helm/bm-service) | Microservicios por Bounded Context, despliegue independiente | Aislamiento de fallos: la caída de Reporting no afecta Order ni Fleet | Servicios del hito desplegados por separado | 16 Helm releases independientes |
 | **REQ-05** | Seguridad | Amazon Cognito User Pool (emite JWT RS256 con JWKS; tenant\_id por Lambda Pre Token Generation), Kong OSS (plugin jwt con la clave pública fija del pool, rate limiting, CORS; ADR-014), NetworkPolicy de IMDS, acceso a datos por kubectl port-forward; Cloudflare opcional con dominio propio | Defensa en profundidad, RBAC por claims, mínima superficie expuesta | Un solo punto público (NLB → Kong); tokens verificables sin consultar la base de usuarios | ZAP baseline sin High; 429 al exceder límite | Solo Kong expuesto en el NLB; datos sin acceso externo |
 | **REQ-06** | AWS & PaaS | Strapi (Headless CMS) en EKS con esquema catalog en la RDS; proveedor SRI API-First consumido por la ACL | PaaS para capacidades no diferenciadoras | Evitar construir un panel de administración de catálogo desde cero | Webhook Strapi invalida caché < 1 s | Catálogo desde Strapi vía gateway; factura en ambiente de pruebas SRI |
@@ -1220,7 +1220,7 @@ barriomarket/
 │ ├── reporting-service/ # Python 3.12 (Strawberry GraphQL) [scope:reporting, lang:py]
 │ ├── ai-vision-service/ # Python 3.12 [scope:ai, lang:py]
 │ ├── n8n-orchestrator/ # workflows JSON versionados [scope:automation]
-│ ├── web-customer/ # Next.js
+│ ├── web/ # Next.js, cliente y comercio [scope:edge, lang:ts]
 │ ├── web-admin/ # Next.js
 │ ├── desktop-merchant/ # Electron
 │ ├── mobile-customer/ # Flutter

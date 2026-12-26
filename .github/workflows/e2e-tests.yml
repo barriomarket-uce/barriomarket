@@ -1,8 +1,9 @@
 # Release gate for qa -> main, E2E part (BM-26, BM-36, docs/testing-strategy.md). Runs against the local
-# Docker Compose stack (infra + apps profiles) with the courier simulator of fleet-dispatch-engine:
+# Docker Compose stack (infra, apps and web profiles) with the courier simulator of fleet-dispatch-engine:
 #   e2e   HU-01 and HU-02 end-to-end cases (nx run e2e-tests:e2e), 20 simulated couriers and
 #         two more, each alone in its own area: one for the second trip of the same courier and
-#         one for the live tracking
+#         one for the live tracking. They call the services directly, without Kong.
+#         Then the web app through Kong, with Chromium (nx run web:e2e)
 # "e2e" is a required check of the main branch protection.
 # Pushes to qa run the gate before the release PR is opened; workflow_dispatch runs it on any branch.
 name: E2E Tests
@@ -23,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  COMPOSE: docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps
+  COMPOSE: docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web
   # Development credentials of the Compose Mosquitto (mosquitto-init), used by courier-sim
   MQTT_USERNAME: bm-dev
   MQTT_PASSWORD: dev_mqtt
@@ -89,6 +90,12 @@ jobs:
       - name: E2E tests
         run: npx nx run e2e-tests:e2e
 
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Web tests through Kong
+        run: npx nx run web:e2e
+
       - name: Collect logs
         if: always()
         run: bash .github/scripts/collect-gate-logs.sh "$RUNNER_TEMP/gate-logs" "$RUNNER_TEMP/courier-sim.log" "$RUNNER_TEMP/courier-sim-reuse.log" "$RUNNER_TEMP/courier-sim-tracking.log"
@@ -100,6 +107,15 @@ jobs:
           path: ${{ runner.temp }}/gate-logs
           retention-days: 14
           if-no-files-found: warn
+
+      # Traces hold only tokens of the development issuer, whose key ends with the job
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: web-playwright-report
+          path: apps/web/playwright-report
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Stop the Compose stack
         if: always()

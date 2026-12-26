@@ -13,11 +13,25 @@ import java.time.Duration;
  * @param region      region of the pool; AWS Academy only allows us-east-1
  * @param endpoint    endpoint override, only for the integration test against WireMock
  * @param callTimeout timeout of a whole API call, retries included (it runs inside a transaction)
+ * @param apiClientId public app client bm-api (BM_API_CLIENT_ID), given to the client applications
+ * @param publicEndpoint Cognito endpoint given to the client applications instead of the one of the region;
+ *                       only for the token issuer of Docker Compose, refused with the academy profile
  */
 @ConfigurationProperties("bm.cognito")
 public record CognitoProperties(
         String userPoolId,
         @DefaultValue("us-east-1") String region,
         URI endpoint,
-        @DefaultValue("5s") Duration callTimeout) {
+        @DefaultValue("5s") Duration callTimeout,
+        String apiClientId,
+        String publicEndpoint) {
+
+    /** The endpoint that the applications call: the regional one of AWS unless it is overridden. */
+    public String applicationEndpoint() {
+        return hasPublicEndpoint() ? publicEndpoint : "https://cognito-idp." + region + ".amazonaws.com/";
+    }
+
+    public boolean hasPublicEndpoint() {
+        return publicEndpoint != null && !publicEndpoint.isBlank();
+    }
 }

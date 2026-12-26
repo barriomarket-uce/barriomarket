@@ -31,6 +31,8 @@ public class RestWebConfiguration implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         // MDC first, so a 403 is logged with the tenant.
         registry.addInterceptor(tenantMdcInterceptor).addPathPatterns("/api/**");
-        registry.addInterceptor(groupAuthorizationInterceptor).addPathPatterns("/api/**");
+        // The public configuration has no caller; every other endpoint stays denied without its groups.
+        registry.addInterceptor(groupAuthorizationInterceptor).addPathPatterns("/api/**")
+                .excludePathPatterns(PublicConfigController.PATH);
     }
 }

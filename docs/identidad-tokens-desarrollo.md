@@ -81,7 +81,23 @@ La prueba completa está en `infra/k6/smoke.js`, que `up.sh` ejecuta al final de
 
 ## Desarrollo local (Docker Compose)
 
-En Compose no hay Kong ni Cognito. Los servicios reciben directamente las cabeceras que Kong pondría:
+Hay dos formas de trabajar.
+
+**Con tokens, por Kong (perfil `web`, BM-41).** Kong escucha en `http://localhost:8088` con las rutas y los plugins del clúster, y un emisor de prueba responde como Cognito en `/dev/cognito/`. Los usuarios son los semilla de la tabla de arriba, con la contraseña `barrio-local-1`, y la tienda demo de Compose:
+
+```powershell
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web up -d --build --wait
+$config = Invoke-RestMethod http://localhost:8088/api/v1/config
+$body = @{ AuthFlow = 'USER_PASSWORD_AUTH'; ClientId = $config.cognito.clientId
+  AuthParameters = @{ USERNAME = 'demo-customer'; PASSWORD = 'barrio-local-1' } } | ConvertTo-Json
+$answer = Invoke-RestMethod -Method Post -Uri http://localhost:8088/dev/cognito/ -Body $body -ContentType 'application/x-amz-json-1.1' `
+  -Headers @{ 'X-Amz-Target' = 'AWSCognitoIdentityProviderService.InitiateAuth' }
+Invoke-RestMethod http://localhost:8088/api/v1/orders -Headers @{ Authorization = "Bearer $($answer.AuthenticationResult.AccessToken)" }
+```
+
+El emisor vive en `deploy/compose/token-issuer`, no tiene imagen ni values, y `auth-tenant-service` no arranca si se le indica con el perfil `academy`. Su clave cambia en cada arranque: si se reinicia, hay que repetir `up`.
+
+**Sin Kong, directo a cada servicio.** Se envían las cabeceras que Kong pondría:
 
 ```powershell
 $customer = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }

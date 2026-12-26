@@ -2,11 +2,12 @@
 #
 #   docker compose --profile infra up -d                       # PostGIS, Kafka (+ topics), Apicurio, Redis, Mosquitto, DynamoDB Local
 #   docker compose --profile infra --profile apps up -d --build
-#   docker compose --profile infra --profile apps down -v
+#   docker compose --profile infra --profile apps --profile web up -d --build --wait   # web on http://localhost:8088
+#   docker compose --profile infra --profile apps --profile web down -v
 #
 # Ports on the host: 5432 PostGIS, 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
 # 8000 DynamoDB Local, 8081 order-command-service, 8082 fleet-dispatch-engine, 8083 auth-tenant-service,
-# 8084 order-query-service, 8086 tracking-service.
+# 8084 order-query-service, 8086 tracking-service, 8088 Kong (web profile: web app, API and sign-in).
 # RabbitMQ and Mailpit are added with their first consumer.
 name: barriomarket
 
@@ -114,7 +115,9 @@ services:
       MQTT_PASSWORD: dev_mqtt
     entrypoint: ["/bin/sh", "-c"]
     command:
+      # rm: with the volume of a previous "up", mosquitto_passwd refuses to write over the file
       - >-
+        rm -f /mosquitto/auth/passwd &&
         mosquitto_passwd -b -c /mosquitto/auth/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
         chown mosquitto:mosquitto /mosquitto/auth/passwd &&
         chmod 0700 /mosquitto/auth/passwd
@@ -237,6 +240,7 @@ services:
       start_period: 60s
       retries: 10
 
+  # GET /api/v1/config gives the web the development sign-in of the local profile (/dev/cognito/ behind Kong)
   auth-tenant-service:
     profiles: [apps]
     build:
@@ -348,6 +352,99 @@ services:
       start_period: 20s
       retries: 10
 
+  # ------------------------------------------------------------------ web
+  # The web app and the API on one address, as in AWS: Kong with the routes, plugins and settings of the
+  # cluster. The services keep their own ports, and the E2E and load tests keep using those.
+  web:
+    profiles: [web]
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    image: barriomarket/web:local
+    restart: unless-stopped
+    # Same limit as in the Helm values
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # DEVELOPMENT ONLY: signs tokens like the ones of Cognito for the demo users, with a key pair that it
+  # creates on start. It has no image and no Helm values, and auth-tenant-service refuses to use it with the
+  # academy profile. No restart: a new key needs a new configuration of Kong, so run "up" again.
+  token-issuer:
+    image: node:22-alpine
+    profiles: [web]
+    restart: "no"
+    mem_limit: 128m
+    command: ["node", "/app/token-issuer.mjs"]
+    environment: &issuer-env
+      # The client and the pool are the ones of application-local.yml (auth-tenant-service)
+      TOKEN_ISSUER: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_LocalDev
+      API_CLIENT_ID: localapiclient0000000000001
+      ADMIN_CLIENT_ID: localadminclient00000000001
+      DEMO_TENANT_ID: ${DEMO_TENANT_ID:-0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-barrio-local-1}
+      TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-3600}
+      PUBLIC_KEY_FILE: /keys/access.pem
+    volumes:
+      - ./token-issuer/token-issuer.mjs:/app/token-issuer.mjs:ro
+      - token-issuer-key:/keys
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # One-shot job: routes, plugins and settings of Kong from infra/kong and the Helm values
+  kong-config:
+    image: node:22-alpine
+    profiles: [web]
+    restart: "no"
+    command: ["node", "/repo/deploy/compose/kong/render-config.mjs", "/keys/access.pem", "/kong"]
+    environment: *issuer-env
+    volumes:
+      - ../../infra/kong:/repo/infra/kong:ro
+      - ../../infra/helm/values/academy/kong.yaml:/repo/infra/helm/values/academy/kong.yaml:ro
+      - ./kong:/repo/deploy/compose/kong:ro
+      - token-issuer-key:/keys:ro
+      - kong-config:/kong
+    depends_on:
+      token-issuer: { condition: service_healthy }
+
+  kong:
+    # Same version as the cluster (scripts/academy/test-kong-gateway.mjs)
+    image: kong:3.9.5
+    profiles: [web]
+    restart: "no"
+    mem_limit: 512m
+    ports: ["8088:8000"]
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.json
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+      KONG_STATUS_LISTEN: 127.0.0.1:8100
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+    entrypoint: ["/bin/sh", "-c", ". /kong/kong.env && exec /docker-entrypoint.sh kong docker-start"]
+    volumes:
+      - kong-config:/kong:ro
+    # No service of the apps profile here, or the web profile would not start alone
+    depends_on:
+      kong-config: { condition: service_completed_successfully }
+      web: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 20
+
 volumes:
   pgdata: {}
   mosquitto-auth: {}
+  token-issuer-key: {}
+  kong-config: {}

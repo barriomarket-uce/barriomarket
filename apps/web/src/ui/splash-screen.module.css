@@ -1,0 +1,55 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  min-height: 100dvh;
+  padding: 16px 20px;
+  text-align: center;
+}
+
+.name {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.text {
+  color: var(--text-secondary);
+}
+
+.bar {
+  width: 120px;
+  height: 8px;
+  margin-top: 40px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--border-default);
+}
+
+.bar::before {
+  content: '';
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--brand-primary);
+  animation: slide 1.4s ease-in-out infinite alternate;
+}
+
+/* Takes no room, so the logo stays in the centre and nothing moves when the text appears */
+.slow {
+  height: 0;
+  margin-top: -18px;
+  padding-top: 18px;
+  margin-bottom: -18px;
+  color: var(--text-secondary);
+}
+
+@keyframes slide {
+  to {
+    transform: translateX(122%);
+  }
+}

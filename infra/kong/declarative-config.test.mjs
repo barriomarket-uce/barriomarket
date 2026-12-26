@@ -1,0 +1,71 @@
+// ROUTES against the values of the cluster, and the CORS plugin against the template of the chart.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { parse } from 'yaml';
+import { clusterKongEnv } from './cluster-env.mjs';
+import { corsConfig, declarativeConfig, kongPaths, ROUTES } from './declarative-config.mjs';
+
+const VALUES = new URL('../helm/values/academy/', import.meta.url);
+const CORS_TEMPLATE = new URL('../helm/bm-service/templates/kongplugin-cors.yaml', import.meta.url);
+
+function routesOfTheCluster() {
+  return readdirSync(VALUES).flatMap((file) => {
+    const { ingress } = parse(readFileSync(new URL(file, VALUES), 'utf8')) ?? {};
+    const routes = (block, isPublic) =>
+      block?.enabled
+        ? block.paths.map(({ path, pathType }) => ({
+            service: file.replace('.yaml', ''),
+            path,
+            pathType,
+            methods: block.methods ?? [],
+            ...(isPublic ? { public: true } : {}),
+            plugins: block.plugins,
+            corsOrigins: block.cors?.origins ?? [],
+          }))
+        : [];
+    return [...routes(ingress, false), ...routes(ingress?.public, true)];
+  });
+}
+
+const byPath = (a, b) => `${a.path} ${a.service}`.localeCompare(`${b.path} ${b.service}`);
+
+test('the local routes are the ones of the Helm values', () => {
+  assert.deepEqual([...ROUTES].sort(byPath), routesOfTheCluster().sort(byPath));
+});
+
+test('a route that covers the paths of others has no methods', () => {
+  for (const route of ROUTES.filter(({ path }) => path === '/')) assert.deepEqual(route.methods, []);
+});
+
+test('the CORS plugins are the ones of the chart', () => {
+  const lists = [...readFileSync(CORS_TEMPLATE, 'utf8').matchAll(/^ {2}(methods|headers|exposed_headers): \[(.*)\]$/gm)];
+  const chart = lists.map(([, name, items]) => [name, items.split(', ')]);
+  const local = [false, true].flatMap((isPublic) => {
+    const { methods, headers, exposed_headers } = corsConfig([], isPublic);
+    return Object.entries({ methods, headers, exposed_headers });
+  });
+  assert.deepEqual(local, chart);
+});
+
+test('paths follow the translation of the Ingress Controller', () => {
+  assert.deepEqual(kongPaths('/api/v1/config', 'Exact'), ['~/api/v1/config$']);
+  assert.deepEqual(kongPaths('/api/v1/orders', 'Prefix'), ['~/api/v1/orders$', '/api/v1/orders/']);
+  assert.deepEqual(kongPaths('/', 'Prefix'), ['/']);
+});
+
+test('a service without an upstream is an error', () => {
+  assert.throws(
+    () => declarativeConfig({ upstreams: {}, issuer: 'i', publicKey: 'k', apiClientId: 'a', adminClientId: 'b' }),
+    /No upstream for order-command-service/,
+  );
+});
+
+test('the settings of Kong come from the cluster values and none is optional', () => {
+  assert.deepEqual(clusterKongEnv(), {
+    KONG_ROUTER_FLAVOR: 'traditional',
+    KONG_HEADERS: 'latency_tokens, X-Kong-Request-Id',
+    KONG_UNTRUSTED_LUA_SANDBOX_REQUIRES: 'cjson.safe',
+  });
+  assert.throws(() => clusterKongEnv('env:\n  headers: "x"\n'), /env.router_flavor is not set/);
+});

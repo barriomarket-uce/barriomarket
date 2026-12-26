@@ -37,6 +37,10 @@ spec:
 {{- end }}
 {{- with .Values.ingress.public }}
 {{- if .enabled }}
+{{- $publicPlugins := .plugins }}
+{{- if .cors.origins }}
+{{- $publicPlugins = append $publicPlugins (printf "%s-public-cors" $.Release.Name) }}
+{{- end }}
 ---
 # Public route through Kong: no access token is asked for, so the service authorizes each request itself.
 # values.schema.json requires the plugin that removes the identity headers sent by the client.
@@ -52,7 +56,7 @@ metadata:
     {{- if .methods }}
     konghq.com/methods: {{ join "," .methods | quote }}
     {{- end }}
-    konghq.com/plugins: {{ join "," .plugins | quote }}
+    konghq.com/plugins: {{ join "," $publicPlugins | quote }}
 spec:
   ingressClassName: {{ $.Values.ingress.className }}
   rules:

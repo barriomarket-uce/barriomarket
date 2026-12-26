@@ -106,9 +106,8 @@ func TestIntegrationClientOnTheReplicaWithoutTheTelemetry(t *testing.T) {
 	if got := other.metric("tracking_positions_total"); got != 0 {
 		t.Fatalf("the replica of the client received %v positions over MQTT", got)
 	}
-	if got := receiver.metric("tracking_positions_total", "recorded"); got != 5 {
-		t.Fatalf("recorded %v", got)
-	}
+	// Redis publishes the position before the replica counts it, so the client can be ahead of the metric
+	receiver.eventually("every position recorded", func() bool { return receiver.metric("tracking_positions_total", "recorded") == 5 })
 	// Either replica may read the event; the client is told all the same.
 	e.tripCompleted(t, d)
 	if f := c.next(); f.Type != "ended" {

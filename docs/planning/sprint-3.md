@@ -13,19 +13,21 @@
 | BM-37 | Cancelación: el cliente solo cancela sus pedidos y hasta que la tienda acepte | H3 | — |
 | BM-38 | Rechazo de pedidos con motivo (REJECTED) | H3 | BM-37 |
 | BM-40 | Ocultar el ID de cuenta en los logs y quitar la cabecera `Server` de Kong | H3 | — |
-| BM-41 | Base web: Next.js, login con Cognito, configuración pública y publicación por Kong | H5 | BM-39 |
-| BM-42 | Web del cliente con lo de H2 | H5 | BM-37, BM-41 |
-| BM-43 | Web del comercio con lo de H2 | H5 | BM-38, BM-41 |
 | BM-44 | Viaje hasta la entrega: IN_TRANSIT, DELIVERED y repartidor libre al terminar | H3 | — |
 | BM-45 | gRPC `DispatchService`: consultar y cancelar viajes | H3 | BM-44 |
 | BM-46 | `tracking-service`: MQTT, Redis y WebSocket por Kong | H3 | BM-44 |
 | BM-47 | Historial del recorrido en DynamoDB y `GET /api/v1/tracking/orders/{orderId}/track` | H3 | BM-46 |
+| BM-41 | Base web: Next.js, login con Cognito, configuración pública y publicación por Kong | H5 | BM-39 |
+| BM-42 | Web del cliente con lo de H2 | H5 | BM-37, BM-41 |
 | BM-48 | Mapa en vivo y estados de entrega en la web del cliente | H5 | BM-42, BM-46 |
+| BM-43 | Web del comercio con lo de H2 | H5 | BM-38, BM-41 |
 | BM-49 | Pendientes de H2: latencia de Kong, Swagger por Kong, HPA y recuperación de pods | H3 | — |
 | BM-50 | Pruebas de HU-02 y ciclo de QA, con EV-H3-01 y EV-H3-02 | H3 | BM-45, BM-47 |
 | BM-51 | Ciclo de PROD de H3, corte de los `release/NN-*` y cierre del hito | H3 | BM-49, BM-50 |
 
-Si falta tiempo, pasan al Sprint 4 primero BM-43 y después BM-48. El cierre de H3 no depende de ellas: el tracking se demuestra con las pruebas y el simulador.
+**Orden de lo que falta (2026-12-26):** BM-41, BM-42, BM-48, BM-43, BM-49, BM-50 y BM-51.
+
+La web se despliega en los ciclos de QA (BM-50) y de PROD (BM-51) de H3 y se corta en `release/05-h3-closing`. Entra lo que esté mergeado en ese momento: BM-41 y BM-42 son fijas. Si falta tiempo, pasan al Sprint 4 primero BM-43 y después BM-48. El tracking se demuestra también con las pruebas y el simulador.
 
 Fuera del sprint: apps móviles, escritorio, web de administrador, varias tiendas, pago real y app del repartidor.
 
@@ -70,4 +72,4 @@ Se confirma al cerrar el hito, según el flujo temporal de releases de `CLAUDE.m
 3. `release/04-h3-tracking`: BM-46 y BM-47.
 4. `release/05-h3-closing`: web, pendientes de H2 y evidencia, con el tag `prod-rc/05`.
 
-Los slices se cortan sobre commits de `qa` en orden, así que la web entra en el que corresponda a su fecha de merge.
+Los slices se cortan sobre commits de `qa` en orden. La web se mergea después de BM-47, así que toda entra en `release/05-h3-closing`.

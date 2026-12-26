@@ -118,7 +118,8 @@ describe('HU-02 live tracking', () => {
       for (const [who, identity] of [['customer', customer()], ['staff', staff()]] as const) {
         const route = await pollUntil(
           () => tracking.track(orderId, identity),
-          ({ body }) => received.every((ts) => body?.points?.some((point) => point.ts === ts)),
+          // The ticket learns the end from Redis; the route, from the read model, which may be behind
+          ({ body }) => body?.status === 'DELIVERED' && received.every((ts) => body?.points?.some((point) => point.ts === ts)),
           { timeoutMs: HISTORY_TIMEOUT_MS, intervalMs: 200 },
         );
         expect(route.status, `route for the ${who}`).toBe(200);

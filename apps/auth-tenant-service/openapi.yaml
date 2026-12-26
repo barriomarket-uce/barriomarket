@@ -14,7 +14,24 @@ security:
 tags:
 - description: Tenants (merchants) and their users
   name: tenants
+- description: Public configuration of the client applications
+  name: config
 paths:
+  /api/v1/config:
+    get:
+      description: No access token and no identity headers. Cached for one minute.
+      operationId: getPublicConfig
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicConfigResponse"
+          description: Cognito settings of the client applications
+      security: []
+      summary: Public client configuration
+      tags:
+      - config
   /api/v1/tenants:
     post:
       description: Creates an ACTIVE tenant and records TenantRegistered (topic tenant-events).
@@ -616,6 +633,30 @@ components:
           minLength: 1
       required:
       - plan
+    Cognito:
+      type: object
+      description: Cognito user pool that signs the users in (ADR-014)
+      properties:
+        clientId:
+          type: string
+          description: "Public app client, without a secret"
+        endpoint:
+          type: string
+          format: uri-reference
+          description: Cognito API. In local development it is a path relative to
+            the server of this API.
+          example: https://cognito-idp.us-east-1.amazonaws.com/
+        region:
+          type: string
+          example: us-east-1
+        userPoolId:
+          type: string
+          example: us-east-1_Example
+      required:
+      - clientId
+      - endpoint
+      - region
+      - userPoolId
     ProblemDetail:
       type: object
       properties:
@@ -643,6 +684,14 @@ components:
         type:
           type: string
           format: uri
+    PublicConfigResponse:
+      type: object
+      description: Public configuration of the client applications
+      properties:
+        cognito:
+          $ref: "#/components/schemas/Cognito"
+      required:
+      - cognito
     RegisterTenantRequest:
       type: object
       properties:

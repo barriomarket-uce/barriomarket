@@ -73,6 +73,23 @@ tenant. An e-mail belongs to one tenant only, because a Cognito user has a singl
 Disabling or removing users is not implemented yet: no H2 use case needs it (recorded as pending in
 `docs/PROGRESS.md`). Suspending a tenant stops its orders through `TenantSuspended`.
 
+## Public client configuration
+
+`GET /api/v1/config` gives the applications what they need to sign users in with Cognito (ADR-014):
+
+```json
+{ "cognito": { "region": "us-east-1", "userPoolId": "...", "clientId": "...", "endpoint": "https://cognito-idp.us-east-1.amazonaws.com/" } }
+```
+
+It is the only operation without an access token or identity headers, because it is read before the
+sign-in. Every value is public: the client is `bm-api`, which has no secret, and the response holds
+nothing of `bm-admin` or of the AWS account. `Cache-Control: public, max-age=60`. Kong serves it on a
+route of its own (`bm-strip-identity`, `bm-rate-limit` and CORS for the development origins). Every
+other operation still fails with 403 without its `@AllowedGroups` check.
+
+The endpoint comes from the region. `COGNITO_PUBLIC_ENDPOINT` replaces it in local development only,
+and the context refuses to start if it is set with the `academy` profile.
+
 ## REST API
 
 Behind Kong at `/api/v1/tenants` (plugins `bm-jwt`, `bm-claims`, `bm-rate-limit` and CORS). The
@@ -152,7 +169,7 @@ Docker Compose has no Cognito, so the `local` profile replaces it with `InMemory
 same rules (same tenant succeeds, another tenant is a conflict), users start in
 `FORCE_CHANGE_PASSWORD`, no e-mail is sent and the users are lost on restart. It is created only with
 the `local` profile, and the context refuses to start if `academy` is active too, so it can never run
-in AWS. Outside `local` the service fails to start without `USER_POOL_ID`.
+in AWS. Outside `local` the service fails to start without `USER_POOL_ID` or `BM_API_CLIENT_ID`.
 
 ## Logging and audit
 
@@ -176,6 +193,8 @@ in AWS. Outside `local` the service fails to start without `USER_POOL_ID`.
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:29092` | |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` | Apicurio |
 | `USER_POOL_ID` | none | required outside `local`; `up.sh` passes the persistent stack output |
+| `BM_API_CLIENT_ID` | made-up value in the `local` profile | app client `bm-api`, served by `/api/v1/config`; required outside `local`; `up.sh` passes the persistent stack output |
+| `COGNITO_PUBLIC_ENDPOINT` | `/dev/cognito/` in the `local` profile | development only: Cognito endpoint given to the applications; refused with `academy` |
 | `AWS_REGION` | `us-east-1` | |
 | `DEMO_TENANT_ID` | none | required; Flyway placeholder of `V2__seed_demo_tenant.sql` |
 
@@ -235,6 +254,6 @@ Integration tests (Docker required):
 
 Helm chart `infra/helm/charts/bm-service` with `infra/helm/values/academy/auth-tenant-service.yaml`:
 384 MiB request / 512 MiB limit, HPA 1-3, label `aws-access: "true"`, Ingress `/api/v1/tenants` with
-the Kong plugins. `scripts/academy/up.sh` sets `USER_POOL_ID` and `DEMO_TENANT_ID` from the outputs
-of the persistent stack. That LabRole may call `cognito-idp:AdminCreateUser`, `AdminAddUserToGroup`
+the Kong plugins and the public Ingress `/api/v1/config`. `scripts/academy/up.sh` sets
+`USER_POOL_ID`, `BM_API_CLIENT_ID` and `DEMO_TENANT_ID` from the outputs of the persistent stack. That LabRole may call `cognito-idp:AdminCreateUser`, `AdminAddUserToGroup`
 and `ListUsers` is to be verified in the first QA cycle with the service.

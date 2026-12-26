@@ -9,3 +9,8 @@ spring:
 bm:
   db:
     sslmode: disable
+  # Token issuer of the web profile of Compose (deploy/compose/token-issuer), behind the local Kong
+  cognito:
+    user-pool-id: ${USER_POOL_ID:us-east-1_LocalDev}
+    api-client-id: ${BM_API_CLIENT_ID:localapiclient0000000000001}
+    public-endpoint: ${COGNITO_PUBLIC_ENDPOINT:/dev/cognito/}

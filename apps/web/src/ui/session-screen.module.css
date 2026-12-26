@@ -1,0 +1,42 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 480px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 40px 24px 24px;
+}
+
+.title {
+  margin-top: 20px;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-2);
+}
+
+.name {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.value {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.role::first-letter {
+  text-transform: uppercase;
+}

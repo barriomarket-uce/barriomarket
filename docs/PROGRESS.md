@@ -13,9 +13,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `feat/BM-47-tracking-history` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-41-web-base` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
-- **Microservicio en construcción:** `tracking-service` (BM-46 y BM-47), validado en local; falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
+- **En construcción:** `apps/web` (BM-41: base, login y zonas por rol), validada en local; siguen BM-42, BM-48 y BM-43. `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-26
 
@@ -26,7 +26,7 @@
   - fecha de la presentación final;
   - preguntas al profesor: qué deben mostrar los links de QA y PROD y si basta con que funcionen durante las demos;
   - dominio: pedir al profesor el CNAME en Cloudflare y verificar el DNS dinámico (enero);
-  - login de la web contra el NLB sin HTTPS y estructura de la web (BM-41);
+  - login de la web contra el Cognito real y el NLB sin HTTPS: resuelto en local (BM-41), falta probarlo en BM-50 y BM-51;
   - cómo exponer MQTT a la app del repartidor;
   - decisiones de diseño marcadas como "Propuesto" o "Por decidir" en [`docs/ux/README.md`](ux/README.md).
 
@@ -658,6 +658,26 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Pendiente en QA (BM-50):** que `tracking-service` escriba y lea la tabla con LabRole desde el pod.
   - **UX:** CUS-13, CUS-15 y MER-03 ganan el endpoint. ADM-06 no: `GLOBAL_ADMIN` recibe 403. Los totales no cambian.
   - **Matriz:** ningún `[REQ-XX]` se marca.
+- 2026-12-26: REQ-03, REQ-05 y REQ-23 (en curso, `feat/BM-41-web-base`) — **BM-41, base web.** Un usuario de demostración entra en local por Kong, y la zona de otro rol muestra "Acceso denegado". BM-42, BM-43 y BM-48 construyen sobre esto.
+  - **Configuración pública:** `GET /api/v1/config` en `auth-tenant-service`, la única operación sin identidad. El perfil `academy` no arranca si falta un valor o si recibe el endpoint de desarrollo.
+  - **App:** `apps/web`, Next.js exportado a archivos estáticos, con zonas `/cliente` y `/comercio` (ADR-015). Pantallas SHR-01, SHR-02, SHR-07 y SHR-08; cada zona muestra solo la sesión hasta que lleguen sus pantallas.
+  - **Sesión:** access token en memoria y refresh token en `sessionStorage`; una renovación compartida; tras el login se vuelve a la ruta pedida solo si es interna y del rol.
+  - **Kong:** `/` va a la web, sin métodos, para no quitarle rutas a la API; router `traditional` declarado en `kong.yaml` y leído por la prueba local y por Compose; CORS público opcional en el chart (ADR-010).
+  - **Imagen:** nginx sin root, CSP con hashes por página, 31 MB. Despliegue preparado en Helm, `up.sh` y la pila persistente. No se aplicó nada en AWS.
+  - **Compose:** perfil `web` en `http://localhost:8088`, con Kong y un emisor de tokens de desarrollo (ADR-014). Los otros perfiles y puertos no cambian. `mosquitto-init` ya se puede repetir sin borrar el volumen.
+  - **Validación local:**
+    - `nx affected -t lint typecheck test integration-test build` en verde para 12 proyectos; 106 pruebas unitarias en la web.
+    - `test-kong-gateway.mjs`: 76/76. El router `traditional` no cambió el resultado de ninguna de las 51 comprobaciones anteriores.
+    - E2E: 10/10. En la primera pasada falló el caso (j): el ticket conoce el fin del viaje por Redis, y el recorrido lo lee del read model, que puede ir atrasado. La prueba no esperaba; ahora sí. El servicio no cambió.
+    - En CI falló una prueba de integración de `tracking-service` por una carrera parecida: comprobaba la métrica antes de que la réplica la sumara. También se corrigió solo la prueba.
+    - Playwright por Kong: 48/48 (24 casos en móvil y escritorio) en 23–34 s, sin problemas graves de axe ni bloqueos de la CSP.
+    - `helm lint` y `template` de todos los values, `terraform validate`, `actionlint`, `shellcheck` de `up.sh` y `k6 inspect` del smoke.
+  - **Memoria** (`docker stats`, límite 64 MiB): 3,3 MiB en reposo y 2,7–3,0 MiB después de Playwright.
+  - **Capturas:** `docs/evidence/BM-41/`.
+  - **Limitaciones conocidas:** el login contra el Cognito real y el NLB queda para BM-50 y BM-51. Al salir, el access token ya emitido sirve en Kong hasta que vence (1 h como máximo). Sin HTTPS, ese token viaja en claro.
+  - **Antes del próximo ciclo:** `bootstrap.sh` crea el repositorio `barriomarket/web` en ECR, y `academy-publish` debe incluir `web` y `auth-tenant-service`.
+  - **UX:** SHR-01 y SHR-02 pasan a Cubierto. Total: 8 cubiertas, 61 incompletas y 15 en conflicto.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---
 
@@ -804,7 +824,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: observabilidad, pruebas de carga, respaldos hacia on-premise, clientes multiplataforma.
 
-- [ ] **[REQ-03] Multiplataforma:** `apps/web-customer` (Next.js), `apps/mobile-customer` y `apps/mobile-courier` (Flutter), `apps/desktop-merchant` (Electron), `apps/web-admin`; RBAC por claims JWT + BFF por canal. | Branch: `feat/web-customer` · `feat/mobile-courier` · `feat/desktop-merchant` | Evidencia: `EV-H5-03`
+- [ ] **[REQ-03] Multiplataforma:** `apps/web` (Next.js, cliente y comercio), `apps/mobile-customer` y `apps/mobile-courier` (Flutter), `apps/desktop-merchant` (Electron), `apps/web-admin`; RBAC por claims JWT + BFF por canal. | Branch: `feat/BM-41-web-base` · `feat/mobile-courier` · `feat/desktop-merchant` | Evidencia: `EV-H5-03` | **Estado: en curso** — hecho (BM-41): base de la web con login de Cognito y zonas por rol. Playwright verifica en local el acceso denegado de cliente, dueño, personal y repartidor. Faltan las pantallas de cada zona, las apps móviles y el escritorio.
   - [ ] QA: matriz E2E (Playwright / Flutter integration) por rol con accesos denegados verificados.
   - [ ] PROD: web, emulador móvil y desktop operando contra el NLB de PROD; errores reportados en Sentry.
 - [ ] **[REQ-08] Testing:** Pirámide de pruebas (JUnit 5 + Testcontainers, `go test -race`, Vitest, Pytest) + carga con k6 y JMeter. | Branch: `test/BM-26-release-gate` · `test/k6-load-scenarios` | Evidencia: `EV-H2-04`, `EV-H5-01` | **Estado: en curso** — hecho (BM-26): las 4 pruebas exigidas quedan definidas en [`docs/testing-strategy.md`](testing-strategy.md). Unitarias (`test`) con cobertura de `domain` ≥ 80 % que bloquea el PR: JaCoCo en `order-command-service` (89,3 % de líneas) y `-coverpkg` + `check-coverage.mjs` en `fleet-dispatch-engine` (92,3 % de statements). Funcionales (`integration-test`, Testcontainers) en cada PR. E2E de HU-01 (`apps/e2e-tests`) y carga k6 contra Docker Compose como release gate (`release-gate.yml`, jobs `e2e` y `load`). Faltan los checks `e2e` y `load` como obligatorios en la protección de `main` y el k6 contra Kong en cada ciclo QA (`infra/k6/smoke.js`, con las rutas de Kong).

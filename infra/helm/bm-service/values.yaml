@@ -124,8 +124,15 @@ ingress:
   public:
     enabled: false
     paths: []
+    # Leave it empty for a path that covers the ones of other services, such as "/": Kong prefers the
+    # route with more conditions, so with methods it would win over the longer paths without them.
     methods: []
     plugins: []
+    # Optional, for public data that a browser reads from another origin (GET only): with origins set,
+    # the chart adds the KongPlugin <release>-public-cors to this route.
+    cors:
+      origins: []
+      maxAge: 600
 
 podSecurityContext:
   runAsNonRoot: true
