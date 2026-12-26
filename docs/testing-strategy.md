@@ -29,8 +29,12 @@ El criterio es el mismo en los dos runtimes: **cobertura del paquete `domain` me
 
 Cada servicio se prueba como caja negra contra contenedores reales con Testcontainers, sin Compose. Son las mismas pruebas de integración de BM-23 y BM-24, ahora reconocidas como la capa funcional:
 
-- `order-command-service`: migraciones y repositorio, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, `OrderFlowIT` (flujo REST hasta Kafka), `FleetEventsConsumerIT` (avance del pedido con el viaje, pedido cancelado, conflicto de versión y registry caído) y drift de OpenAPI.
-- `fleet-dispatch-engine`: migraciones, flujo HU-01 completo (oferta en menos de 1 s y `CourierAssigned` leído con el registry), oferta vencida, `DispatchFailed` sin candidatos, evento duplicado y el ciclo del viaje hasta la entrega (segundo viaje, entrega repetida, repartidor desconectado y entrega procesada antes que el retiro).
+- `order-command-service`: migraciones y repositorio, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, `OrderFlowIT` (flujo REST hasta Kafka), `FleetEventsConsumerIT` (avance del pedido con el viaje, pedido cancelado, conflicto de versión y registry caído), `TripCancellationIT` (cancelación con un servidor gRPC de prueba que responde, tarda, se cae y vuelve; con 409 o 503 no cambian ni el pedido ni el outbox) y drift de OpenAPI.
+- `fleet-dispatch-engine`: migraciones, flujo HU-01 completo (oferta en menos de 1 s y `CourierAssigned` leído con el registry), oferta vencida, `DispatchFailed` sin candidatos, evento duplicado y el ciclo del viaje hasta la entrega (segundo viaje, entrega repetida, repartidor desconectado y entrega procesada antes que el retiro). Para `CancelTrip`: la liberación con un segundo viaje, la cancelación contra la creación del mismo viaje en paralelo y la cancelación justo después de aceptar.
+
+### Contrato gRPC (BM-45)
+
+Los dos lados generan su código desde el mismo `.proto` y prueban los mismos códigos de error y deadlines: el servidor Go con `bufconn` y el cliente Java contra un servidor real en un puerto local. `buf lint` corre en el `lint` de `contracts-proto` y `buf breaking`, en el workflow «Lint and Build». La interoperabilidad real entre Go y Java la demuestra la E2E, caso (i).
 
 ## 4. E2E (release gate)
 
@@ -44,12 +48,13 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(f) Rechazo (BM-38):** pedido pagado y rechazado por `TENANT_STAFF` → `OrderRejected` en `order-events`; el cliente lee `REJECTED` con el motivo en `order-query-service`, y `acceptance` después → 409.
 - **(g) Entrega (BM-44):** de `CREATED` a `DELIVERED`, leído por el cliente con todas sus fechas en orden; cada evento del viaje y del pedido aparece una vez, con el `correlationId` de `OrderReadyForPickup`.
 - **(h) Segundo viaje (BM-44):** dos pedidos seguidos en la zona de reutilización van al mismo repartidor, en viajes distintos.
+- **(i) Cancelación de un pedido asignado (BM-45):** el dueño cancela en cuanto llega `CourierAssigned`. Antes de que el simulador termine su primer tramo, Redis ya muestra al repartidor sin viaje, sin carga y sin lock: los avisos tardíos también liberan, así que leerlo después no probaría nada. El pedido queda `CANCELLED`, sin `TripStarted` ni `OrderInTransit`, y un segundo pedido va al mismo repartidor en otro viaje. El simulador no se entera de la cancelación, así que el caso espera a que termine sus dos tramos.
 
 Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Detalle en `apps/e2e-tests/README.md`.
 
 **Zona de dispatch:** `apps/e2e-tests/dispatch-area.json` es la única fuente del centro (−0,1807, −78,4678, Quito) y del radio (1,5 km) que usan courier-sim, la E2E y k6. Repartidores y puntos de recogida quedan a ≤ 1,5 km del centro, así que cualquier par está a ≤ 3 km, dentro del radio de búsqueda de `fleet-dispatch-engine`. Una prueba unitaria falla si el radio supera 1,5 km.
 
-**Zona de reutilización:** `apps/e2e-tests/reuse-area.json` (−0,2800, −78,5400, radio 0,5 km) tiene un solo repartidor, `reuse-courier-001`. Queda a unos 13 km de la otra, así que ninguna alcanza a la otra y el caso (h) es determinista. Una prueba unitaria lo comprueba.
+**Zona de reutilización:** `apps/e2e-tests/reuse-area.json` (−0,2800, −78,5400, radio 0,5 km) tiene un solo repartidor, `reuse-courier-001`. Queda a unos 13 km de la otra, así que ninguna alcanza a la otra y los casos (h) e (i) son deterministas. Una prueba unitaria lo comprueba.
 
 **Snappy:** `fleet-dispatch-engine` produce con franz-go, que comprime los lotes con Snappy por defecto; kafkajs solo trae gzip, por eso `apps/e2e-tests` registra el códec `kafkajs-snappy`. Sin él, el consumidor se cae al leer `fleet-events`, y el colector ahora convierte esa caída en un error de la prueba en lugar de un timeout.
 

@@ -12,6 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 
+	"github.com/barriomarket/fleet-dispatch-engine/internal/adapters/grpcserver"
 	"github.com/barriomarket/fleet-dispatch-engine/internal/adapters/httpserver"
 	"github.com/barriomarket/fleet-dispatch-engine/internal/adapters/kafka"
 	"github.com/barriomarket/fleet-dispatch-engine/internal/adapters/mqtt"
@@ -27,6 +28,7 @@ type engine struct {
 	registry *prometheus.Registry
 	pool     *pgxpool.Pool
 	mqtt     *mqtt.Client
+	grpc     *grpcserver.Server
 	server   *httpserver.Server
 	consumer *kafka.OrderReadyConsumer
 
@@ -96,6 +98,13 @@ func startEngine(ctx context.Context, cfg config, log *slog.Logger) (_ *engine, 
 	if err := e.mqtt.Start(ctx, mqtt.Handlers{Presence: presence, Responses: dispatch, TripEvents: dispatch}); err != nil {
 		return nil, err
 	}
+	// Before the HTTP server, so a ready replica already accepts gRPC calls.
+	grpcServer := grpcserver.New(cfg.GRPCAddr, dispatch, e.registry, log)
+	if err := grpcServer.Start(); err != nil {
+		return nil, err
+	}
+	e.grpc = grpcServer
+	e.closers = append(e.closers, func() { grpcServer.Stop(context.Background()) }) // if a later step fails
 	e.server = httpserver.New(cfg.HTTPAddr, e.registry, []httpserver.Check{
 		{Name: "postgres", Ping: e.pool.Ping},
 		{Name: "redis", Ping: geo.Ping},
@@ -126,14 +135,18 @@ func startEngine(ctx context.Context, cfg config, log *slog.Logger) (_ *engine, 
 			loop(loopCtx)
 		}()
 	}
-	log.Info("fleet-dispatch-engine started", "http", cfg.HTTPAddr, "dispatchWorkers", cfg.DispatchWorkers,
+	log.Info("fleet-dispatch-engine started", "http", cfg.HTTPAddr, "grpc", cfg.GRPCAddr, "dispatchWorkers", cfg.DispatchWorkers,
 		"dispatchTimeout", cfg.DispatchTimeout.String(), "offerTtl", cfg.OfferTTL.String())
 	return e, nil
 }
 
-// Stop shuts down in order: the consumer finishes the dispatches in progress and commits, then
-// MQTT disconnects, the HTTP server stops and the clients close.
+// Stop shuts down in order: the gRPC server finishes the calls in progress, the consumer finishes the
+// dispatches in progress and commits, then MQTT disconnects, the HTTP server stops and the clients
+// (PostgreSQL, Redis, Kafka) close.
 func (e *engine) Stop(ctx context.Context) {
+	if e.grpc != nil {
+		e.grpc.Stop(ctx)
+	}
 	if e.cancel != nil {
 		e.cancel()
 	}

@@ -293,6 +293,7 @@ func (e *itEnv) startPostgres(ctx context.Context, track func(testcontainers.Con
 func (e *itEnv) config() config {
 	return config{
 		HTTPAddr:          "127.0.0.1:0",
+		GRPCAddr:          "127.0.0.1:0",
 		LogLevel:          slog.LevelWarn,
 		DBHost:            e.db.Host,
 		DBPort:            e.db.Port,

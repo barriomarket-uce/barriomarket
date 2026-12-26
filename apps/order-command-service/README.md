@@ -19,18 +19,19 @@ ec.barriomarket.order
 ├── domain        Order aggregate, OrderStatus state machine, Money, events, OrderPricingPolicy (plain Java)
 ├── ports
 │   ├── in        CreateOrder, ConfirmPayment, AcceptOrder, MarkOrderReady, CancelOrder, RecordTripProgress use cases
-│   └── out       OrderRepository, DomainEventPublisher
+│   └── out       OrderRepository, DomainEventPublisher, TripCanceller, UnitOfWork
 ├── application   One service per use case (no Spring annotations)
 └── adapters
     ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context (RBAC and correlation id from libs/java/web-identity)
     ├── out/persistence   JPA entities with @Version, OrderRepositoryAdapter
     ├── out/messaging     Outbox writes (Avro JSON payload), topic routing; relay, cleanup and metrics from libs/java/outbox
+    ├── out/grpc          GrpcTripCanceller: client of DispatchService in fleet-dispatch-engine
     └── config            Bean wiring and the transactional decorators (TransactionTemplate)
 ```
 
 `ArchitectureTest` (ArchUnit) enforces the rules. `domain` depends on no framework, `ports` only on
 `domain`, and `application` only on `domain` and `ports`. Only `adapters` use adapters or the
-generated Avro classes, and there are no cycles.
+generated Avro classes, only `adapters.out.grpc` uses gRPC and its generated classes, and there are no cycles.
 
 ### State machine
 
@@ -44,7 +45,7 @@ READY_FOR_PICKUP is only reachable from ACCEPTED or PREPARING.
 ASSIGNED, IN_TRANSIT and DELIVERED follow the trip of `fleet-dispatch-engine` (see
 [Trip progress](#trip-progress)); there is no endpoint for them.
 
-Who cancels matters (`Canceller`, checked by `Order.cancel`): the merchant can cancel in any status
+Who cancels matters (`Canceller`, checked by `Order.checkCancellation`): the merchant can cancel in any status
 before IN_TRANSIT (`OrderStatus.CANCELLABLE`), and a customer only their own order in CREATED or PAID,
 until the merchant accepts it (`OrderStatus.CANCELLABLE_BY_CUSTOMER`).
 
@@ -86,7 +87,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 | `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
 | `POST /api/v1/orders/{id}/rejection` | PAID → REJECTED → `204`. Body `{"reason": "…"}`, required, at most 500 characters | `OrderRejected` → `order-events` |
 | `POST /api/v1/orders/{id}/ready` | ACCEPTED/PREPARING → READY_FOR_PICKUP → `204` | `OrderReadyForPickup` → `order-ready-topic` |
-| `POST /api/v1/orders/{id}/cancellation` | → CANCELLED → `204`. Customer: own order in CREATED/PAID; owner: any order before IN_TRANSIT | `OrderCancelled` → `order-events` |
+| `POST /api/v1/orders/{id}/cancellation` | → CANCELLED → `204`. Customer: own order in CREATED/PAID; owner: any order before IN_TRANSIT. `503` if the trip could not be cancelled (see [Cancelling an order with a trip](#cancelling-an-order-with-a-trip)) | `OrderCancelled` → `order-events` |
 
 - **Interim endpoint:** `payment-confirmation` stands in for the `PaymentCaptured` event until
   `payment-service` publishes it. A Kafka listener will then call the same use case.
@@ -136,7 +137,8 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 - **Errors:** RFC 9457 problem details. `400` for validation or missing identity headers, `403` when
   the caller's groups are not allowed, `404` when the order does not exist for the tenant or belongs to
   another customer (cancellation), `409` for a transition that is invalid or not allowed to the caller,
-  or a concurrent update.
+  a trip that already started, or a concurrent update, `503` with `Retry-After` when the dispatch engine does
+  not confirm a cancellation.
 
 ## Events
 
@@ -186,6 +188,32 @@ cancellation does, the retry finds CANCELLED and skips the event.
 - **Trace:** the events published here keep the `correlationId` of the fleet event. One longer than 128
   characters is dropped, because it does not fit in the outbox.
 - **Image:** `fleet-events` is compressed with Snappy, whose native library needs `gcompat` on Alpine.
+
+## Cancelling an order with a trip
+
+From READY_FOR_PICKUP on, `fleet-dispatch-engine` may have a trip and a courier for the order.
+`CancelOrderService` stops the trip first and then cancels the order (ADR-003):
+
+1. Load the order and check ownership, reason and status (`Order.checkCancellation`). A request that is not
+   allowed never reaches the engine.
+2. In READY_FOR_PICKUP or ASSIGNED, call `CancelTrip` **without a transaction or a database connection**.
+3. Cancel the order in its own transaction, with the outbox.
+
+| Answer of the engine | Result |
+|---|---|
+| Cancelled, or the trip had ended without a courier | `204`, the order is CANCELLED |
+| The trip is IN_TRANSIT or DELIVERED | `409` `Trip already started`, with `tripStatus`; the order does not change |
+| Timeout, `UNAVAILABLE` or any other code | `503` with `Retry-After: 2`; the order does not change |
+
+- **The order changes in between.** If it became READY_FOR_PICKUP after step 1, or step 3 loses against another
+  update (`CourierAssigned` may arrive), the steps repeat, 3 times at most. A trip already stopped is not
+  cancelled again.
+- **Client:** 1 s of deadline per attempt and one retry, only for `UNAVAILABLE` and `DEADLINE_EXCEEDED`. The
+  retry opens a new connection; the calls in progress on the old one finish normally. No circuit breaker.
+- **Transport:** plaintext, OkHttp instead of Netty (no native libraries on Alpine). The channel connects on
+  the first call and closes at shutdown. The engine is not part of the readiness.
+- **Known limit:** if the trip was cancelled and step 3 fails for good, the order stays active without a trip.
+  Repeating the cancellation completes it.
 
 ## Suspended tenants
 
@@ -257,6 +285,7 @@ docker compose -f deploy/compose/docker-compose.yml logs order-command-service f
 | `DB_USER`, `DB_PASSWORD` | `svc_order_cmd`, `dev_order_cmd` | |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:29092` | |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` | Apicurio Confluent-compatible API |
+| `FLEET_GRPC_TARGET` | `dns:///localhost:9090` | `DispatchService` of `fleet-dispatch-engine` |
 | `SPRING_PROFILES_ACTIVE` | — | `local` (Compose, `sslmode=disable`, text logs) or `academy` (RDS, `sslmode=require`, JSON logs) |
 
 - **Probes:** `/actuator/health/liveness` and `/actuator/health/readiness`. Readiness includes the
@@ -314,6 +343,10 @@ run at the same time on `target/`.
   `FleetEventsConsumerIT` drives an order up to DELIVERED with repeated events, checks that the events of a
   cancelled order do not stop the partition, a real version conflict with a cancellation, and a registry
   that stops answering, comes back and gets the event applied.
+  `TripCancellationIT` cancels orders against a gRPC server that answers, is slow, is down and comes back: a
+  409 or a 503 changes neither the order nor the outbox, and waiting cancellations hold no connection.
+- **gRPC code:** Maven generates it from `libs/contracts/proto` in every build; it is not versioned. `protoc`
+  and `protoc-gen-grpc-java` need glibc, so the build stage of the image is Ubuntu; the final one is Alpine.
 - **Contract drift:** `OpenApiDriftIT` fails when `openapi.yaml` differs from the generated document.
   Regenerate it with:
 

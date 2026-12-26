@@ -24,9 +24,14 @@ final class OrderChangeHandler {
         this.commandLog = commandLog;
     }
 
-    void change(String command, OrderId orderId, String tenantId, Consumer<Order> change) {
-        Order order = repository.findByIdAndTenant(orderId, tenantId)
+    /** The order of the tenant, or {@link OrderNotFoundException}. */
+    Order load(OrderId orderId, String tenantId) {
+        return repository.findByIdAndTenant(orderId, tenantId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
+    }
+
+    void change(String command, OrderId orderId, String tenantId, Consumer<Order> change) {
+        Order order = load(orderId, tenantId);
         OrderStatus previous = order.status();
         change.accept(order);
         storeAndPublish(command, previous, order);

@@ -1,0 +1,28 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "contracts-proto",
+  "projectType": "library",
+  "sourceRoot": "libs/contracts/proto",
+  "tags": ["scope:shared", "type:contracts"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "{workspaceRoot}/package-lock.json"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "parallel": false,
+        "commands": ["buf lint", "buf format --diff --exit-code"]
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "{workspaceRoot}/package-lock.json"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "node --test scripts/check-breaking.test.mjs"
+      }
+    }
+  }
+}

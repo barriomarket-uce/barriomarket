@@ -12,3 +12,8 @@ spec:
     - name: http
       port: 80
       targetPort: http
+    {{- if .Values.grpc.enabled }}
+    - name: grpc
+      port: {{ .Values.grpc.port }}
+      targetPort: grpc
+    {{- end }}

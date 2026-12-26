@@ -23,6 +23,8 @@ import ec.barriomarket.order.ports.out.OrderCommandLog;
 import ec.barriomarket.order.ports.out.OrderRepository;
 import ec.barriomarket.order.ports.out.TenantStatusQuery;
 import ec.barriomarket.order.ports.out.TenantStatusStore;
+import ec.barriomarket.order.ports.out.TripCanceller;
+import ec.barriomarket.order.ports.out.UnitOfWork;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,6 +36,8 @@ import java.time.Clock;
 /**
  * Wires the framework-free application services and wraps each use case in a transactional
  * decorator: the order and its outbox rows are stored atomically (READ COMMITTED + @Version).
+ * The cancellation is the exception: it waits for the dispatch engine, so it opens its own short
+ * transactions through {@link UnitOfWork}.
  */
 @Configuration(proxyBeanMethods = false)
 public class BeanConfiguration {
@@ -109,11 +113,15 @@ public class BeanConfiguration {
     }
 
     @Bean
+    UnitOfWork unitOfWork(TransactionTemplate useCaseTransaction) {
+        return new TransactionTemplateUnitOfWork(useCaseTransaction);
+    }
+
+    @Bean
     CancelOrderUseCase cancelOrderUseCase(OrderRepository repository, DomainEventPublisher publisher,
-                                          OrderCommandLog commandLog, Clock clock,
-                                          TransactionTemplate useCaseTransaction) {
-        return new TransactionalCancelOrderUseCase(
-                new CancelOrderService(repository, publisher, commandLog, clock), useCaseTransaction);
+                                          OrderCommandLog commandLog, TripCanceller trips, UnitOfWork unitOfWork,
+                                          Clock clock) {
+        return new CancelOrderService(repository, publisher, commandLog, trips, unitOfWork, clock);
     }
 
     @Bean

@@ -4,12 +4,13 @@
   "projectType": "application",
   "sourceRoot": "apps/order-command-service/src",
   "tags": ["scope:order", "type:app", "lang:java"],
+  "implicitDependencies": ["contracts-proto"],
   "targets": {
     "build": {
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["production", "javaShared"],
+      "inputs": ["production", "javaShared", "protoContracts"],
       "outputs": ["{projectRoot}/target/order-command-service-*.jar"],
       "options": {
         "task": "package -B -DskipTests"
@@ -19,7 +20,7 @@
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": true,
       "dependsOn": ["build"],
-      "inputs": ["default", "javaShared"],
+      "inputs": ["default", "javaShared", "protoContracts"],
       "outputs": [
         "{projectRoot}/target/surefire-reports",
         "{projectRoot}/target/site/jacoco",
@@ -33,7 +34,7 @@
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": true,
       "dependsOn": ["test"],
-      "inputs": ["default", "javaShared", "{workspaceRoot}/infra/sql/bm-schemas.sql"],
+      "inputs": ["default", "javaShared", "protoContracts", "{workspaceRoot}/infra/sql/bm-schemas.sql"],
       "outputs": ["{projectRoot}/target/failsafe-reports"],
       "options": {
         "task": "verify -B -DskipUnitTests"

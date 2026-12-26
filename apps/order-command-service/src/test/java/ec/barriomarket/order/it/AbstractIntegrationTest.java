@@ -1,5 +1,6 @@
 package ec.barriomarket.order.it;
 
+import ec.barriomarket.order.adapters.out.grpc.FakeDispatchServer;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -51,7 +52,11 @@ public abstract class AbstractIntegrationTest {
             .withExposedPorts(8080, 9000)
             .waitingFor(Wait.forHttp("/health/ready").forPort(9000).withStartupTimeout(Duration.ofMinutes(2)));
 
+    /** Stands in for fleet-dispatch-engine: it cancels every trip unless a test says otherwise. */
+    protected static final FakeDispatchServer ENGINE = new FakeDispatchServer();
+
     static {
+        ENGINE.start();
         Startables.deepStart(POSTGRES, KAFKA, APICURIO).join();
         createSchemasAndRoles();
         createTopics();
@@ -64,6 +69,7 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.password", () -> DB_PASSWORD);
         registry.add("spring.kafka.producer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
         registry.add("spring.kafka.consumer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
+        registry.add("fleet.grpc.target", ENGINE::target);
         registry.add("outbox.relay.initial-delay-ms", () -> "0");
         // Every context shares the database: only FleetEventsConsumerIT starts this consumer
         registry.add("bm.fleet-events.auto-startup", () -> "false");

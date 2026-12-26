@@ -25,6 +25,9 @@ class ArchitectureTest {
     /** Fleet events consumed from fleet-events (classes generated from libs/contracts/avro/fleet). */
     private static final String FLEET_AVRO_EVENTS = "ec.barriomarket.fleet.events.v1..";
 
+    /** Messages and stubs generated from libs/contracts/proto. */
+    private static final String GRPC_CONTRACTS = "ec.barriomarket.contracts..";
+
     private static JavaClasses classes;
 
     @BeforeAll
@@ -40,7 +43,8 @@ class ArchitectureTest {
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "jakarta..", "org.hibernate..", "org.apache.kafka..",
                         "org.apache.avro..", "io.confluent..", "ec.barriomarket.shared..", PORTS, APPLICATION, ADAPTERS,
-                        AVRO_EVENTS, TENANT_AVRO_EVENTS, FLEET_AVRO_EVENTS)
+                        AVRO_EVENTS, TENANT_AVRO_EVENTS, FLEET_AVRO_EVENTS, "io.grpc..", "com.google.protobuf..",
+                        GRPC_CONTRACTS)
                 .check(classes);
     }
 
@@ -72,6 +76,13 @@ class ArchitectureTest {
         noClasses().that().resideOutsideOfPackages(ADAPTERS, AVRO_EVENTS)
                 .should().dependOnClassesThat().resideInAnyPackage(ADAPTERS, AVRO_EVENTS, TENANT_AVRO_EVENTS,
                         FLEET_AVRO_EVENTS)
+                .check(classes);
+    }
+
+    @Test
+    void onlyTheGrpcAdapterUsesGrpc() {
+        noClasses().that().resideOutsideOfPackage(BASE + ".adapters.out.grpc")
+                .should().dependOnClassesThat().resideInAnyPackage("io.grpc..", "com.google.protobuf..", GRPC_CONTRACTS)
                 .check(classes);
     }
 

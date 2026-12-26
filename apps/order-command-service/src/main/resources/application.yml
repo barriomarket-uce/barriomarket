@@ -92,6 +92,14 @@ management:
     tags:
       application: order-command-service
 
+# gRPC client of fleet-dispatch-engine (cancellation of trips). It connects on the first call and is not
+# part of the readiness either: only the cancellation of ready and assigned orders needs it.
+fleet:
+  grpc:
+    target: ${FLEET_GRPC_TARGET:dns:///localhost:9090}
+    # Of each attempt; there are two at most
+    deadline: 1s
+
 outbox:
   relay:
     enabled: true

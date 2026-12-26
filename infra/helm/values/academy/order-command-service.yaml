@@ -6,6 +6,8 @@ env:
   SPRING_PROFILES_ACTIVE: academy
   KAFKA_BOOTSTRAP_SERVERS: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
   SCHEMA_REGISTRY_URL: http://apicurio-registry.bm-messaging.svc:8080/apis/ccompat/v7
+  # DispatchService of the engine, to cancel the trip of an order. Not part of the readiness
+  FLEET_GRPC_TARGET: dns:///fleet-dispatch-engine.bm-apps.svc:9090
   # Same flags as the Dockerfile: 60% heap of the 512 MiB limit
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m"
 

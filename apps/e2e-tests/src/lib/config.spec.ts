@@ -13,6 +13,7 @@ describe('loadConfig', () => {
       schemaRegistryUrl: DEFAULTS.SCHEMA_REGISTRY_URL,
       fleetMetricsUrl: DEFAULTS.FLEET_METRICS_URL,
       orderQueryMetricsUrl: DEFAULTS.ORDER_QUERY_METRICS_URL,
+      redisUrl: DEFAULTS.REDIS_URL,
     });
   });
 
@@ -25,7 +26,9 @@ describe('loadConfig', () => {
       SCHEMA_REGISTRY_URL: 'http://registry/apis/ccompat/v7/',
       FLEET_METRICS_URL: 'http://fleet:8080/metrics',
       ORDER_QUERY_METRICS_URL: 'http://order-query:8080/actuator/prometheus',
+      REDIS_URL: 'redis://redis:6379',
     });
+    expect(config.redisUrl).toBe('redis://redis:6379');
     expect(config.orderBaseUrl).toBe('http://orders:8080');
     expect(config.tenantsBaseUrl).toBe('http://tenants:8080');
     expect(config.kafkaBrokers).toEqual(['k1:9092', 'k2:9092']);

@@ -4,7 +4,8 @@ Concurrent courier assignment for **HU-01** (Fleet & Routing bounded context). T
 `OrderReadyForPickup` from `order-ready-topic` and picks the best nearby courier from the Redis geo
 index. It offers the trip over MQTT and handles the answer. When a courier accepts, it records
 `CourierAssigned`; when no courier is left, it records `DispatchFailed`. The courier then reports the
-pickup and the delivery over MQTT (`TripStarted`, `TripCompleted`) and is free for another trip. Every
+pickup and the delivery over MQTT (`TripStarted`, `TripCompleted`) and is free for another trip.
+`order-command-service` reads and cancels trips over gRPC (`DispatchService`). Every
 event goes to `fleet-events` through a transactional outbox. Target (OBJ-01): offer published in less than 1 s (p99) after the
 event reaches Kafka.
 
@@ -22,11 +23,13 @@ cmd/courier-sim       courier simulator (not part of the image)
 internal/domain       Trip state machine, Offer (20 s TTL), Courier availability, GeoPoint, Score (stdlib only)
 internal/ports        inbound use cases and outbound ports (GeoIndex, CourierStore, OfferNotifier,
                       TripRepository, EventPublisher, OutboxStore, Clock, IDGenerator, DispatchMetrics)
-internal/app          DispatchService (dispatch, offer responses, trip events, reaper), PresenceService, OutboxRelayService
+internal/app          DispatchService (dispatch, offer responses, trip events, trip control, reaper), PresenceService,
+                      OutboxRelayService
 internal/adapters
   kafka               OrderReadyConsumer, OutboxSink (encode + produce), registry serde, Avro structs (events/)
   redisgeo            geo index, courier hash, locks (Lua scripts)
   mqtt                client, shared subscriptions, offer notifier, JSON Schema validation (schema/)
+  grpcserver          DispatchService on :9090, status codes, correlation and metrics; generated code (fleetv1/)
   postgres            pgx pool, migrations, TripRepository, outbox store
   httpserver          /health/live, /health/ready, /metrics and the dispatch metrics
   system              wall clock and UUID generator
@@ -116,8 +119,44 @@ payload, and only the assigned courier can move the trip. The time of the event 
   the trip `IN_TRANSIT`. If the pickup never arrives, the trip is not completed.
 - An invalid event, or one of an unknown trip or of another courier, is not retried.
 
-Known limits: if the merchant cancels an order that already has a courier, the trip stays active until
-BM-45. An event published while no replica is connected is lost, so the app must send it again.
+Known limit: an event published while no replica is connected is lost, so the app must send it again.
+
+### Trip control over gRPC
+
+`DispatchService` answers on `:9090` in plaintext. Kong has no route to it, and the NetworkPolicy limits who
+reaches the pod (ADR-004). Both methods take `order_id` and `tenant_id`.
+
+| Trip when `CancelTrip` arrives | Answer | Effect |
+|---|---|---|
+| `SEARCHING`, `PROPOSED`, `ASSIGNED` | `cancelled=true`, `CANCELLED` | cancelled; the pending offer is closed and the courier is freed |
+| `CANCELLED` | `cancelled=true`, `CANCELLED` | only the release is repeated |
+| `IN_TRANSIT`, `DELIVERED`, `FAILED_NO_COURIER` | `cancelled=false` and its status | none |
+| not created yet | `cancelled=true`, `CANCELLED` | the cancellation is recorded and the trip is never created |
+| of another tenant | `NOT_FOUND` | none |
+
+`GetTrip` returns the trip, or `NOT_FOUND` when there is none, it belongs to another tenant or only a
+cancellation was recorded.
+
+- **Codes:** `INVALID_ARGUMENT` (an id is empty or longer than 64 characters), `UNAVAILABLE` (PostgreSQL or
+  Redis does not answer; try again) and `DEADLINE_EXCEEDED`. The detail goes only to the log.
+- **Release.** It runs after the commit, even if the caller is gone, and compares the trip id. If Redis fails
+  the answer is `UNAVAILABLE`; the retry finds `CANCELLED` and only repeats the release.
+- **Cancellation before the trip exists.** `OrderReadyForPickup` may still be in the outbox or in Kafka. The
+  cancellation is stored in `order_cancellations` (migration 4). The creation of a trip and `CancelTrip` take the
+  same advisory lock per order, so one always sees the other.
+- **Cancellation right after an acceptance.** `MarkAssigned` writes to Redis after the commit. The engine then
+  reads the trip again and frees the courier if it was cancelled meanwhile (3 attempts).
+- **Late answers and trip events** of a cancelled trip change nothing and publish nothing. The trip events also
+  repeat the release.
+- **No new event:** `OrderCancelled` already exists on `order-events`.
+- **Long connections** are closed after 5 minutes (10 s of grace), so callers spread over the replicas.
+
+Known limits:
+
+- The courier app is not told about the cancellation: the courier may keep driving, and may get another
+  offer meanwhile.
+- If Redis fails right after `MarkAssigned` and the 3 attempts run out, the courier stays busy until the
+  next event of that trip. A WARN is logged.
 
 ## Contracts
 
@@ -125,10 +164,12 @@ BM-45. An event published while no replica is connected is lost, so the app must
 |---|---|
 | `OrderReadyForPickup` (consumed) | `libs/contracts/avro/order/OrderReadyForPickup.avsc` |
 | `CourierAssigned`, `TripStarted`, `TripCompleted`, `DispatchFailed` (produced, topic `fleet-events`) | `libs/contracts/avro/fleet/` |
+| `DispatchService` (served) | `libs/contracts/proto/barriomarket/fleet/v1/dispatch.proto` |
 | MQTT topics and payloads | `libs/contracts/mqtt/topics.md` and `*.schema.json` |
 
-- The Avro structs are generated with `npx nx run fleet-dispatch-engine:generate` (avrogen).
-  `TestGeneratedSchemasMatchContracts` fails if a `.avsc` changed without regenerating them.
+- The Avro structs and the gRPC code are generated with `npx nx run fleet-dispatch-engine:generate` (avrogen;
+  buf with the plugins pinned in `tools.mod`). `TestGeneratedSchemasMatchContracts` and the drift test of
+  `fleetv1` fail if a `.avsc` or the `.proto` changed without regenerating them.
 - The JSON Schemas are embedded in `internal/adapters/mqtt/schema/`.
   `TestSchemasMatchContracts` fails if they drift from `libs/contracts/mqtt`; to refresh the copies:
   `$env:UPDATE_CONTRACTS = "1"; go test ./internal/adapters/mqtt/schema/`.
@@ -166,9 +207,10 @@ Same rule as order-command-service (BM-31):
 - **Kafka headers of every `fleet-events` record:** `eventId`, `eventType`, `tenantId`,
   `orderId`, `correlationId` and `causationId` (the last three only when known; rows written before
   migration 2 carry none).
+- **gRPC:** the `x-correlation-id` metadata (at most 128 characters) goes to the logs of the call.
 - **INFO logs** (JSON, with `orderId`, `tripId`, `courierId`, `tenantId` and `correlationId`):
   `offer published`, `offer accepted`, `offer rejected`, `offer expired`, `trip assigned`,
-  `trip started`, `trip completed` and `trip failed: no courier available`. Duplicates, stale or late answers and deferred dispatches are
+  `trip started`, `trip completed`, `trip cancelled`, `trip not cancelled` and `trip failed: no courier available`. Duplicates, stale or late answers and deferred dispatches are
   DEBUG (`LOG_LEVEL=DEBUG` shows them); warnings and startup lines are unchanged.
 
 ## Metrics
@@ -176,7 +218,8 @@ Same rule as order-command-service (BM-31):
 | Metric | Meaning |
 |---|---|
 | `dispatch_assignment_seconds` | Kafka record timestamp → PUBACK of the first offer (OBJ-01) |
-| `dispatch_offers_total{outcome}` | `accepted`, `rejected`, `expired` |
+| `dispatch_offers_total{outcome}` | `accepted`, `rejected`, `expired`, `cancelled` |
+| `grpc_requests_total{method,code}` | handled gRPC requests |
 | `dispatch_trips_failed_total`, `dispatch_duplicate_events_total` | failed trips, ignored duplicates |
 | `order_ready_queue_seconds` | Kafka record timestamp → start of processing (queueing per partition) |
 | `outbox_backlog_events`, `outbox_publish_latency_seconds`, `outbox_publish_failures_total` | outbox relay |
@@ -192,14 +235,15 @@ Same rule as order-command-service (BM-31):
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | required | Secret `mqtt-fleet-dispatch-engine` |
 | `DISPATCH_WORKERS`, `DISPATCH_TIMEOUT`, `DISPATCH_RADIUS_KM` | `8`, `400ms`, `3` | |
 | `OFFER_TTL`, `STALE_SEARCHING`, `REAPER_INTERVAL`, `REAPER_BATCH` | `20s`, `5s`, `1s`, `20` | |
-| `MQTT_WORKERS`, `HTTP_ADDR`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` | `16`, `:8080`, `INFO`, `20s` | |
+| `MQTT_WORKERS`, `HTTP_ADDR`, `GRPC_ADDR`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` | `16`, `:8080`, `:9090`, `INFO`, `20s` | |
 
 On SIGTERM the engine shuts down in this order:
 
-1. The consumer stops, the in-flight dispatches finish and their offsets are committed.
-2. The reaper and the relay stop.
-3. MQTT disconnects.
-4. The HTTP server stops.
+1. The gRPC server finishes the requests in progress (5 s at most).
+2. The consumer stops, the in-flight dispatches finish and their offsets are committed.
+3. The reaper and the relay stop.
+4. MQTT disconnects.
+5. The HTTP server stops. PostgreSQL and Redis are closed last.
 
 ## Run locally (PowerShell)
 
@@ -245,6 +289,8 @@ The integration tests (`//go:build integration`, names containing `Integration`)
 - a duplicate event creating a single trip;
 - a trip up to `DELIVERED`, a second trip of the same courier and a repeated delivery that does not free
   it from the second one;
+- `CancelTrip` over gRPC: a freed courier gets another trip, the cancellation and the creation of the same trip
+  at once (hundreds of repetitions), and a cancellation right after the acceptance;
 - a disconnected courier staying `OFFLINE`, a resent delivery that completes the release and a delivery
   processed before its pickup.
 

@@ -202,7 +202,12 @@ func (t *Trip) Complete(courierID string, now time.Time) error {
 	return t.moveTo(TripDelivered, now)
 }
 
-// Cancel stops a trip that the courier has not picked up yet.
+// Cancel stops a trip that the courier has not picked up yet. The trip keeps its courier, so the
+// release can be repeated.
 func (t *Trip) Cancel(now time.Time) error {
-	return t.moveTo(TripCancelled, now)
+	if err := t.moveTo(TripCancelled, now); err != nil {
+		return err
+	}
+	t.OfferExpiresAt = time.Time{}
+	return nil
 }

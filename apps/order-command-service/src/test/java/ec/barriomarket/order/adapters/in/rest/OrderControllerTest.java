@@ -4,10 +4,13 @@ import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
+import ec.barriomarket.order.domain.exception.TripAlreadyStartedException;
+import ec.barriomarket.order.domain.exception.TripCancellationUnavailableException;
 import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.domain.model.TripCancellation;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
@@ -43,12 +46,15 @@ import java.util.stream.Stream;
 
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -342,6 +348,35 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.title").value("Invalid order transition"))
                 .andExpect(jsonPath("$.currentStatus").value("ACCEPTED"))
                 .andExpect(jsonPath("$.requestedStatus").value("CANCELLED"));
+    }
+
+    @Test
+    void cancellationOfATripThatAlreadyStartedReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new TripAlreadyStartedException(new OrderId(id), TripCancellation.IN_TRANSIT))
+                .when(cancelOrder).cancel(any());
+
+        mvc.perform(cancellation(id, "TENANT_OWNER"))
+                .andExpect(status().isConflict())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Trip already started"))
+                .andExpect(jsonPath("$.orderId").value(id.toString()))
+                .andExpect(jsonPath("$.tripStatus").value("IN_TRANSIT"));
+    }
+
+    @Test
+    void cancellationWithoutAnAnswerFromTheEngineReturns503() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new TripCancellationUnavailableException(new OrderId(id), new IllegalStateException("10.0.0.1:9090")))
+                .when(cancelOrder).cancel(any());
+
+        mvc.perform(cancellation(id, "TENANT_OWNER"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(header().string("Retry-After", "2"))
+                .andExpect(jsonPath("$.title").value("Dispatch unavailable"))
+                .andExpect(jsonPath("$.orderId").value(id.toString()))
+                .andExpect(content().string(not(containsString("10.0.0.1"))));
     }
 
     private static MockHttpServletRequestBuilder cancellation(UUID id, String groups) {

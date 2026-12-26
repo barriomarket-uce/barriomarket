@@ -12,6 +12,8 @@ export interface E2eConfig {
   fleetMetricsUrl: string;
   /** Prometheus endpoint of order-query-service (order_projection_* histograms, load-verify). */
   orderQueryMetricsUrl: string;
+  /** Redis of fleet-dispatch-engine: the state of a courier (case i). */
+  redisUrl: string;
 }
 
 /** Area where courier-sim places its couriers and where the orders are picked up. */
@@ -29,6 +31,7 @@ export const DEFAULTS = {
   SCHEMA_REGISTRY_URL: 'http://localhost:8085/apis/ccompat/v7',
   FLEET_METRICS_URL: 'http://localhost:8082/metrics',
   ORDER_QUERY_METRICS_URL: 'http://localhost:8084/actuator/prometheus',
+  REDIS_URL: 'redis://localhost:6379',
 } as const;
 
 function read(env: NodeJS.ProcessEnv, key: keyof typeof DEFAULTS): string {
@@ -48,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2eConfig {
     schemaRegistryUrl: read(env, 'SCHEMA_REGISTRY_URL').replace(/\/+$/, ''),
     fleetMetricsUrl: read(env, 'FLEET_METRICS_URL'),
     orderQueryMetricsUrl: read(env, 'ORDER_QUERY_METRICS_URL'),
+    redisUrl: read(env, 'REDIS_URL'),
   };
 }
 

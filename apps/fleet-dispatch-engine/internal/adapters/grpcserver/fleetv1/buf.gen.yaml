@@ -1,0 +1,12 @@
+# Go code of the gRPC contracts. The contract itself has no go_package, because it does not depend on
+# its consumers: the package of each file is set here (M option). The plugins are pinned in tools.mod.
+version: v2
+plugins:
+  - local: [go, tool, -modfile=../../../../tools.mod, protoc-gen-go]
+    out: .
+    opt: &options
+      - module=github.com/barriomarket/fleet-dispatch-engine/internal/adapters/grpcserver/fleetv1
+      - Mbarriomarket/fleet/v1/dispatch.proto=github.com/barriomarket/fleet-dispatch-engine/internal/adapters/grpcserver/fleetv1;fleetv1
+  - local: [go, tool, -modfile=../../../../tools.mod, protoc-gen-go-grpc]
+    out: .
+    opt: *options

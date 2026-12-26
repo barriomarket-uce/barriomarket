@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptada
 - **Fecha:** 2026-11-17
-- **Actualizada:** 2026-11-30 — convenciones de tags, reglas de límites de módulo y caché remoto en Nx Cloud
+- **Actualizada:** 2026-11-30 — convenciones de tags, reglas de límites de módulo y caché remoto en Nx Cloud; 2026-12-26 (BM-45) — E2E y carga sin Nx Cloud, y proyecto `contracts-proto`
 - **Requerimientos relacionados:** REQ-01, REQ-07
 
 ## Contexto
@@ -20,6 +20,9 @@ Se usa un único repositorio administrado con **Nx** (`nx.json` en la raíz):
 - Toolchains fijados en archivos versionados: `.nvmrc` (22), `.java-version` (21), `go.work` (1.23) y `.python-version` (3.12).
 - **Caché remoto en Nx Cloud**, compartido entre CI y desarrolladores. `nx.json` solo guarda el `nxCloudId` (no es secreto). En GitHub Actions, el job `affected` usa un token de CI `read-write` (`NX_CLOUD_ACCESS_TOKEN`) solo en los push a `qa` y `main`, y un token `read-only` (`NX_CLOUD_ACCESS_TOKEN_READ_ONLY`) en los PRs, cuyas escrituras quedan en una caché aislada por rama. Ambos tokens se guardan como secretos del repositorio y nunca en archivos versionados. Las máquinas sin autenticar (p. ej. PRs desde forks) tienen acceso de solo lectura, y los desarrolladores se autentican con `npx nx login`.
 - La misma estructura alimenta las imágenes que `academy-publish.yml` sube a ECR y los valores Helm de `infra/helm/values/academy/`.
+
+- **E2E Tests y Load Tests no usan Nx Cloud** (`NX_NO_CLOUD: "true"`, sin token; BM-45). Sus targets no se guardan en caché, así que la conexión no ahorraba nada, y cada ejecución conectada gasta créditos del plan gratuito (al 90 % en diciembre de 2026). «Lint and Build», «Unit Tests» y «Functional Tests» siguen conectados.
+- **`contracts-proto`** (`libs/contracts/proto`, tags `scope:shared` y `type:contracts`) es el proyecto de los contratos gRPC: su `lint` ejecuta `buf lint`. `fleet-dispatch-engine` y `order-command-service` lo declaran en `implicitDependencies` y lo incluyen en los inputs de su caché, de modo que un cambio en un `.proto` los vuelve a compilar y probar.
 
 ### Convenciones de tags
 

@@ -5,6 +5,8 @@ import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
+import ec.barriomarket.order.domain.exception.TripAlreadyStartedException;
+import ec.barriomarket.order.domain.exception.TripCancellationUnavailableException;
 import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.GroupNotAllowedException;
 import ec.barriomarket.shared.web.InvalidIdentityHeaderException;
@@ -24,10 +26,12 @@ import java.util.Map;
 
 /**
  * Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts
- * (including a new order of a suspended tenant).
+ * (including a new order of a suspended tenant), 503 when the dispatch engine does not answer.
  */
 @RestControllerAdvice
 public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
+
+    private static final String RETRY_AFTER_SECONDS = "2";
 
     @ExceptionHandler(InvalidOrderException.class)
     ProblemDetail invalidOrder(InvalidOrderException e) {
@@ -51,6 +55,23 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         ProblemDetail problem = problem(HttpStatus.NOT_FOUND, "Order not found", e.getMessage());
         problem.setProperty("orderId", e.orderId().value());
         return problem;
+    }
+
+    @ExceptionHandler(TripAlreadyStartedException.class)
+    ProblemDetail tripAlreadyStarted(TripAlreadyStartedException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Trip already started", e.getMessage());
+        problem.setProperty("orderId", e.orderId().value());
+        problem.setProperty("tripStatus", e.tripStatus().name());
+        return problem;
+    }
+
+    @ExceptionHandler(TripCancellationUnavailableException.class)
+    ResponseEntity<ProblemDetail> tripCancellationUnavailable(TripCancellationUnavailableException e) {
+        ProblemDetail problem = problem(HttpStatus.SERVICE_UNAVAILABLE, "Dispatch unavailable", e.getMessage());
+        problem.setProperty("orderId", e.orderId().value());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+                .body(problem);
     }
 
     @ExceptionHandler(InvalidOrderTransitionException.class)

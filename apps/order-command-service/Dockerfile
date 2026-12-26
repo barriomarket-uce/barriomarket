@@ -4,7 +4,8 @@
 
 # The jar does not depend on the target architecture: build once on the native platform
 # (no QEMU emulation of Maven) and copy the layers into each target image.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:21.0.13.1_2-jdk-alpine AS build
+# Ubuntu instead of Alpine: protoc and protoc-gen-grpc-java, which Maven runs, need glibc.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21.0.13.1_2-jdk-noble AS build
 WORKDIR /src
 
 # Parent POM only (-N), so the image keeps building when the root pom aggregates more modules
@@ -19,8 +20,9 @@ RUN --mount=type=cache,target=/root/.m2 \
  && sh mvnw -B -q -f libs/java/web-identity/pom.xml install -DskipTests \
  && sh mvnw -B -q -f libs/java/kafka-consumer/pom.xml install -DskipTests
 
-# Avro contracts used by avro-maven-plugin, then the service itself
+# Avro and gRPC contracts used by the code generators, then the service itself
 COPY libs/contracts/avro/ libs/contracts/avro/
+COPY libs/contracts/proto/ libs/contracts/proto/
 COPY apps/order-command-service/pom.xml apps/order-command-service/
 COPY apps/order-command-service/src/ apps/order-command-service/src/
 RUN --mount=type=cache,target=/root/.m2 \

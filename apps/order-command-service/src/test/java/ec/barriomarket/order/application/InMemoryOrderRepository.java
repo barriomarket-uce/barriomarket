@@ -13,6 +13,8 @@ import java.util.Optional;
 final class InMemoryOrderRepository implements OrderRepository {
 
     private final Map<OrderId, Order.Snapshot> store = new HashMap<>();
+    /** Runs before every save: another request that changes the order in the meantime. */
+    Runnable beforeSave = () -> { };
 
     @Override
     public Optional<Order> findByIdAndTenant(OrderId id, String tenantId) {
@@ -23,6 +25,7 @@ final class InMemoryOrderRepository implements OrderRepository {
 
     @Override
     public void save(Order order) {
+        beforeSave.run();
         Order.Snapshot incoming = order.snapshot();
         Order.Snapshot current = store.get(order.id());
         long newVersion = 0;

@@ -30,6 +30,14 @@
     },
     "replicas": { "type": "integer", "minimum": 0 },
     "containerPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "grpc": {
+      "type": "object",
+      "required": ["enabled", "port"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
     "awsAccess": { "type": "boolean" },
     "env": {
       "type": "object",

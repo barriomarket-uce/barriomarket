@@ -80,15 +80,55 @@ func (r *TripRepository) CreateIfAbsent(ctx context.Context, t *domain.Trip, tra
 
 // Get loads a trip with its trace and, inside a transaction, locks its row.
 func (r *TripRepository) Get(ctx context.Context, tripID string) (*domain.Trip, ports.Trace, error) {
-	sql := `SELECT ` + tripColumns + ` FROM trips WHERE id = $1`
+	return r.getBy(ctx, "id", tripID)
+}
+
+// GetByOrder is Get by order id.
+func (r *TripRepository) GetByOrder(ctx context.Context, orderID string) (*domain.Trip, ports.Trace, error) {
+	return r.getBy(ctx, "order_id", orderID)
+}
+
+func (r *TripRepository) getBy(ctx context.Context, column, value string) (*domain.Trip, ports.Trace, error) {
+	sql := `SELECT ` + tripColumns + ` FROM trips WHERE ` + column + ` = $1`
 	if _, ok := txFrom(ctx); ok {
 		sql += ` FOR UPDATE`
 	}
-	t, trace, err := scanTrip(queryFor(ctx, r.pool).QueryRow(ctx, sql, tripID))
+	t, trace, err := scanTrip(queryFor(ctx, r.pool).QueryRow(ctx, sql, value))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ports.Trace{}, ports.ErrTripNotFound
 	}
 	return t, trace, err
+}
+
+// orderLockSpace separates the locks by order from any other advisory lock of the database (the outbox
+// relay uses the single-key form, which is a different space).
+const orderLockSpace = 45
+
+// LockOrder takes a transaction-level advisory lock on the order. Two orders with the same hash only
+// wait for each other.
+func (r *TripRepository) LockOrder(ctx context.Context, orderID string) error {
+	if _, ok := txFrom(ctx); !ok {
+		return errors.New("LockOrder needs a transaction")
+	}
+	_, err := queryFor(ctx, r.pool).Exec(ctx, `SELECT pg_advisory_xact_lock($1::int, hashtext($2))`, orderLockSpace, orderID)
+	return err
+}
+
+// RecordCancellation stores the cancellation of an order without a trip; a repeated one keeps the first
+// date.
+func (r *TripRepository) RecordCancellation(ctx context.Context, orderID, tenantID string, at time.Time) error {
+	_, err := queryFor(ctx, r.pool).Exec(ctx, `
+		INSERT INTO order_cancellations (order_id, tenant_id, cancelled_at) VALUES ($1, $2, $3)
+		ON CONFLICT (order_id, tenant_id) DO NOTHING`, orderID, tenantID, at)
+	return err
+}
+
+// IsCancelled reports whether the order was cancelled before it had a trip.
+func (r *TripRepository) IsCancelled(ctx context.Context, orderID, tenantID string) (bool, error) {
+	var cancelled bool
+	err := queryFor(ctx, r.pool).QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM order_cancellations WHERE order_id = $1 AND tenant_id = $2)`, orderID, tenantID).Scan(&cancelled)
+	return cancelled, err
 }
 
 // ClaimDue locks one trip whose offer expired, or that stayed in SEARCHING longer than

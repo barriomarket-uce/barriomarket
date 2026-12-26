@@ -32,7 +32,7 @@ Fuera del sprint: apps móviles, escritorio, web de administrador, varias tienda
 ## Decisiones técnicas para H3
 
 - **Estados de entrega:** `order-command-service` es dueño de IN_TRANSIT y DELIVERED. `fleet-dispatch-engine` registra el retiro y la entrega que informa el repartidor y publica los eventos.
-- **Cancelación con viaje activo:** `order-command-service` cancela el viaje por gRPC (`GetTrip`, `CancelTrip`) y el repartidor queda libre.
+- **Cancelación con viaje activo:** `order-command-service` cancela antes el viaje por gRPC (`CancelTrip`) y el repartidor queda libre. `GetTrip` queda servido, sin consumidor todavía (BM-45).
 - **`tracking-service`:** Go 1.27 (ADR-004). Consume la telemetría con su propio grupo de suscripción compartida, guarda la última posición en Redis y la envía por WebSocket.
 - **Historial:** tabla `bm-tracking-history`, que ya está en la pila persistente (clave `tripId` y `ts`, con TTL).
 - **Acceso al recorrido:** solo el cliente del pedido y el personal de su tienda.

@@ -1,0 +1,8 @@
+# CI scenario: service with a gRPC port next to the HTTP one.
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/example-service
+  tag: abc1234
+
+grpc:
+  enabled: true
+  port: 9090

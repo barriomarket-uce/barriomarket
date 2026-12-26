@@ -8,7 +8,7 @@ import (
 	"github.com/barriomarket/fleet-dispatch-engine/internal/domain"
 )
 
-// ErrTripNotFound is returned by TripRepository.Get when the trip does not exist.
+// ErrTripNotFound is returned by TripRepository.Get and GetByOrder when the trip does not exist.
 var ErrTripNotFound = errors.New("trip not found")
 
 // ErrCourierHasActiveTrip is returned by TripRepository.Update when the courier already holds an
@@ -73,6 +73,16 @@ type TripRepository interface {
 	CreateIfAbsent(ctx context.Context, trip *domain.Trip, trace Trace) (bool, error)
 	// Get loads a trip and its trace; inside a transaction it locks the row.
 	Get(ctx context.Context, tripID string) (*domain.Trip, Trace, error)
+	// GetByOrder is Get by order id.
+	GetByOrder(ctx context.Context, orderID string) (*domain.Trip, Trace, error)
+	// LockOrder serializes the creation and the cancellation of the trip of an order until the end of
+	// the transaction. It works before the trip exists, when there is no row to lock. It is always
+	// taken before the row lock of the trip, so both locks never wait for each other.
+	LockOrder(ctx context.Context, orderID string) error
+	// RecordCancellation remembers that an order without a trip was cancelled. It is idempotent.
+	RecordCancellation(ctx context.Context, orderID, tenantID string, at time.Time) error
+	// IsCancelled reports whether RecordCancellation was called for the order.
+	IsCancelled(ctx context.Context, orderID, tenantID string) (bool, error)
 	// ClaimDue locks one trip whose offer expired at now, or that stayed in SEARCHING longer than
 	// staleSearching, skipping rows locked by other replicas, with its trace. It returns a nil trip
 	// when none is due.
@@ -111,7 +121,7 @@ type DispatchMetrics interface {
 	// ObserveAssignment records the time from the Kafka record to the first offer acknowledged by
 	// the broker (OBJ-01: p99 < 1 s).
 	ObserveAssignment(d time.Duration)
-	// OfferOutcome counts accepted, rejected and expired offers.
+	// OfferOutcome counts accepted, rejected, expired and cancelled offers.
 	OfferOutcome(outcome domain.OfferOutcome)
 	// TripFailed counts trips that ended in FAILED_NO_COURIER.
 	TripFailed()

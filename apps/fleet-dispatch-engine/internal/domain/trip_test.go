@@ -195,6 +195,19 @@ func TestCancel(t *testing.T) {
 	}
 }
 
+func TestCancelKeepsTheCourierAndDropsTheOffer(t *testing.T) {
+	trip := newTrip(t)
+	if _, err := trip.Propose(Candidate{CourierID: "c1"}, t0, OfferTTL); err != nil {
+		t.Fatal(err)
+	}
+	if err := trip.Cancel(t0); err != nil {
+		t.Fatal(err)
+	}
+	if trip.CourierID != "c1" || !trip.OfferExpiresAt.IsZero() {
+		t.Fatalf("cancelled trip %+v", trip)
+	}
+}
+
 func TestEventsCarryTripData(t *testing.T) {
 	trip := newTrip(t)
 	if _, err := trip.Propose(Candidate{CourierID: "c1"}, t0, OfferTTL); err != nil {
