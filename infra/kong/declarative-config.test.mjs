@@ -38,6 +38,23 @@ test('a route that covers the paths of others has no methods', () => {
   for (const route of ROUTES.filter(({ path }) => path === '/')) assert.deepEqual(route.methods, []);
 });
 
+test('only the web has the higher rate limit, and no route is without one', () => {
+  const { services } = declarativeConfig({
+    upstreams: Object.fromEntries(ROUTES.map(({ service }) => [service, 'http://x'])),
+    issuer: 'i',
+    publicKey: 'k',
+    apiClientId: 'a',
+    adminClientId: 'b',
+  });
+  const limits = services.flatMap(({ routes }) =>
+    routes.map(({ name, plugins }) => [name, plugins.filter((plugin) => plugin.name === 'rate-limiting').map(({ config }) => config)]),
+  );
+  assert.equal(limits.length, ROUTES.length);
+  for (const [name, configs] of limits) {
+    assert.deepEqual(configs, [{ second: name === 'web-public' ? 1000 : 100, policy: 'local', limit_by: 'ip' }], name);
+  }
+});
+
 test('the CORS plugins are the ones of the chart', () => {
   const lists = [...readFileSync(CORS_TEMPLATE, 'utf8').matchAll(/^ {2}(methods|headers|exposed_headers): \[(.*)\]$/gm)];
   const chart = lists.map(([, name, items]) => [name, items.split(', ')]);

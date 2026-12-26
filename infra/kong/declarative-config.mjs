@@ -4,7 +4,7 @@
 // differs from infra/helm/values/academy.
 import { CONSUMER, PLUGIN_NAMES, pluginConfigs } from './gateway-plugins.mjs';
 
-const { jwt, claims, rateLimit, stripIdentity } = PLUGIN_NAMES;
+const { jwt, claims, rateLimit, webRateLimit, stripIdentity } = PLUGIN_NAMES;
 
 /** Development front ends (Vite and Next.js dev servers). */
 export const DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:3000'];
@@ -20,8 +20,8 @@ export const ROUTES = [
   { service: 'auth-tenant-service', path: '/api/v1/config', pathType: 'Exact', methods: ['GET', 'OPTIONS'], ...withoutToken, corsOrigins: DEV_ORIGINS },
   { service: 'tracking-service', path: '/api/v1/tracking', pathType: 'Prefix', methods: ['GET', 'POST', 'OPTIONS'], ...withToken },
   { service: 'tracking-service', path: '/ws/v1/tracking', pathType: 'Exact', methods: ['GET'], ...withoutToken },
-  // Without methods, or it would win over the API routes that list none (ADR-010)
-  { service: 'web', path: '/', pathType: 'Prefix', methods: [], ...withoutToken },
+  // Without methods, or it would win over the API routes that list none. Its own limit: a page is many files (ADR-010)
+  { service: 'web', path: '/', pathType: 'Prefix', methods: [], ...withoutToken, plugins: [stripIdentity, webRateLimit] },
 ];
 
 /** Config of the cors plugin of the chart (templates/kongplugin-cors.yaml). */

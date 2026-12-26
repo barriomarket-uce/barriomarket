@@ -9,6 +9,9 @@
 //   bm-rate-limit rate-limiting: 100 requests/s per client IP, policy local (per Kong
 //                 replica). Above the ~50 RPS that the PROD load test of REQ-08 sends from a
 //                 single machine; the k6 smoke burst exceeds it on purpose to get a 429.
+//   bm-rate-limit-web rate-limiting: 1000 requests/s per client IP, only for "/". A page asks for up to 21
+//                 files with an empty cache, so 25 people behind one IP who open the web in the same second
+//                 need 525. With the limit of the API, a page without its scripts never leaves the splash.
 //   bm-strip-identity request-transformer: removes the four identity headers sent by the client. Only
 //                 for the public routes (ingress.public of the chart), which have no bm-claims to
 //                 replace them.
@@ -24,7 +27,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const RATE_LIMIT_PER_SECOND = 100;
-export const PLUGIN_NAMES = { jwt: 'bm-jwt', claims: 'bm-claims', rateLimit: 'bm-rate-limit', stripIdentity: 'bm-strip-identity' };
+export const WEB_RATE_LIMIT_PER_SECOND = 1000;
+export const PLUGIN_NAMES = {
+  jwt: 'bm-jwt',
+  claims: 'bm-claims',
+  rateLimit: 'bm-rate-limit',
+  webRateLimit: 'bm-rate-limit-web',
+  stripIdentity: 'bm-strip-identity',
+};
 /** Headers that only the gateway may set (infra/kong/claims-to-headers.lua). */
 export const IDENTITY_HEADERS = ['X-Tenant-Id', 'X-User-Id', 'X-User-Groups', 'X-User-Scope'];
 export const CONSUMER = 'bm-cognito';
@@ -40,6 +50,8 @@ export function claimsLua(apiClientId, adminClientId) {
     .replace('__BM_API_CLIENT_ID__', apiClientId)
     .replace('__BM_ADMIN_CLIENT_ID__', adminClientId);
 }
+
+const rateLimiting = (second) => ({ plugin: 'rate-limiting', config: { second, policy: 'local', limit_by: 'ip' } });
 
 /** Plugin name and config of each shared plugin, keyed by the KongPlugin name. */
 export function pluginConfigs(apiClientId, adminClientId) {
@@ -58,10 +70,8 @@ export function pluginConfigs(apiClientId, adminClientId) {
       plugin: 'post-function',
       config: { access: [claimsLua(apiClientId, adminClientId)] },
     },
-    [PLUGIN_NAMES.rateLimit]: {
-      plugin: 'rate-limiting',
-      config: { second: RATE_LIMIT_PER_SECOND, policy: 'local', limit_by: 'ip' },
-    },
+    [PLUGIN_NAMES.rateLimit]: rateLimiting(RATE_LIMIT_PER_SECOND),
+    [PLUGIN_NAMES.webRateLimit]: rateLimiting(WEB_RATE_LIMIT_PER_SECOND),
     [PLUGIN_NAMES.stripIdentity]: {
       plugin: 'request-transformer',
       config: { remove: { headers: IDENTITY_HEADERS } },

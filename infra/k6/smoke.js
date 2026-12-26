@@ -17,8 +17,8 @@
 //     the read model is eventually consistent -> 200 with the customer as owner of the order. The
 //     cross-tenant 404 is not checked: every seed user belongs to the demo tenant, so there is no
 //     owner of another tenant to sign in with (covered by the IT and E2E tests instead);
-//   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page and its CSP, and a
-//     path under /api/ that no service has -> 404 and not the page;
+//   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page, its CSP and the
+//     limit of bm-rate-limit-web, and a path under /api/ that no service has -> 404 and not the page;
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
@@ -36,6 +36,7 @@ import { Counter, Gauge } from 'k6/metrics';
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
 const REGION = __ENV.COGNITO_REGION || 'us-east-1';
 const RATE_LIMIT_PER_SECOND = 100; // infra/kong/gateway-plugins.mjs
+const WEB_RATE_LIMIT_PER_SECOND = 1000; // same file
 const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
 const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
 const SMOKE_TENANTS = __ENV.SMOKE_TENANTS === '1';
@@ -215,6 +216,8 @@ export default function smoke({ customer, owner, tenantId }) {
         r.status === 200 &&
         (r.headers['Content-Type'] || '').startsWith('text/html') &&
         (r.headers['Content-Security-Policy'] || '').includes("frame-ancestors 'none'"),
+      // k6 writes the names of the headers in canonical form
+      'web: /login has its own rate limit': (r) => r.headers['Ratelimit-Limit'] === String(WEB_RATE_LIMIT_PER_SECOND),
     });
     const unknown = get('/api/v0/unknown', null, 'web-unknown-api');
     record('web_unknown_api', unknown);
