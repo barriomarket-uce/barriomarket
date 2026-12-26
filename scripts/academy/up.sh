@@ -364,7 +364,7 @@ ACCESS_KEY_PEM="$(mktemp)"
 COGNITO_REGION="$REGION" COGNITO_ISSUER="$COGNITO_ISSUER" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID" \
   COGNITO_USERNAME=demo-customer COGNITO_PASSWORD="$SMOKE_CUSTOMER_PASSWORD" \
   node "${SCRIPTS}/cognito-access-key.mjs" >"$ACCESS_KEY_PEM"
-# KongPlugins bm-jwt, bm-claims and bm-rate-limit, the jwt credential Secret and the
+# KongPlugins bm-jwt, bm-claims, bm-rate-limit and bm-strip-identity, the jwt credential Secret and the
 # KongConsumer, rendered from infra/kong (single source of the claims Lua). Idempotent.
 (cd "$ROOT" && node infra/kong/gateway-plugins.mjs --namespace "$APP_NAMESPACE" --issuer "$COGNITO_ISSUER" \
   --pem "$ACCESS_KEY_PEM" --api-client "$BM_API_CLIENT_ID" --admin-client "$BM_ADMIN_CLIENT_ID") |
@@ -376,17 +376,20 @@ phase_end
 
 # --- 8. Microservices (BM-21) -----------------------------------------------------
 phase_start "Microservices"
-# MQTT credentials of fleet-dispatch-engine, copied from the broker Secret that
-# deploy-platform.sh owns (keys renamed to the variables the service reads). Idempotent.
+# MQTT credentials of the services that use the broker, copied from the Secret that
+# deploy-platform.sh owns (keys renamed to the variables the services read). Idempotent.
+MQTT_APPS=(fleet-dispatch-engine tracking-service)
 if mqtt_user_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpath='{.data.MQTT_USER}' 2>/dev/null)" &&
   mqtt_pw_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpath='{.data.MQTT_PASSWORD}' 2>/dev/null)" &&
   [[ -n "$mqtt_user_b64" && -n "$mqtt_pw_b64" ]]; then
-  apply_secret mqtt-fleet-dispatch-engine \
-    --from-literal="MQTT_USERNAME=$(printf '%s' "$mqtt_user_b64" | base64 -d)" \
-    --from-literal="MQTT_PASSWORD=$(printf '%s' "$mqtt_pw_b64" | base64 -d)"
-  log "Secret mqtt-fleet-dispatch-engine applied in namespace ${APP_NAMESPACE}."
+  for app in "${MQTT_APPS[@]}"; do
+    apply_secret "mqtt-${app}" \
+      --from-literal="MQTT_USERNAME=$(printf '%s' "$mqtt_user_b64" | base64 -d)" \
+      --from-literal="MQTT_PASSWORD=$(printf '%s' "$mqtt_pw_b64" | base64 -d)"
+    log "Secret mqtt-${app} applied in namespace ${APP_NAMESPACE}."
+  done
 else
-  warn "Secret bm-messaging/mosquitto-auth not found; mqtt-fleet-dispatch-engine not created."
+  warn "Secret bm-messaging/mosquitto-auth not found; MQTT Secrets not created: ${MQTT_APPS[*]}."
 fi
 CHART_DIR="${ROOT}/infra/helm/bm-service"
 VALUES_DIR="${ROOT}/infra/helm/values/academy"

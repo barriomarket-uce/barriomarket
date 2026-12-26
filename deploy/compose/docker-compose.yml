@@ -269,6 +269,39 @@ services:
       start_period: 20s
       retries: 10
 
+  tracking-service:
+    profiles: [apps]
+    build:
+      context: ../..
+      dockerfile: apps/tracking-service/Dockerfile
+    image: barriomarket/tracking-service:local
+    restart: unless-stopped
+    mem_limit: 128m
+    ports: ["8086:8080"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
+      REDIS_ADDR: redis:6379
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_USERNAME: bm-dev
+      MQTT_PASSWORD: dev_mqtt
+      ORDER_QUERY_URL: http://order-query-service:8080
+      # Soft limit below mem_limit, as in the Helm values
+      GOMEMLIMIT: 100MiB
+    # order-query-service is not listed: tracking starts without it and answers 503 to the tickets
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      apicurio: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      mosquitto: { condition: service_healthy }
+    healthcheck:
+      # distroless image without wget or curl: the binary checks itself
+      test: ["CMD", "/tracking", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
 volumes:
   pgdata: {}
   mosquitto-auth: {}
