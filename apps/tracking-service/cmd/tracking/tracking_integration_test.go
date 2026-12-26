@@ -268,7 +268,7 @@ func TestIntegrationLiveFeedCut(t *testing.T) {
 	// Published while this replica does not listen.
 	store := redisstore.New(others)
 	missed := time.Now().UnixMilli()
-	if out, err := store.RecordPosition(t.Context(), d.courier, domain.Position{Lat: 2, Lon: 2, Ts: missed}); err != nil || out != "recorded" {
+	if out, err := store.RecordPosition(t.Context(), d.courier, domain.Position{Lat: 2, Lon: 2, Ts: missed}); err != nil || out.Outcome != "recorded" || out.TripID != d.trip {
 		t.Fatalf("%v %v", out, err)
 	}
 	trip := domain.Trip{TripID: finished.trip, OrderID: finished.order, CourierID: finished.courier, StartedAt: time.Now()}

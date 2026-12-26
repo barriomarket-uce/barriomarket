@@ -21,6 +21,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/coder/websocket"
 	"github.com/eclipse/paho.golang/autopaho"
 	"github.com/eclipse/paho.golang/paho"
@@ -29,11 +33,13 @@ import (
 	"github.com/hamba/avro/v2/registry"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
+	dockerclient "github.com/moby/moby/client"
 	"github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/barriomarket/tracking-service/internal/adapters/dynamo"
 	"github.com/barriomarket/tracking-service/internal/adapters/kafka"
 	"github.com/barriomarket/tracking-service/internal/adapters/kafka/events"
 	"github.com/barriomarket/tracking-service/internal/adapters/redisstore"
@@ -46,6 +52,7 @@ const (
 	kafkaImage     = "apache/kafka:4.3.2"
 	apicurioImage  = "apicurio/apicurio-registry:3.3.6"
 	mosquittoImage = "eclipse-mosquitto:2.1.4-alpine"
+	dynamoImage    = "amazon/dynamodb-local:3.3.2"
 
 	mqttUser     = "tracking-it"
 	mqttPassword = "tracking-it-password"
@@ -69,6 +76,8 @@ type itEnv struct {
 	registryURL string
 	redisAddr   string
 	mqttURL     string
+	history     dynamo.Config
+	dynamo      testcontainers.Container
 
 	producer *kgo.Client
 	registry *registry.Client
@@ -85,6 +94,11 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	// Made-up credentials, whatever the machine has: a test must never reach a real table.
+	for k, v := range map[string]string{"AWS_ACCESS_KEY_ID": "local", "AWS_SECRET_ACCESS_KEY": "local", "AWS_SESSION_TOKEN": "",
+		"AWS_PROFILE": "", "AWS_CONFIG_FILE": "none", "AWS_SHARED_CREDENTIALS_FILE": "none"} {
+		_ = os.Setenv(k, v)
+	}
 	code := m.Run()
 	if shared != nil {
 		for _, c := range shared.containers {
@@ -99,7 +113,10 @@ func integrationEnv(t *testing.T) *itEnv {
 	t.Helper()
 	envOnce.Do(func() {
 		shared = &itEnv{orders: newOrderQuery()}
-		envErr = shared.start(context.Background())
+		table := terraformTable(t)
+		if envErr = shared.start(context.Background()); envErr == nil {
+			envErr = shared.createTable(context.Background(), table)
+		}
 	})
 	if envErr != nil {
 		t.Fatalf("integration environment: %v", envErr)
@@ -148,6 +165,22 @@ func (e *itEnv) start(ctx context.Context) error {
 			e.mqttURL = "mqtt://" + endpoint
 			return err
 		},
+		func() error {
+			c, err := testcontainers.Run(ctx, dynamoImage, testcontainers.WithExposedPorts("8000/tcp"),
+				testcontainers.WithCmd("-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"),
+				testcontainers.WithWaitStrategy(wait.ForListeningPort("8000/tcp")))
+			if c != nil {
+				e.mu.Lock()
+				e.containers, e.dynamo = append(e.containers, c), c
+				e.mu.Unlock()
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", dynamoImage, err)
+			}
+			endpoint, err := c.PortEndpoint(ctx, "8000/tcp", "http")
+			e.history = dynamo.Config{Region: "us-east-1", Endpoint: endpoint}
+			return err
+		},
 	}
 	errs := make(chan error, len(tasks))
 	for _, task := range tasks {
@@ -179,6 +212,53 @@ func (e *itEnv) start(ctx context.Context) error {
 		return err
 	}
 	return e.app.AwaitConnection(ctx)
+}
+
+// createTable creates the table as Terraform defines it. The service never does.
+func (e *itEnv) createTable(ctx context.Context, table historyTable) error {
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(e.history.Region))
+	if err != nil {
+		return err
+	}
+	db := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) { o.BaseEndpoint = aws.String(e.history.Endpoint) })
+	if _, err := db.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName: aws.String(table.name), BillingMode: types.BillingModePayPerRequest,
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String(table.hash), AttributeType: types.ScalarAttributeType(table.hashType)},
+			{AttributeName: aws.String(table.sort), AttributeType: types.ScalarAttributeType(table.sortType)},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String(table.hash), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String(table.sort), KeyType: types.KeyTypeRange},
+		},
+	}); err != nil {
+		return err
+	}
+	e.history.Table = table.name
+	_, err = db.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{TableName: aws.String(table.name),
+		TimeToLiveSpecification: &types.TimeToLiveSpecification{AttributeName: aws.String(table.ttl), Enabled: aws.Bool(true)}})
+	return err
+}
+
+// pauseDynamo freezes DynamoDB: the connections stay open and nothing answers, worse than a refused one.
+func (e *itEnv) pauseDynamo(t *testing.T) (resume func()) {
+	t.Helper()
+	docker, err := testcontainers.NewDockerClientWithOpts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := e.dynamo.GetContainerID()
+	if _, err := docker.ContainerPause(t.Context(), id, dockerclient.ContainerPauseOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	resume = sync.OnceFunc(func() {
+		if _, err := docker.ContainerUnpause(context.Background(), id, dockerclient.ContainerUnpauseOptions{}); err != nil {
+			t.Error(err)
+		}
+		_ = docker.Close()
+	})
+	t.Cleanup(resume)
+	return resume
 }
 
 func (e *itEnv) startKafka(ctx context.Context) error {
@@ -255,6 +335,12 @@ func newOrderQuery() *orderQuery {
 	return q
 }
 
+func (q *orderQuery) setStatus(order, status string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.orders[order]["status"] = status
+}
+
 func (q *orderQuery) setDown(down bool) { q.mu.Lock(); q.down = down; q.mu.Unlock() }
 
 // ---- Replicas
@@ -273,6 +359,7 @@ func (e *itEnv) startReplica(t *testing.T, change func(*config)) *replica {
 		HTTPAddr: "127.0.0.1:0", KafkaBrokers: e.brokers, SchemaRegistryURL: e.registryURL, RedisAddr: e.redisAddr,
 		OrderQueryURL: e.orders.srv.URL, OrderQueryTimeout: time.Second,
 		MQTTURL: e.mqttURL, MQTTUsername: mqttUser, MQTTPassword: mqttPassword, MQTTWorkers: 4,
+		History:        e.history,
 		MaxConnections: 100, ShutdownTimeout: 10 * time.Second, WebSocket: ws.DefaultConfig(),
 		Feed: redisstore.FeedConfig{IdleCheck: 500 * time.Millisecond, PingTimeout: time.Second, RetryBackoff: 100 * time.Millisecond},
 	}
@@ -446,6 +533,54 @@ func (r *replica) dial(ticket string) (*websocket.Conn, int, error) {
 		status = resp.StatusCode
 	}
 	return conn, status, err
+}
+
+type trackAnswer struct {
+	status      int
+	OrderID     string  `json:"orderId"`
+	TripID      string  `json:"tripId"`
+	Status      any     `json:"status"`
+	OrderStatus string  `json:"orderStatus"`
+	Points      []frame `json:"points"`
+	NextAfter   *int64  `json:"nextAfter"`
+}
+
+func (r *replica) track(d delivery, user, groups, query string) trackAnswer {
+	r.t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, "http://"+r.base+"/api/v1/tracking/orders/"+d.order+"/track"+query, nil)
+	req.Header.Set("X-Tenant-Id", d.tenant)
+	req.Header.Set("X-User-Id", user)
+	req.Header.Set("X-User-Groups", groups)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	answer := trackAnswer{status: resp.StatusCode}
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+		r.t.Fatal(err)
+	}
+	return answer
+}
+
+// route reads every page and returns the ts of the points and the size of each page.
+func (r *replica) route(d delivery, limit int) (times []int64, pages []int) {
+	r.t.Helper()
+	query := "?limit=" + strconv.Itoa(limit)
+	for {
+		page := r.track(d, d.customer, "CUSTOMER", query)
+		if page.status != http.StatusOK || page.TripID != d.trip || page.OrderID != d.order {
+			r.t.Fatalf("route: %+v", page)
+		}
+		pages = append(pages, len(page.Points))
+		for _, p := range page.Points {
+			times = append(times, p.Ts)
+		}
+		if page.NextAfter == nil {
+			return times, pages
+		}
+		query = fmt.Sprintf("?limit=%d&after=%d", limit, *page.NextAfter)
+	}
 }
 
 type frame struct {

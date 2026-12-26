@@ -8,12 +8,14 @@ import { liveLatencies, TRACKING_SUBPROTOCOL, TrackingClient, type TrackingSessi
 
 // HU-02: the live position, from the telemetry of courier-sim over MQTT to the WebSocket of the client.
 // A courier-sim of its own drives the only courier of the tracking area, with legs of 10 s and telemetry
-// every second. Preconditions in README.md.
+// every second. After the delivery, the route comes from DynamoDB. Preconditions in README.md.
 
 /** From ready to the pickup: the assignment and one leg of 10 s, with margin. */
 const PICKUP_TIMEOUT_MS = 30_000;
 /** From the pickup to the end: one leg of 10 s and the relay of TripCompleted, with margin. */
 const END_TIMEOUT_MS = 30_000;
+/** The history is written in batches, at most a second apart; the rest is margin. */
+const HISTORY_TIMEOUT_MS = 10_000;
 /** Of the ten of the leg. The rest is margin for the ticket and the connection. */
 const MIN_POSITIONS = 4;
 
@@ -39,7 +41,7 @@ beforeAll(async () => {
 });
 
 describe('HU-02 live tracking', () => {
-  it('(j) shows the courier live to the customer and the store, and to nobody else', { timeout: 90_000 }, async () => {
+  it('(j) shows the courier live and then the route, to the customer and the store and to nobody else', { timeout: 90_000 }, async () => {
     const tenantId = randomUUID();
     const orders = new OrderClient(config.orderBaseUrl, tenantId);
     const reads = new OrderQueryClient(config.orderQueryBaseUrl, tenantId);
@@ -109,6 +111,25 @@ describe('HU-02 live tracking', () => {
       const late = await tracking.ticket(orderId, customer());
       expect(late.status, 'ticket after the end').toBe(409);
       expect(late.body?.orderStatus).toBe('DELIVERED');
+
+      const received = [
+        ...new Set(sessions.flatMap((s) => s.messages.filter(({ message }) => message.type === 'position').map(({ message }) => message.ts ?? 0))),
+      ];
+      for (const [who, identity] of [['customer', customer()], ['staff', staff()]] as const) {
+        const route = await pollUntil(
+          () => tracking.track(orderId, identity),
+          ({ body }) => received.every((ts) => body?.points?.some((point) => point.ts === ts)),
+          { timeoutMs: HISTORY_TIMEOUT_MS, intervalMs: 200 },
+        );
+        expect(route.status, `route for the ${who}`).toBe(200);
+        expect(route.body).toMatchObject({ orderId, tripId, status: 'DELIVERED', nextAfter: null });
+        const saved = route.body?.points?.map((point) => point.ts) ?? [];
+        expect(saved, `route for the ${who}: every position received live`).toEqual(expect.arrayContaining(received));
+        expect(saved, 'route in order of ts').toEqual([...new Set(saved)].sort((a, b) => a - b));
+      }
+      const hidden = await tracking.track(orderId, customer('e2e-other-customer'));
+      expect(hidden.status, 'route for another customer of the store').toBe(404);
+      expect(hidden.body?.points).toBeUndefined();
     } finally {
       for (const session of sessions) session.close();
     }

@@ -65,8 +65,10 @@ the case started, so it does not depend on data written by other tests.
   the cancellation, so the case waits for its two legs; a second order then goes to the same courier in another trip.
 - **(j) Live tracking** (`e2e/tracking.e2e.ts`, HU-02): in the tracking area, the customer and the staff get a ticket and
   connect. Both receive several positions with increasing `ts`, then `ended` and the close code 1000. Another customer of
-  the tenant gets `404` and no ticket, a used ticket gets `401`, and a ticket after the delivery gets `409`. It takes about
-  21 s: two legs of 10 s, the assignment and the close. The latency that the client sees is logged, not checked.
+  the tenant gets `404` and no ticket, a used ticket gets `401`, and a ticket after the delivery gets `409`. Then both
+  read the route (BM-47), which has every position received live, and the other customer gets `404`. The history is
+  written in the background, so the case asks again for up to 10 s. It takes about 23 s: two legs of 10 s, the
+  assignment, the close and the history. The latency that the client sees is logged, not checked.
 
 ## Identity
 

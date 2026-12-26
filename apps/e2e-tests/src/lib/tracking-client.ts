@@ -12,6 +12,16 @@ export interface TrackingTicket {
   orderStatus?: string;
 }
 
+/** A page of the route of an order. */
+export interface Track {
+  orderId?: string;
+  tripId?: string;
+  /** The status of the order; in an error, the HTTP status. */
+  status?: string | number;
+  points?: { lat: number; lon: number; ts: number; speed?: number; heading?: number }[];
+  nextAfter?: number | null;
+}
+
 /** Messages of libs/contracts/ws/tracking.schema.json. */
 export interface TrackingMessage {
   type: 'position' | 'ended';
@@ -47,6 +57,14 @@ export class TrackingClient {
 
   async ticket(orderId: string, as: Identity): Promise<ApiResponse<TrackingTicket>> {
     return sendJson<TrackingTicket>('POST', `${this.baseUrl}/api/v1/tracking/orders/${encodeURIComponent(orderId)}/tickets`, {
+      'X-Tenant-Id': this.tenantId,
+      'X-User-Id': as.userId,
+      'X-User-Groups': as.groups.join(','),
+    });
+  }
+
+  async track(orderId: string, as: Identity): Promise<ApiResponse<Track>> {
+    return sendJson<Track>('GET', `${this.baseUrl}/api/v1/tracking/orders/${encodeURIComponent(orderId)}/track`, {
       'X-Tenant-Id': this.tenantId,
       'X-User-Id': as.userId,
       'X-User-Groups': as.groups.join(','),
