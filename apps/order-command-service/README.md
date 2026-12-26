@@ -45,6 +45,10 @@ Who cancels matters (`Canceller`, checked by `Order.cancel`): the merchant can c
 before IN_TRANSIT (`OrderStatus.CANCELLABLE`), and a customer only their own order in CREATED or PAID,
 until the merchant accepts it (`OrderStatus.CANCELLABLE_BY_CUSTOMER`).
 
+Rejecting is the merchant's alternative to accepting: only a PAID order, always with a reason
+(`Order.reject`). REJECTED is final. The reason is stored in `rejection_reason`, apart from
+`cancellation_reason`.
+
 total = sum(lines) + deliveryFee − discount, and is never below zero.
 
 ### Transactional outbox and relay
@@ -77,6 +81,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 | `POST /api/v1/orders` | Place an order → `201` + `Location`; `409` if the tenant is suspended | `OrderCreated` → `order-events` |
 | `POST /api/v1/orders/{id}/payment-confirmation` | CREATED → PAID → `204` | `OrderPaid` → `order-events` |
 | `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
+| `POST /api/v1/orders/{id}/rejection` | PAID → REJECTED → `204`. Body `{"reason": "…"}`, required, at most 500 characters | `OrderRejected` → `order-events` |
 | `POST /api/v1/orders/{id}/ready` | ACCEPTED/PREPARING → READY_FOR_PICKUP → `204` | `OrderReadyForPickup` → `order-ready-topic` |
 | `POST /api/v1/orders/{id}/cancellation` | → CANCELLED → `204`. Customer: own order in CREATED/PAID; owner: any order before IN_TRANSIT | `OrderCancelled` → `order-events` |
 
@@ -102,7 +107,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   |---|---|
   | `POST /api/v1/orders` | `CUSTOMER` |
   | `POST /{id}/payment-confirmation` (interim) | `TENANT_OWNER` |
-  | `POST /{id}/acceptance`, `POST /{id}/ready` | `TENANT_OWNER`, `TENANT_STAFF` |
+  | `POST /{id}/acceptance`, `POST /{id}/rejection`, `POST /{id}/ready` | `TENANT_OWNER`, `TENANT_STAFF` |
   | `POST /{id}/cancellation` | `CUSTOMER`, `TENANT_OWNER` |
 
   For `cancellation` the group also decides the rule. `OrderController` translates the groups to a
@@ -122,6 +127,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   an order that does not exist. Ownership (`customerId` = `X-User-Id`) is checked before the status, so an
   accepted order of someone else is also `404`, never `409`. The check runs on the loaded order inside the
   transaction: if the merchant accepts while the customer cancels, optimistic locking lets only one win.
+  The same holds when two people of the merchant accept and reject the same order at once.
 - **Correlation:** `X-Correlation-Id` is optional and generated when absent. It goes to the logs (MDC)
   and to the Kafka headers of the events the request causes (see [Tracing](#tracing)).
 - **Errors:** RFC 9457 problem details. `400` for validation or missing identity headers, `403` when
@@ -135,6 +141,7 @@ The Avro schemas live in [`libs/contracts/avro/order`](../../libs/contracts/avro
 `ec.barriomarket.order.events.v1`).
 
 - **Common fields:** `eventId`, `orderId`, `tenantId`, `orderVersion` and `occurredAt` (timestamp-millis).
+- **`OrderRejected`** adds only `reason`: the previous status is always PAID.
 - **Amounts:** decimal strings with scale 2, in USD.
 - **Record key:** `tenantId`.
 - **Headers:** `eventId`, `eventType`, `tenantId`, `orderId` and `correlationId` (see [Tracing](#tracing)).

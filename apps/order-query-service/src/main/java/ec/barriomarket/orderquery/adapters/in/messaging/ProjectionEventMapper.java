@@ -8,11 +8,13 @@ import ec.barriomarket.order.events.v1.OrderCreated;
 import ec.barriomarket.order.events.v1.OrderLineItem;
 import ec.barriomarket.order.events.v1.OrderPaid;
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
+import ec.barriomarket.order.events.v1.OrderRejected;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderAcceptedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCancelledFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCreatedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderPaidFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderReadyForPickupFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderRejectedFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.CourierAssignedFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.DispatchFailedFact;
 import ec.barriomarket.orderquery.domain.model.GeoPoint;
@@ -50,6 +52,8 @@ final class ProjectionEventMapper {
                             new GeoPoint(e.getDropoffLat(), e.getDropoffLon())));
             case OrderCancelled e -> new ProjectionCommand(e.getOrderId(), e.getTenantId(),
                     new OrderCancelledFact(e.getOrderVersion(), e.getOccurredAt(), e.getReason()));
+            case OrderRejected e -> new ProjectionCommand(e.getOrderId(), e.getTenantId(),
+                    new OrderRejectedFact(e.getOrderVersion(), e.getOccurredAt(), e.getReason()));
             case CourierAssigned e -> new ProjectionCommand(e.getOrderId(), e.getTenantId(),
                     new CourierAssignedFact(e.getTripId(), e.getCourierId(), e.getVersion(), e.getOccurredAt()));
             case DispatchFailed e -> new ProjectionCommand(e.getOrderId(), e.getTenantId(),

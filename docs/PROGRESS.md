@@ -13,11 +13,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `fix/BM-37-order-cancellation-ownership` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-38-order-rejection` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **Microservicio en construcción:** ninguno; los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-24
+- **Última Actualización:** 2026-12-25
 
 ### Decisiones pendientes
 
@@ -543,6 +543,21 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Diseño:** `CancelOrderCommand` lleva un `Canceller` del dominio (cliente con su id, o comercio) y `Order.cancel` aplica la regla; `OrderController` traduce los grupos. La tabla de transiciones, Avro, las migraciones y las reglas de `ArchitectureTest` no cambian. La comprobación usa el pedido cargado en la transacción, así que el bloqueo optimista cubre el caso en que la tienda acepta mientras el cliente cancela (probado en `OrderRepositoryIT`).
   - **Validación local:** `nx affected -t lint test integration-test build --base=origin/qa` en verde en 1 min 37 s: 285 pruebas unitarias y 17 de integración, 0 fallos; cobertura de líneas de `domain` 90,7 % (185/204). E2E contra Compose, sin modificarla: 5/5.
   - `openapi.yaml` regenerado (solo cambia `cancellation`), y README, ADR-014 y `docs/ux/README.md` actualizados: CUS-12.m1 pasa de Conflicto a Incompleto, porque falta el reembolso.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
+- 2026-12-25: REQ-05 y REQ-16 (en curso, `feat/BM-38-order-rejection`) — **BM-38, rechazo de pedidos con motivo.** Primer uso de `PAID → REJECTED`, que ya estaba en el dominio. Lo necesita MER-04.
+  - **Regla:** `POST /api/v1/orders/{id}/rejection` con `{"reason": "…"}` (obligatorio, máximo 500 caracteres) para `TENANT_OWNER` y `TENANT_STAFF`. Solo desde PAID; en otro estado, 409. Las reglas de cancelación de BM-37 no cambian.
+  - **Contrato:** `OrderRejected.avsc` nuevo, en `order-events`; los demás esquemas no cambian.
+  - **Escritura:** mismo diseño que `acceptance`. `rejection_reason` en la migración V3, separado de `cancellation_reason`. Si la tienda acepta y rechaza a la vez, gana una sola operación.
+  - **Lectura:** estado `REJECTED`, `rejectionReason` y `rejectedAt` (migración V2), también como filtro `status=REJECTED`.
+  - **Despliegue gradual:** `order-query-service` va antes que `order-command-service`, porque la versión anterior saltaría `OrderRejected` (ADR-003). QA y PROD se crean de cero, así que hoy no les afecta.
+  - **Kong no cambia:** la ruta de lectura solo admite `GET` y el resto de métodos llega a `order-command-service`.
+  - **Validación local:** `nx affected -t lint test integration-test build --base=origin/qa` en verde (8 proyectos):
+    - `order-command-service`: 319 pruebas unitarias y 22 de integración; cobertura de líneas de `domain` 93,4 % (198/212).
+    - `order-query-service`: 231 unitarias y 17 de integración; `domain` 100 % (207/207).
+    - `auth-tenant-service`: 142 unitarias y 15 de integración. `fleet-dispatch-engine`: unitarias y las 5 de integración. Sin cambios en su código.
+    - `e2e-tests`: 55 pruebas de los helpers.
+  - **E2E contra Compose** (imágenes reconstruidas, proyecto `bm38` aparte): 6/6, con el caso nuevo (f).
+  - `docs/ux/README.md`: MER-04 pasa de Conflicto a Incompleto; faltan marcar productos agotados y el reembolso. Totales: 6 cubiertas, 61 incompletas y 17 en conflicto.
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---

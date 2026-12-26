@@ -1,6 +1,7 @@
 package ec.barriomarket.order.it;
 
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
+import ec.barriomarket.order.events.v1.OrderRejected;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +16,10 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -22,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * (d) REST create -> payment-confirmation -> acceptance -> ready ends with the event in Kafka, with the
  * identity headers that Kong sets from the access token: RBAC (403) and tenant isolation (404).
  * Cancellation has its own test: ownership (404) and status (409) for customers and the owner.
+ * So does rejection: a paid order only, and never together with an acceptance.
  */
 class OrderFlowIT extends AbstractIntegrationTest {
 
@@ -150,6 +156,102 @@ class OrderFlowIT extends AbstractIntegrationTest {
         // (d) The owner can still cancel it
         assertThat(cancel(owner, orderOfB).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertStored(orderOfB, "CANCELLED", 3, 1);
+    }
+
+    @Test
+    void staffRejectsAPaidOrderAndTheReasonReachesKafka() {
+        RestClient staff = clientAs("staff-rest", "TENANT_STAFF");
+        RestClient owner = clientAs(OWNER, "TENANT_OWNER");
+        String orderId = createOrder();
+        String body = "{\"reason\": \"Out of stock\"}";
+
+        // Not paid yet
+        assertThat(post(staff, orderId, "rejection", body)).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(post(owner, orderId, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+
+        // Another tenant does not see the order, and a customer may not reject it
+        assertThat(staff.post().uri("/{id}/rejection", orderId)
+                .headers(h -> h.set("X-Tenant-Id", "tenant-other"))
+                .contentType(MediaType.APPLICATION_JSON).body(body)
+                .retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(post(clientAs(CUSTOMER, "CUSTOMER"), orderId, "rejection", body)).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(column(orderId, "status")).isEqualTo("PAID");
+
+        assertThat(post(staff, orderId, "rejection", body)).isEqualTo(HttpStatus.NO_CONTENT);
+
+        assertThat(column(orderId, "status")).isEqualTo("REJECTED");
+        assertThat(column(orderId, "version")).isEqualTo("2");
+        assertThat(column(orderId, "rejection_reason")).isEqualTo("Out of stock");
+        assertThat(column(orderId, "cancellation_reason")).isNull();
+
+        // REJECTED is final
+        assertThat(post(owner, orderId, "acceptance", null)).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(post(staff, orderId, "rejection", body)).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(cancel(owner, orderId).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        ConsumerRecord<String, Object> record = KafkaTestConsumer.await(bootstrapServers(), registryUrl(),
+                        "order-events",
+                        r -> r.value() instanceof OrderRejected e && e.getOrderId().equals(orderId),
+                        Duration.ofSeconds(30))
+                .orElseThrow(() -> new AssertionError("OrderRejected not received"));
+        assertThat(record.key()).isEqualTo(TENANT);
+        assertThat(KafkaTestConsumer.header(record, "eventType")).isEqualTo("OrderRejected");
+        OrderRejected event = (OrderRejected) record.value();
+        assertThat(event.getTenantId()).isEqualTo(TENANT);
+        assertThat(event.getOrderVersion()).isEqualTo(2);
+        assertThat(event.getReason()).isEqualTo("Out of stock");
+    }
+
+    @Test
+    void onlyOneOfASimultaneousAcceptanceAndRejectionWins() throws Exception {
+        RestClient owner = clientAs(OWNER, "TENANT_OWNER");
+        RestClient staff = clientAs("staff-rest", "TENANT_STAFF");
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            for (int i = 0; i < 10; i++) {
+                String orderId = createOrder();
+                assertThat(post(owner, orderId, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+                CyclicBarrier start = new CyclicBarrier(2);
+                Future<HttpStatus> acceptance = pool.submit(() -> {
+                    start.await();
+                    return post(owner, orderId, "acceptance", null);
+                });
+                Future<HttpStatus> rejection = pool.submit(() -> {
+                    start.await();
+                    return post(staff, orderId, "rejection", "{\"reason\": \"Out of stock\"}");
+                });
+
+                assertThat(new HttpStatus[] {acceptance.get(), rejection.get()})
+                        .containsExactlyInAnyOrder(HttpStatus.NO_CONTENT, HttpStatus.CONFLICT);
+                boolean accepted = acceptance.get() == HttpStatus.NO_CONTENT;
+                assertThat(column(orderId, "status")).isEqualTo(accepted ? "ACCEPTED" : "REJECTED");
+                assertThat(column(orderId, "version")).isEqualTo("2");
+                assertThat(jdbc.sql("""
+                                SELECT event_type FROM outbox_events
+                                WHERE aggregate_id = :id AND event_type IN ('OrderAccepted', 'OrderRejected')
+                                """).param("id", UUID.fromString(orderId)).query(String.class).list())
+                        .containsExactly(accepted ? "OrderAccepted" : "OrderRejected");
+            }
+        }
+    }
+
+    private String createOrder() {
+        return (String) clientAs(CUSTOMER, "CUSTOMER").post().contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {
+                          "lines": [{"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 1}],
+                          "deliveryFee": 1.50,
+                          "discount": 0.00,
+                          "pickup": {"lat": -0.2105, "lon": -78.4910},
+                          "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "lat": -0.1765, "lon": -78.4790}
+                        }
+                        """)
+                .retrieve().toEntity(Map.class).getBody().get("orderId");
+    }
+
+    /** The value as text; null for a NULL column (JdbcClient.single() does not allow it). */
+    private String column(String orderId, String name) {
+        return jdbc.sql("SELECT " + name + "::text FROM orders WHERE id = :id").param("id", UUID.fromString(orderId))
+                .query((rs, row) -> rs.getString(1)).list().getFirst();
     }
 
     private RestClient clientAs(String userId, String groups) {

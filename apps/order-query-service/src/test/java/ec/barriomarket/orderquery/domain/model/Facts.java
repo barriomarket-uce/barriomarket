@@ -5,6 +5,7 @@ import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCancelledFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCreatedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderPaidFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderReadyForPickupFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderRejectedFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.CourierAssignedFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.DispatchFailedFact;
 
@@ -46,6 +47,11 @@ public final class Facts {
 
     public static OrderCancelledFact cancelled(long version) {
         return new OrderCancelledFact(version, T0.plusSeconds(4), "customer changed their mind");
+    }
+
+    /** A rejection always follows PAID (version 1), so its version is 2. */
+    public static OrderRejectedFact rejected() {
+        return new OrderRejectedFact(2, T0.plusSeconds(7), "out of stock");
     }
 
     public static CourierAssignedFact assigned() {

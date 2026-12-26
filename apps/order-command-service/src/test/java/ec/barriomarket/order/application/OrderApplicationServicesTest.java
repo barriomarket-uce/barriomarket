@@ -5,6 +5,8 @@ import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
+import ec.barriomarket.order.domain.event.OrderRejected;
+import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
@@ -22,6 +24,7 @@ import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
 import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.RecordTenantStatusCommand;
+import ec.barriomarket.order.ports.in.RejectOrderCommand;
 import ec.barriomarket.order.ports.out.OrderCommandApplied;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +48,7 @@ class OrderApplicationServicesTest {
     private CreateOrderService create;
     private ConfirmPaymentService pay;
     private AcceptOrderService accept;
+    private RejectOrderService reject;
     private MarkOrderReadyService ready;
     private CancelOrderService cancel;
 
@@ -58,6 +62,7 @@ class OrderApplicationServicesTest {
                 clock);
         pay = new ConfirmPaymentService(repository, publisher, commandLog, clock);
         accept = new AcceptOrderService(repository, publisher, commandLog, clock);
+        reject = new RejectOrderService(repository, publisher, commandLog, clock);
         ready = new MarkOrderReadyService(repository, publisher, commandLog, clock);
         cancel = new CancelOrderService(repository, publisher, commandLog, clock);
     }
@@ -155,9 +160,66 @@ class OrderApplicationServicesTest {
                 InvalidOrderTransitionException.class);
     }
 
-    private OrderId createAcceptedOrder() {
+    @Test
+    void rejectionStoresPublishesAndLogs() {
+        OrderId id = createPaidOrder();
+
+        reject.reject(new RejectOrderCommand(id, TENANT, "Out of stock"));
+
+        Order.Snapshot stored = repository.stored(id);
+        assertThat(stored.status()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(stored.version()).isEqualTo(2);
+        assertThat(stored.rejectionReason()).isEqualTo("Out of stock");
+        assertThat(stored.cancellationReason()).isNull();
+        assertThat(publisher.events).hasSize(3);
+        assertThat(publisher.events.getLast()).isInstanceOfSatisfying(OrderRejected.class, e -> {
+            assertThat(e.orderId()).isEqualTo(id);
+            assertThat(e.orderVersion()).isEqualTo(2);
+            assertThat(e.occurredAt()).isEqualTo(NOW);
+            assertThat(e.reason()).isEqualTo("Out of stock");
+        });
+        assertThat(commandLog.applied.getLast()).isEqualTo(new OrderCommandApplied("RejectOrder", id, TENANT,
+                OrderStatus.PAID, OrderStatus.REJECTED, 2L));
+    }
+
+    @Test
+    void anOrderThatIsNotPaidCannotBeRejected() {
+        assertRejectionChangesNothing(createOrder(), TENANT, "Out of stock", InvalidOrderTransitionException.class);
+        assertRejectionChangesNothing(createAcceptedOrder(), TENANT, "Out of stock",
+                InvalidOrderTransitionException.class);
+    }
+
+    @Test
+    void thePaidOrderOfAnotherTenantIsNotFoundForRejection() {
+        assertRejectionChangesNothing(createPaidOrder(), "tenant-2", "Out of stock", OrderNotFoundException.class);
+    }
+
+    @Test
+    void aRejectionWithoutReasonChangesNothing() {
+        assertRejectionChangesNothing(createPaidOrder(), TENANT, " ", InvalidOrderException.class);
+    }
+
+    private void assertRejectionChangesNothing(OrderId id, String tenant, String reason,
+                                               Class<? extends Exception> expected) {
+        Order.Snapshot stored = repository.stored(id);
+        int published = publisher.events.size();
+        int logged = commandLog.applied.size();
+
+        assertThatThrownBy(() -> reject.reject(new RejectOrderCommand(id, tenant, reason))).isInstanceOf(expected);
+
+        assertThat(repository.stored(id)).isEqualTo(stored);
+        assertThat(publisher.events).hasSize(published);
+        assertThat(commandLog.applied).hasSize(logged);
+    }
+
+    private OrderId createPaidOrder() {
         OrderId id = createOrder();
         pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        return id;
+    }
+
+    private OrderId createAcceptedOrder() {
+        OrderId id = createPaidOrder();
         accept.accept(new AcceptOrderCommand(id, TENANT));
         return id;
     }

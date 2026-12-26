@@ -38,6 +38,7 @@ paths:
           - READY_FOR_PICKUP
           - ASSIGNED
           - CANCELLED
+          - REJECTED
       - description: Created at or after this instant (ISO-8601)
         in: query
         name: from
@@ -302,6 +303,12 @@ components:
         readyAt:
           type: string
           format: date-time
+        rejectedAt:
+          type: string
+          format: date-time
+        rejectionReason:
+          type: string
+          description: Why the merchant rejected the order; null unless REJECTED
         status:
           type: string
           description: ASSIGNED once a courier accepted a READY_FOR_PICKUP order
@@ -312,6 +319,7 @@ components:
           - READY_FOR_PICKUP
           - ASSIGNED
           - CANCELLED
+          - REJECTED
         tenantId:
           type: string
         total:

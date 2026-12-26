@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static ec.barriomarket.orderquery.it.EventsTestProducer.FLEET_EVENTS;
@@ -111,6 +112,24 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
 
         assertThat(response.body().path("status").asText()).isEqualTo("CANCELLED");
         assertThat(response.body().path("cancellationReason").asText()).isEqualTo("changed my mind");
+    }
+
+    @Test
+    void theCustomerReadsWhyTheMerchantRejectedTheirOrder() {
+        events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", t0));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.paid(orderId, tenant, t0.plusSeconds(1)));
+        events.send(ORDER_EVENTS, tenant, AvroEvents.rejected(orderId, tenant, t0.plusSeconds(2)));
+
+        OrderApi.Response response = api.await(path(), tenant, "customer-1", "CUSTOMER", hasStatus("REJECTED"), WAIT);
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.body().path("status").asText()).isEqualTo("REJECTED");
+        assertThat(response.body().path("orderVersion").asLong()).isEqualTo(2);
+        assertThat(response.body().path("rejectionReason").asText()).isEqualTo("out of stock");
+        assertThat(Instant.parse(response.body().path("rejectedAt").asText()))
+                .isEqualTo(t0.plusSeconds(2).truncatedTo(ChronoUnit.MILLIS));
+        assertThat(response.body().path("cancellationReason").isNull()).isTrue();
+        assertThat(api.get(path(), tenant, "customer-2", "CUSTOMER").status()).isEqualTo(404);
     }
 
     @Test

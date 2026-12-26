@@ -6,6 +6,7 @@ import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCancelledFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderCreatedFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderPaidFact;
 import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderReadyForPickupFact;
+import ec.barriomarket.orderquery.domain.fact.OrderFact.OrderRejectedFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.CourierAssignedFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.DispatchFailedFact;
 import ec.barriomarket.orderquery.domain.model.GeoPoint;
@@ -50,6 +51,8 @@ class ProjectionEventMapperTest {
                 new GeoPoint(-0.1807, -78.4678), new GeoPoint(-0.19, -78.48)));
         assertThat(map(AvroEvents.cancelled("o", "t", 2, AT)).fact())
                 .isEqualTo(new OrderCancelledFact(2, AT, "changed my mind"));
+        assertThat(map(AvroEvents.rejected("o", "t", AT)).fact())
+                .isEqualTo(new OrderRejectedFact(2, AT, "out of stock"));
     }
 
     @Test

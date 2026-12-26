@@ -6,9 +6,10 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Projects the order side: order-events (OrderCreated, OrderPaid, OrderAccepted, OrderCancelled) and
- * order-ready-topic (OrderReadyForPickup), both published by order-command-service. The group reads
- * from the earliest offset, so a new deployment rebuilds the read model from the retained events.
+ * Projects the order side: order-events (OrderCreated, OrderPaid, OrderAccepted, OrderCancelled,
+ * OrderRejected) and order-ready-topic (OrderReadyForPickup), both published by
+ * order-command-service. The group reads from the earliest offset, so a new deployment rebuilds the
+ * read model from the retained events.
  */
 @Component
 public class OrderEventsListener {

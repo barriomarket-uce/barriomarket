@@ -8,6 +8,7 @@ import ec.barriomarket.order.events.v1.OrderCreated;
 import ec.barriomarket.order.events.v1.OrderLineItem;
 import ec.barriomarket.order.events.v1.OrderPaid;
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
+import ec.barriomarket.order.events.v1.OrderRejected;
 
 import java.time.Instant;
 import java.util.List;
@@ -51,6 +52,11 @@ public final class AvroEvents {
         return OrderCancelled.newBuilder().setEventId(UUID.randomUUID().toString()).setOrderId(orderId)
                 .setTenantId(tenantId).setOrderVersion(version).setOccurredAt(at).setPreviousStatus("PAID")
                 .setReason("changed my mind").build();
+    }
+
+    public static OrderRejected rejected(String orderId, String tenantId, Instant at) {
+        return OrderRejected.newBuilder().setEventId(UUID.randomUUID().toString()).setOrderId(orderId)
+                .setTenantId(tenantId).setOrderVersion(2).setOccurredAt(at).setReason("out of stock").build();
     }
 
     public static CourierAssigned courierAssigned(String orderId, String tenantId, String courierId, Instant at) {

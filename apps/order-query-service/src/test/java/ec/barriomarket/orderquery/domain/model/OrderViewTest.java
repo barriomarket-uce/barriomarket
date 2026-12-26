@@ -27,6 +27,7 @@ import static ec.barriomarket.orderquery.domain.model.Facts.dispatchFailed;
 import static ec.barriomarket.orderquery.domain.model.Facts.paid;
 import static ec.barriomarket.orderquery.domain.model.Facts.partial;
 import static ec.barriomarket.orderquery.domain.model.Facts.ready;
+import static ec.barriomarket.orderquery.domain.model.Facts.rejected;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class OrderViewTest {
@@ -41,7 +42,15 @@ class OrderViewTest {
 
     /** Every arrival order of the five events of a happy path ends in the same row. */
     static Stream<Arguments> permutationsOfTheHappyPath() {
-        List<ProjectionFact> facts = List.of(created(), paid(), accepted(), ready(), assigned());
+        return permutations(List.of(created(), paid(), accepted(), ready(), assigned()));
+    }
+
+    /** The same for a rejected order, with OrderRejected delivered twice. */
+    static Stream<Arguments> permutationsOfARejection() {
+        return permutations(List.of(created(), paid(), rejected(), rejected()));
+    }
+
+    private static Stream<Arguments> permutations(List<ProjectionFact> facts) {
         List<Arguments> all = new ArrayList<>();
         permute(new ArrayList<>(facts), 0, all);
         return all.stream();
@@ -79,6 +88,25 @@ class OrderViewTest {
         assertThat(s.acceptedAt()).isEqualTo(T0.plusSeconds(2));
         assertThat(s.readyAt()).isEqualTo(T0.plusSeconds(3));
         assertThat(s.assignedAt()).isEqualTo(T0.plusSeconds(5));
+        assertThat(view.isPartial()).isFalse();
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("permutationsOfARejection")
+    void anyArrivalOrderEndsRejectedWithEveryFact(List<ProjectionFact> arrival) {
+        OrderView view = project(arrival);
+
+        OrderView.Snapshot s = view.snapshot();
+        assertThat(s.status()).isEqualTo(ReadStatus.REJECTED);
+        assertThat(s.orderStatus()).isEqualTo(ReadStatus.REJECTED);
+        assertThat(s.orderVersion()).isEqualTo(2);
+        assertThat(s.customerId()).isEqualTo(CUSTOMER);
+        assertThat(s.createdAt()).isEqualTo(T0);
+        assertThat(s.paidAt()).isEqualTo(T0.plusSeconds(1));
+        assertThat(s.rejectedAt()).isEqualTo(T0.plusSeconds(7));
+        assertThat(s.rejectionReason()).isEqualTo("out of stock");
+        assertThat(s.cancelledAt()).isNull();
+        assertThat(s.cancellationReason()).isNull();
         assertThat(view.isPartial()).isFalse();
     }
 
@@ -141,6 +169,39 @@ class OrderViewTest {
             OrderView view = project(List.of(created(), cancelled(1)));
 
             assertThat(view.apply(cancelled(1), NOW)).isFalse();
+        }
+    }
+
+    @Nested
+    class Rejection {
+
+        @Test
+        void aRepeatedRejectionChangesNothing() {
+            OrderView view = project(List.of(created(), paid(), rejected()));
+            OrderView.Snapshot before = view.snapshot();
+
+            assertThat(view.apply(rejected(), NOW.plusSeconds(1))).isFalse();
+
+            assertThat(view.snapshot()).isEqualTo(before);
+        }
+
+        @Test
+        void aLateEventDoesNotUndoARejection() {
+            OrderView view = project(List.of(created(), rejected()));
+
+            assertThat(view.apply(paid(), NOW)).as("only the fact is new").isTrue();
+
+            assertThat(view.status()).isEqualTo(ReadStatus.REJECTED);
+            assertThat(view.snapshot().paidAt()).isEqualTo(T0.plusSeconds(1));
+        }
+
+        @Test
+        void aRejectionBeforeOrderCreatedIsNotVisibleYet() {
+            OrderView view = project(List.of(rejected()));
+
+            assertThat(view.isPartial()).isTrue();
+            assertThat(view.status()).isNull();
+            assertThat(view.snapshot().rejectionReason()).isEqualTo("out of stock");
         }
     }
 
@@ -271,6 +332,20 @@ class OrderViewTest {
             assertThat(failure.failedAt()).isEqualTo(T0.plusSeconds(6));
             assertThat(view.snapshot().tripId()).isEqualTo(TRIP);
         }
+    }
+
+    /** The snapshot is positional: distinct values prove that no neighbouring field is swapped. */
+    @Test
+    void restoreDoesNotMixTheFields() {
+        OrderView.Snapshot snapshot = Snapshots.withEveryFieldDifferent();
+
+        OrderView.Snapshot restored = OrderView.restore(snapshot).snapshot();
+
+        assertThat(restored).isEqualTo(snapshot);
+        assertThat(restored.cancellationReason()).isEqualTo("the cancellation reason");
+        assertThat(restored.rejectionReason()).isEqualTo("the rejection reason");
+        assertThat(restored.cancelledAt()).isEqualTo(Snapshots.CANCELLED_AT);
+        assertThat(restored.rejectedAt()).isEqualTo(Snapshots.REJECTED_AT);
     }
 
     @Test

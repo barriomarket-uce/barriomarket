@@ -42,6 +42,6 @@ final class InMemoryOrderRepository implements OrderRepository {
     private static Order.Snapshot withVersion(Order.Snapshot s, long version) {
         return new Order.Snapshot(s.id(), s.tenantId(), s.customerId(), s.lines(), s.deliveryFee(), s.discount(),
                 s.total(), s.pickup(), s.deliveryAddress(), s.status(), s.paymentReference(),
-                s.cancellationReason(), s.createdAt(), s.updatedAt(), version);
+                s.cancellationReason(), s.rejectionReason(), s.createdAt(), s.updatedAt(), version);
     }
 }

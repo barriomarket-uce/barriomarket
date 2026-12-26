@@ -6,6 +6,7 @@ import ec.barriomarket.orderquery.domain.model.Facts;
 import ec.barriomarket.orderquery.domain.model.ListScope;
 import ec.barriomarket.orderquery.domain.model.OrderView;
 import ec.barriomarket.orderquery.domain.model.ReadStatus;
+import ec.barriomarket.orderquery.domain.model.Snapshots;
 import ec.barriomarket.orderquery.ports.in.OrderFilter;
 import ec.barriomarket.orderquery.ports.in.PageKey;
 import ec.barriomarket.orderquery.ports.out.OrderViewStore;
@@ -75,6 +76,35 @@ class OrderQueryControllerTest {
         List.of(Facts.created(), Facts.paid(), Facts.accepted(), Facts.ready(), Facts.assigned())
                 .forEach(f -> view.apply(f, Facts.T0.plusSeconds(10)));
         return view;
+    }
+
+    @Test
+    void theCustomerReadsWhyTheirOrderWasRejected() throws Exception {
+        OrderView view = Facts.partial();
+        List.of(Facts.created(), Facts.paid(), Facts.rejected())
+                .forEach(f -> view.apply(f, Facts.T0.plusSeconds(10)));
+        when(store.findById(ORDER)).thenReturn(Optional.of(view));
+
+        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), TENANT, CUSTOMER, "CUSTOMER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.rejectionReason").value("out of stock"))
+                .andExpect(jsonPath("$.rejectedAt").value("2026-12-10T12:00:07Z"))
+                .andExpect(jsonPath("$.cancellationReason").isEmpty())
+                .andExpect(jsonPath("$.cancelledAt").isEmpty());
+    }
+
+    @Test
+    void theResponseDoesNotMixTheReasons() throws Exception {
+        OrderView view = OrderView.restore(Snapshots.withEveryFieldDifferent());
+        when(store.findById(ORDER)).thenReturn(Optional.of(view));
+
+        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), "the-tenant", "the-customer", "CUSTOMER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellationReason").value("the cancellation reason"))
+                .andExpect(jsonPath("$.rejectionReason").value("the rejection reason"))
+                .andExpect(jsonPath("$.cancelledAt").value(Snapshots.CANCELLED_AT.toString()))
+                .andExpect(jsonPath("$.rejectedAt").value(Snapshots.REJECTED_AT.toString()));
     }
 
     @Test

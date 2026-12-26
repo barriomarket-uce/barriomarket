@@ -6,6 +6,7 @@ import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
+import ec.barriomarket.order.domain.event.OrderRejected;
 import ec.barriomarket.order.domain.model.GeoPoint;
 import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderFixtures;
@@ -39,7 +40,8 @@ class AvroEventMapperTest {
                 new OrderPaid(UUID.randomUUID(), ORDER, "tenant-1", 1, AT, Money.of("11.00"), null),
                 new OrderAccepted(UUID.randomUUID(), ORDER, "tenant-1", 2, AT),
                 new OrderReadyForPickup(UUID.randomUUID(), ORDER, "tenant-1", 3, AT, OrderFixtures.PICKUP, DROPOFF),
-                new OrderCancelled(UUID.randomUUID(), ORDER, "tenant-1", 4, AT, OrderStatus.ACCEPTED, "Closed early"));
+                new OrderCancelled(UUID.randomUUID(), ORDER, "tenant-1", 4, AT, OrderStatus.ACCEPTED, "Closed early"),
+                new OrderRejected(UUID.randomUUID(), ORDER, "tenant-1", 2, AT, "Sin stock de «maíz»"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -72,6 +74,20 @@ class AvroEventMapperTest {
     }
 
     @Test
+    void mapsTheRejection() {
+        var event = new OrderRejected(UUID.randomUUID(), ORDER, "tenant-9", 2, AT, "Out of stock");
+
+        var record = (ec.barriomarket.order.events.v1.OrderRejected) mapper.toAvro(event);
+
+        assertThat(record.getEventId()).isEqualTo(event.eventId().toString());
+        assertThat(record.getOrderId()).isEqualTo(ORDER.value().toString());
+        assertThat(record.getTenantId()).isEqualTo("tenant-9");
+        assertThat(record.getOrderVersion()).isEqualTo(2L);
+        assertThat(record.getOccurredAt()).isEqualTo(AT);
+        assertThat(record.getReason()).isEqualTo("Out of stock");
+    }
+
+    @Test
     void amountsAreDecimalStringsWithScaleTwo() {
         var created = (ec.barriomarket.order.events.v1.OrderCreated) mapper.toAvro(events().findFirst().orElseThrow());
         assertThat(created.getTotal()).isEqualTo("11.00");
@@ -83,7 +99,7 @@ class AvroEventMapperTest {
     void routesReadyForPickupToItsOwnTopic() {
         assertThat(events().map(OutboxTopics::topicFor))
                 .containsExactly("order-events", "order-events", "order-events", "order-events",
-                        "order-ready-topic", "order-events");
+                        "order-ready-topic", "order-events", "order-events");
     }
 
     @Test

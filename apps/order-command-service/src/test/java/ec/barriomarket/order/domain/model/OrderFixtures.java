@@ -34,7 +34,15 @@ public final class OrderFixtures {
         Order created = newOrder();
         Order.Snapshot s = created.snapshot();
         return Order.rehydrate(new Order.Snapshot(s.id(), s.tenantId(), s.customerId(), s.lines(), s.deliveryFee(),
-                s.discount(), s.total(), s.pickup(), s.deliveryAddress(), status, null, null, s.createdAt(),
-                s.updatedAt(), version));
+                s.discount(), s.total(), s.pickup(), s.deliveryAddress(), status, null, null, null,
+                s.createdAt(), s.updatedAt(), version));
+    }
+
+    /** Every nullable field set to a different value (not a reachable state), to catch swapped fields. */
+    public static Order.Snapshot snapshotWithBothReasons() {
+        Order.Snapshot s = newOrder().snapshot();
+        return new Order.Snapshot(s.id(), s.tenantId(), s.customerId(), s.lines(), s.deliveryFee(), s.discount(),
+                s.total(), s.pickup(), s.deliveryAddress(), OrderStatus.REJECTED, "PAY-1", "the cancellation reason",
+                "the rejection reason", NOW, NOW.plusSeconds(60), 0L);
     }
 }

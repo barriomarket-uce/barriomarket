@@ -58,4 +58,11 @@ public sealed interface OrderFact extends ProjectionFact {
             Objects.requireNonNull(reason, "reason");
         }
     }
+
+    record OrderRejectedFact(long orderVersion, Instant occurredAt, String reason) implements OrderFact {
+        public OrderRejectedFact {
+            Objects.requireNonNull(occurredAt, "occurredAt");
+            Objects.requireNonNull(reason, "reason");
+        }
+    }
 }

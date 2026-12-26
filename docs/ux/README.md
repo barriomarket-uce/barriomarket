@@ -20,12 +20,12 @@ Cuando el material y este documento se contradicen, vale este documento. Cuando 
 | # | Tema | Cómo está hoy | Qué pide el diseño | Decisión | Estado |
 |---|---|---|---|---|---|
 | 1 | Cliente y tiendas | El token del cliente trae una sola tienda (`tenant_id`). Sin ella no puede pedir ni ver pedidos. | Comprar en varias tiendas. | Una sola tienda por ahora. Con el catálogo (H4), el cliente indica la tienda en cada pedido y consulta sus pedidos por su propio id. | Acordado; el diseño de H4 está propuesto |
-| 2 | Estados del pedido | CREATED, PAID, ACCEPTED, READY_FOR_PICKUP y CANCELLED se alcanzan por API; ASSIGNED se deriva en la lectura. | Pendiente, Preparando, Listo, En camino, Entregado, Rechazado. | Agregar REJECTED (BM-38), IN_TRANSIT y DELIVERED (BM-44). En pantalla, PAID es "Pendiente" y ACCEPTED es "Preparando". | Acordado; los nombres en pantalla están propuestos |
+| 2 | Estados del pedido | CREATED, PAID, ACCEPTED, READY_FOR_PICKUP, CANCELLED y REJECTED se alcanzan por API; ASSIGNED se deriva en la lectura. | Pendiente, Preparando, Listo, En camino, Entregado, Rechazado. | Agregar REJECTED (BM-38), IN_TRANSIT y DELIVERED (BM-44). En pantalla, PAID es "Pendiente" y ACCEPTED es "Preparando". | Acordado; los nombres en pantalla están propuestos |
 | 3 | Seguimiento por WebSocket | Kong solo lee el token de la cabecera `Authorization`, y un navegador no puede enviarla al abrir un WebSocket. | Mapa en vivo en la web. | Ticket de un solo uso y corta duración (BM-46). | Acordado |
 | 4 | Registro | Altas y recuperación de contraseña solo por administrador. | Registro libre de clientes, repartidores y comercios. | Usuarios de demostración ahora; más adelante, abierto solo a clientes. CUR-01, MER-01 y ADM-04 pasan a P2. | Acordado; el cambio a P2 está propuesto |
 | 5 | Efectivo | Un pedido se acepta solo si ya está pagado. | Pago contra entrega en P0. | "Próximamente", hasta que exista payment-service. | Acordado |
 | 6 | Cancelación | Cliente: solo sus pedidos, en CREATED o PAID. Dueño: cualquier pedido de su tienda hasta antes de IN_TRANSIT. Sin reembolso. | ZIP: antes de preparar. Figma: también "En camino". | Cliente: solo sus pedidos y hasta que la tienda acepte. Dueño: hasta antes de IN_TRANSIT (BM-37). Reembolso completo cuando haya pagos. | Acordado; el reembolso está propuesto |
-| 7 | Rechazo por el cajero | TENANT_STAFF acepta, pero no puede cancelar. | El cajero rechaza pedidos. | Puede rechazar pedidos nuevos, no cancelar los aceptados (BM-38). | Acordado |
+| 7 | Rechazo por el cajero | TENANT_STAFF acepta y rechaza pedidos PAID, con motivo obligatorio; no puede cancelar. | El cajero rechaza pedidos. | Puede rechazar pedidos nuevos, no cancelar los aceptados (BM-38). | Acordado |
 | 8 | Oferta al repartidor | 20 s y ubicación exacta del cliente. | 15 s en el ZIP y solo el barrio hasta aceptar. | Mantener 20 s. Agregar tienda, barrio y tarifa; enviar la ubicación exacta después de aceptar. Quitar `dropoff` de la oferta rompe el contrato actual, donde es obligatorio: exige un tópico versionado (`v2/…`). | Propuesto |
 | 9 | App del repartidor | MQTT solo dentro del clúster, con un usuario compartido. | Teléfonos conectados desde la calle. | Exponerlo con credenciales por repartidor. Hasta entonces, el simulador. | Propuesto |
 | 10 | BFF | `bff-graphql` no existe. | Todas las lecturas pasan por el BFF. | REST por Kong ahora; el BFF después (ADR-015). | Acordado |
@@ -47,18 +47,18 @@ Las piezas que no aparecen se ubican cuando se construya su servicio.
 
 ## Cobertura por app
 
-La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
+La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-37 (cancelación) y BM-38 (rechazo). Cubierto: funciona con lo que hay o no necesita backend. Incompleto: falta una parte o todo el servicio, sin contradecir lo decidido. Conflicto: el diseño contradice un contrato, una regla o un ADR.
 
 | App | Cubierto | Incompleto | Conflicto | Total |
 |---|---|---|---|---|
 | Compartidas | 2 | 0 | 6 | 8 |
 | Cliente | 2 | 21 | 4 | 27 |
 | Repartidor | 1 | 10 | 3 | 14 |
-| Comercio | 1 | 15 | 4 | 20 |
+| Comercio | 1 | 16 | 3 | 20 |
 | Administrador | 0 | 14 | 1 | 15 |
-| **Total** | **6** | **60** | **18** | **84** |
+| **Total** | **6** | **61** | **17** | **84** |
 
-De las 60 incompletas, 41 no tienen hoy ningún endpoint. De las 26 piezas P0, 2 están cubiertas, 18 incompletas y 6 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
+De las 61 incompletas, 41 no tienen hoy ningún endpoint. De las 26 piezas P0, 2 están cubiertas, 19 incompletas y 5 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
 
 Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mismo PR.
 
@@ -131,9 +131,9 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 | Pantalla | Servicio | Endpoint que existe hoy | Estado | Qué falta o choca |
 |---|---|---|---|---|
 | MER-01 · Alta del comercio (asistente) · P1 | auth-tenant, billing, catalog, n8n | `POST /tenants` (solo GLOBAL_ADMIN) | Conflicto | El comercio no puede registrarse solo. ZIP y Figma muestran pasos distintos. |
-| MER-02 · Pedidos en vivo · P0 | order-query, order-command | `GET /orders`, `POST …/acceptance`, `…/ready` | Incompleto | WS de pedidos nuevos, pausar tienda, nombre del cliente, número corto. PREPARING no es alcanzable. |
-| MER-03 · Detalle de pedido (panel) · P0 | order-query, order-command | `GET /orders/{id}`, `…/acceptance`, `…/ready` | Incompleto | Cliente, teléfono, dirección escrita, método de pago y opciones no están en la respuesta. |
-| MER-04 · Rechazar pedido (modal) · P0 | order-command, catalog | `POST …/cancellation` (sin TENANT_STAFF) | Conflicto | REJECTED existe en el dominio pero ningún endpoint lo usa. El ZIP deja rechazar al cajero; ADR-014 no le permite cancelar. |
+| MER-02 · Pedidos en vivo · P0 | order-query, order-command | `GET /orders`, `POST …/acceptance`, `…/rejection`, `…/ready` | Incompleto | WS de pedidos nuevos, pausar tienda, nombre del cliente, número corto. PREPARING no es alcanzable. |
+| MER-03 · Detalle de pedido (panel) · P0 | order-query, order-command | `GET /orders/{id}`, `…/acceptance`, `…/rejection`, `…/ready` | Incompleto | Cliente, teléfono, dirección escrita, método de pago y opciones no están en la respuesta. |
+| MER-04 · Rechazar pedido (modal) · P0 | order-command, catalog | `POST /orders/{id}/rejection` | Incompleto | Marcar productos agotados (catálogo) y reembolso (payment-service). El rechazo ya funciona para los dos roles, solo con el pedido en PAID (decisión 7), y el cliente lee el motivo. |
 | MER-05 · Ajustar tiempo de preparación (modal) · P1 | order-command | — | Incompleto | PREPARING, tiempo estimado y evento `PrepTimeChanged`. |
 | MER-06 · Ticket e impresora · P1 | Local (Electron) | Datos de `GET /orders/{id}` | Cubierto | Impresión ESC/POS local. El nombre del cliente depende de MER-03. |
 | MER-07 · Historial de pedidos · P1 | order-query | `GET /orders` (estado, fechas, paginación) | Incompleto | Buscar por cliente o producto, columnas de pago y factura, CSV. |

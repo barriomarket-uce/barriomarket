@@ -6,6 +6,7 @@ import ec.barriomarket.order.domain.event.OrderCancelled;
 import ec.barriomarket.order.domain.event.OrderCreated;
 import ec.barriomarket.order.domain.event.OrderPaid;
 import ec.barriomarket.order.domain.event.OrderReadyForPickup;
+import ec.barriomarket.order.domain.event.OrderRejected;
 import ec.barriomarket.order.events.v1.OrderLineItem;
 import ec.barriomarket.shared.outbox.AvroJsonCodec;
 import ec.barriomarket.shared.outbox.OutboxPayloadCodec;
@@ -25,7 +26,8 @@ public final class AvroEventMapper implements OutboxPayloadCodec {
             "OrderPaid", ec.barriomarket.order.events.v1.OrderPaid.class,
             "OrderAccepted", ec.barriomarket.order.events.v1.OrderAccepted.class,
             "OrderReadyForPickup", ec.barriomarket.order.events.v1.OrderReadyForPickup.class,
-            "OrderCancelled", ec.barriomarket.order.events.v1.OrderCancelled.class));
+            "OrderCancelled", ec.barriomarket.order.events.v1.OrderCancelled.class,
+            "OrderRejected", ec.barriomarket.order.events.v1.OrderRejected.class));
 
     /** Event type stored in the outbox: the Avro record name. */
     public String eventType(DomainEvent event) {
@@ -72,6 +74,11 @@ public final class AvroEventMapper implements OutboxPayloadCodec {
                     .setEventId(eventId).setOrderId(orderId).setTenantId(e.tenantId())
                     .setOrderVersion(e.orderVersion()).setOccurredAt(e.occurredAt())
                     .setPreviousStatus(e.previousStatus().name())
+                    .setReason(e.reason())
+                    .build();
+            case OrderRejected e -> ec.barriomarket.order.events.v1.OrderRejected.newBuilder()
+                    .setEventId(eventId).setOrderId(orderId).setTenantId(e.tenantId())
+                    .setOrderVersion(e.orderVersion()).setOccurredAt(e.occurredAt())
                     .setReason(e.reason())
                     .build();
         };
