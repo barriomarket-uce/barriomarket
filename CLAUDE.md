@@ -78,6 +78,11 @@ Vigente mientras el profesor no aprueba PRs (vacaciones de Navidad y Año Nuevo)
 8. **Promoción en enero:** un PR por slice, en orden de NN, `main` ← `release/NN-…`, con "Create a merge commit". El siguiente se abre después de mergear el anterior. Tras mergear el último slice de cada hito: `git diff origin/main prod-rc/NN -- . ':!docs'` debe salir vacío. Las ramas ya promovidas pueden borrarse; los tags quedan como registro. Para borrarlas hay que desactivar un momento el ruleset `Freeze release branches`.
 9. **Fin del período:** cuando se promueva el último slice, se borra esta sección y PROD vuelve a desplegar `main`.
 
+## Diseño de las pantallas
+
+- Cada pantalla parte de `docs/ux/propuesta` (prototipo, especificación, componentes y tokens). Antes de darla por terminada se compara con el prototipo a 390×844 y, en escritorio, con lo que indica la especificación.
+- Solo se aparta del diseño por el contrato de la API, una decisión de `docs/ux/README.md`, accesibilidad o una función sin servicio. Cada diferencia va en el PR con su motivo.
+
 ## Al cerrar cada paso
 
 1. Ejecutar `npx nx affected -t lint test integration-test build` y que pase (las pruebas de integración usan Testcontainers y necesitan Docker en marcha).

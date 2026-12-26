@@ -36,6 +36,44 @@ const PATHS = {
       <path d="M16.5 16.5L21 21" />
     </>
   ),
+  store: (
+    <>
+      <path d="M3 9l2-5h14l2 5M4 9v11h16V9M3 9h18" />
+      <path d="M9 20v-6h6v6" />
+    </>
+  ),
+  bag: (
+    <>
+      <path d="M5 8h14l-1 12H6z" />
+      <path d="M9 8a3 3 0 016 0" />
+    </>
+  ),
+  pin: (
+    <>
+      <path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z" />
+      <circle cx="12" cy="10" r="2.5" />
+    </>
+  ),
+  card: (
+    <>
+      <rect x="3" y="6" width="18" height="13" rx="2" />
+      <path d="M3 10h18" />
+    </>
+  ),
+  cash: (
+    <>
+      <rect x="2" y="6" width="20" height="12" rx="2" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  logout: <path d="M15 4h4v16h-4M10 17l5-5-5-5M15 12H3" />,
+  back: <path d="M15 6l-6 6 6 6" />,
+  forward: <path d="M9 6l6 6-6 6" />,
+  down: <path d="M6 9l6 6 6-6" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M5 12h14" />,
+  check: <path d="M5 12l5 5 9-10" />,
 };
 
 export type IconName = keyof typeof PATHS;

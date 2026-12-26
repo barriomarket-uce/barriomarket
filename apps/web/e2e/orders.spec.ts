@@ -1,0 +1,81 @@
+import { asStore, cancelButton, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder } from './customer';
+import { expect, test } from './fixtures';
+
+test('the store confirms the payment and accepts, and the screen changes by itself', async ({ page }) => {
+  const id = await placeOrder(page);
+  await expect(cancelButton(page)).toBeVisible();
+  await asStore(id, 'pay');
+  await expect(page.getByRole('heading', { name: 'Esperando que la tienda acepte' })).toBeVisible(NEXT_READ);
+  await asStore(id, 'accept');
+  await expect(page.getByText('Preparando', { exact: true })).toBeVisible(NEXT_READ);
+  await expect(cancelButton(page)).toHaveCount(0);
+  await expect(page.locator('[aria-live=polite]').getByText('Tu pedido cambió: Preparando')).toHaveCount(1);
+  await expect(page.getByRole('listitem').filter({ hasText: 'La tienda aceptó' })).toBeVisible();
+});
+
+test('a customer cancels an order and finds it in "Anteriores"', async ({ page }) => {
+  const id = await placeOrder(page);
+  await cancelButton(page).click();
+  const dialog = page.getByRole('dialog', { name: '¿Cancelar tu pedido?' });
+  await dialog.getByRole('button', { name: 'Me equivoqué' }).click();
+  await dialog.getByRole('button', { name: 'Cancelar pedido' }).click();
+  await expect(page.getByText('Pedido cancelado: Me equivoqué')).toBeVisible(NEXT_READ);
+  await page.getByRole('link', { name: 'Volver' }).click();
+  const past = page.getByRole('region', { name: 'Anteriores' }).getByRole('listitem').filter({ hasText: `#${id.slice(0, 8)}` });
+  await expect(past).toContainText('Cancelado');
+});
+
+test('the store rejects, and the customer reads the reason', async ({ page }) => {
+  const id = await placeOrder(page);
+  await asStore(id, 'pay', ['reject', 'Se nos acabó la harina']);
+  await expect(page.getByText('La tienda rechazó tu pedido: Se nos acabó la harina')).toBeVisible(NEXT_READ);
+  await expect(page.getByText('Rechazado', { exact: true }).first()).toBeVisible();
+});
+
+test('the store accepts while the cancel dialog is open: 409 with its message', async ({ page }) => {
+  const id = await placeOrder(page);
+  await asStore(id, 'pay');
+  await expect(page.getByRole('heading', { name: 'Esperando que la tienda acepte' })).toBeVisible(NEXT_READ);
+  await cancelButton(page).click();
+  const dialog = page.getByRole('dialog', { name: '¿Cancelar tu pedido?' });
+
+  // The page does not learn of the acceptance by its own reads until the 409 arrives
+  let release: () => void = () => undefined;
+  const refused = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/v1/orders/${id}`, async (route) => {
+    await refused;
+    await route.continue().catch(() => undefined);
+  });
+  await asStore(id, 'accept');
+  const answer = page.waitForResponse((response) => response.url().endsWith('/cancellation'));
+  await dialog.getByRole('button', { name: 'Cancelar pedido' }).click();
+  expect((await answer).status()).toBe(409);
+  release();
+  await expect(dialog.getByText('La tienda ya aceptó tu pedido y no se puede cancelar.')).toBeVisible(NEXT_READ);
+  await expect(dialog.getByRole('button', { name: 'Cancelar pedido' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Volver' }).click();
+  await expect(page.getByText('Preparando', { exact: true })).toBeVisible();
+});
+
+test('a reload keeps the order', async ({ page }) => {
+  const id = await placeOrder(page);
+  await page.reload();
+  await expect(page).toHaveURL(`/cliente/pedido?id=${id}`);
+  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
+});
+
+test('an id that is not one, or the order of another customer, is not found', async ({ page }) => {
+  await openStore(page);
+  const notFound = page.getByRole('heading', { name: 'No encontramos este pedido' });
+  const reads: string[] = [];
+  page.on('request', (request) => request.url().includes('/api/v1/orders/') && reads.push(request.url()));
+  for (const id of ['7', '../tenants']) {
+    await page.goto(`/cliente/pedido?id=${encodeURIComponent(id)}`);
+    await expect(notFound).toBeVisible();
+  }
+  expect(reads).toEqual([]);
+  await page.goto(`/cliente/pedido?id=${await orderOfAnotherCustomer(page)}`);
+  await expect(notFound).toBeVisible(NEXT_READ);
+  await page.getByRole('link', { name: 'Ver mis pedidos' }).click();
+  await expect(page).toHaveURL('/cliente/pedidos');
+});

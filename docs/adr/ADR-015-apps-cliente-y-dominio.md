@@ -66,6 +66,13 @@
 - **Servidor:** la web usa la dirección de su propia página. La pantalla "Servidor" solo existe en `next dev`; el build falla si aparece.
 - **Riesgo mientras no haya HTTPS:** la contraseña viaja cifrada hasta Cognito, pero la página y el access token hacia Kong van en claro. Solo se usan usuarios de demostración.
 
+## Implementación (BM-42)
+
+- **Catálogo de demostración** dentro de la app: una tienda, 12 productos y 3 direcciones, con un aviso visible. Se reemplaza cuando exista `catalog-service` (H4). Los precios los envía la app; una vez creado el pedido, los totales son los del servidor.
+- **Consulta periódica del estado:** la app lee `GET /orders/{id}` cada 5 s mientras la pantalla está visible y el pedido sigue abierto; si falla, espera 10, 20 y 30 s. Descarta solo una `orderVersion` menor: ASSIGNED se deriva en la lectura y no la sube, así que con la misma versión vale siempre la última respuesta. El WebSocket queda para el mapa (BM-48).
+- **Crear un pedido no es idempotente:** `POST /orders` no tiene `Idempotency-Key`. La app envía una sola vez aunque se toque dos veces o se cambie de pantalla, y nunca reintenta sola. Sin respuesta, avisa que no sabe si el pedido llegó y lleva a Pedidos. **Limitación:** si se recarga la página con el envío en camino, la respuesta se pierde y el carrito sigue lleno; solo una clave de idempotencia en el servicio lo resuelve.
+- **Sin precarga de rutas:** cada enlace carga su pantalla al usarse. Kong admite 100 solicitudes por segundo por IP, y la precarga sumaba una cuarta parte de las de una visita.
+
 ## Alternativas consideradas
 
 - **Construir todas las apps al final, en H5:** descartada. Los errores de diseño aparecerían tarde y la presentación dependería de un solo tramo de trabajo.

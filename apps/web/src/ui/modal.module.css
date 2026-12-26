@@ -1,0 +1,93 @@
+.modal {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--bg-surface);
+  color: inherit;
+  box-shadow: var(--shadow-3);
+}
+
+.modal::backdrop {
+  background: rgba(28, 21, 18, 0.45);
+}
+
+.box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.dialog {
+  width: min(480px, calc(100% - 48px));
+  margin: auto;
+  border-radius: var(--radius-sheet);
+}
+
+.dialog .content {
+  padding: 24px;
+}
+
+.sheet {
+  width: 100%;
+  max-height: 90dvh;
+  margin: auto 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  overflow-y: auto;
+}
+
+.sheet .content {
+  padding: 16px 20px 24px;
+}
+
+.sheet .title {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch-min);
+  height: var(--size-touch-min);
+  border: 0;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+}
+
+@media (min-width: 1024px) {
+  .sheet {
+    width: 480px;
+    height: 100dvh;
+    max-height: none;
+    margin: 0 0 0 auto;
+    border-radius: 0;
+  }
+
+  .sheet .box {
+    min-height: 100%;
+  }
+
+  .sheet .content {
+    padding: 20px 24px;
+  }
+}

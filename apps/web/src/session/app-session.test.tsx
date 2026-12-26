@@ -67,6 +67,12 @@ test.each([['COURIER'], ['TENANT_OWNER'], ['GLOBAL_ADMIN']])('%s does not see th
   expect(screen.queryByText('Contenido de la zona')).not.toBeInTheDocument();
 });
 
+test('without an answer in time, SHR-07 blames the service and not the network', async () => {
+  config = async () => Promise.reject(new DOMException('x', 'TimeoutError'));
+  open('/cliente');
+  expect(await screen.findByRole('heading', { name: 'Algo no salió bien' })).toBeVisible();
+});
+
 test('a configuration that fails shows SHR-07, and retrying opens the app', async () => {
   config = async () => new Response(null, { status: 503 });
   sessionStorage.setItem('bm.refresh-token', 'r');
