@@ -29,6 +29,7 @@ import static ec.barriomarket.order.domain.model.OrderFixtures.newOrder;
 import static ec.barriomarket.order.domain.model.OrderFixtures.storedOrder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class OrderTest {
 
@@ -197,6 +198,32 @@ class OrderTest {
                 });
         assertThat(order.snapshot()).isEqualTo(before);
         assertThat(order.pullEvents()).isEmpty();
+    }
+
+    @Test
+    void checkingACancellationAppliesTheSameRulesWithoutChangingTheOrder() {
+        for (OrderStatus status : OrderStatus.values()) {
+            for (Canceller canceller : new Canceller[] {MERCHANT, OWN_CUSTOMER, OTHER_CUSTOMER}) {
+                for (String reason : new String[] {"Too busy", " "}) {
+                    Order checked = OrderFixtures.storedOrder(status, 3);
+                    Order.Snapshot before = checked.snapshot();
+                    Throwable check = catchThrowable(() -> checked.checkCancellation(canceller, reason));
+                    assertThat(checked.snapshot()).isEqualTo(before);
+                    assertThat(checked.pullEvents()).isEmpty();
+
+                    Throwable cancel = catchThrowable(
+                            () -> OrderFixtures.storedOrder(status, 3).cancel(canceller, reason, NOW));
+                    assertThat(check == null ? null : check.getClass()).as("%s %s", status, canceller)
+                            .isEqualTo(cancel == null ? null : cancel.getClass());
+                }
+            }
+        }
+    }
+
+    @Test
+    void onlyReadyAndAssignedOrdersMayHaveATripToStop() {
+        assertThat(OrderStatus.values()).filteredOn(s -> OrderFixtures.storedOrder(s, 1).mayHaveTrip())
+                .containsExactly(OrderStatus.READY_FOR_PICKUP, OrderStatus.ASSIGNED);
     }
 
     @Test

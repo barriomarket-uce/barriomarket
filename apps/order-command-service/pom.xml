@@ -19,6 +19,7 @@
     <avro.schema.dir>${project.basedir}/../../libs/contracts/avro/order</avro.schema.dir>
     <avro.tenant.schema.dir>${project.basedir}/../../libs/contracts/avro/tenant</avro.tenant.schema.dir>
     <avro.fleet.schema.dir>${project.basedir}/../../libs/contracts/avro/fleet</avro.fleet.schema.dir>
+    <proto.dir>${project.basedir}/../../libs/contracts/proto</proto.dir>
   </properties>
 
   <dependencies>
@@ -86,6 +87,21 @@
           <artifactId>swagger-annotations</artifactId>
         </exclusion>
       </exclusions>
+    </dependency>
+    <!-- gRPC client of fleet-dispatch-engine. OkHttp is the transport without native libraries, which the
+         Alpine image would need for Netty; it is enough for a few unary calls -->
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-protobuf</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-stub</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-okhttp</artifactId>
+      <scope>runtime</scope>
     </dependency>
     <dependency>
       <groupId>io.micrometer</groupId>
@@ -174,6 +190,36 @@
               <stringType>String</stringType>
               <fieldVisibility>PRIVATE</fieldVisibility>
             </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- gRPC contracts. protoc and protoc-gen-grpc-java are native binaries linked to glibc: the build
+           stage of the Dockerfile cannot be Alpine -->
+      <plugin>
+        <groupId>io.github.ascopes</groupId>
+        <artifactId>protobuf-maven-plugin</artifactId>
+        <version>${protobuf-maven-plugin.version}</version>
+        <configuration>
+          <protoc kind="binary-maven">
+            <version>${protobuf.version}</version>
+          </protoc>
+          <sourceDirectories>
+            <sourceDirectory>${proto.dir}</sourceDirectory>
+          </sourceDirectories>
+          <plugins>
+            <plugin kind="binary-maven">
+              <groupId>io.grpc</groupId>
+              <artifactId>protoc-gen-grpc-java</artifactId>
+              <version>${grpc.version}</version>
+            </plugin>
+          </plugins>
+        </configuration>
+        <executions>
+          <execution>
+            <id>generate-grpc-client</id>
+            <goals>
+              <goal>generate</goal>
+            </goals>
           </execution>
         </executions>
       </plugin>

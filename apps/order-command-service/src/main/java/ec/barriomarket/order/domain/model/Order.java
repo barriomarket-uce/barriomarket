@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -149,24 +150,40 @@ public final class Order {
     }
 
     /**
-     * Cancels the order. A customer may only cancel their own order, and only until the merchant
-     * accepts it; the merchant may cancel in any status of {@link OrderStatus#CANCELLABLE}. Ownership
-     * is checked first, so the order of another customer is "not found" whatever its status.
+     * True when the dispatch engine may be working on the order: from the moment it is ready until the
+     * courier picks it up. Its trip must be stopped before the order is cancelled.
      */
+    public boolean mayHaveTrip() {
+        return status == OrderStatus.READY_FOR_PICKUP || status == OrderStatus.ASSIGNED;
+    }
+
+    /** Cancels the order if {@link #checkCancellation} allows it. */
     public void cancel(Canceller canceller, String reason, Instant now) {
+        checkCancellation(canceller, reason);
+        OrderStatus previous = status;
+        transitionTo(OrderStatus.CANCELLED, now);
+        this.cancellationReason = reason.strip();
+        pendingEvents.add(new OrderCancelled(UUID.randomUUID(), id, tenantId, nextVersion(), now,
+                previous, cancellationReason));
+    }
+
+    /**
+     * Rules of a cancellation, without changing the order. A customer may only cancel their own order,
+     * and only until the merchant accepts it; the merchant may cancel in any status of
+     * {@link OrderStatus#CANCELLABLE}. Ownership is checked first, so the order of another customer is
+     * "not found" whatever its status.
+     */
+    public void checkCancellation(Canceller canceller, String reason) {
         Objects.requireNonNull(canceller, "canceller");
         if (canceller instanceof Canceller.Customer customer && !customer.customerId().equals(customerId)) {
             throw new OrderNotFoundException(id);
         }
-        String cleanReason = requireText(reason, "A cancellation reason is required");
-        if (canceller instanceof Canceller.Customer && !OrderStatus.CANCELLABLE_BY_CUSTOMER.contains(status)) {
+        requireText(reason, "A cancellation reason is required");
+        Set<OrderStatus> cancellable = canceller instanceof Canceller.Customer
+                ? OrderStatus.CANCELLABLE_BY_CUSTOMER : OrderStatus.CANCELLABLE;
+        if (!cancellable.contains(status)) {
             throw new InvalidOrderTransitionException(id, status, OrderStatus.CANCELLED);
         }
-        OrderStatus previous = status;
-        transitionTo(OrderStatus.CANCELLED, now);
-        this.cancellationReason = cleanReason;
-        pendingEvents.add(new OrderCancelled(UUID.randomUUID(), id, tenantId, nextVersion(), now,
-                previous, cleanReason));
     }
 
     /** Returns and clears the events recorded since the last call. */

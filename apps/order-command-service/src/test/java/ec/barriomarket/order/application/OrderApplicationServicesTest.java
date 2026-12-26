@@ -37,6 +37,7 @@ import static ec.barriomarket.order.domain.model.OrderFixtures.TENANT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.fail;
 
 class OrderApplicationServicesTest {
 
@@ -64,7 +65,9 @@ class OrderApplicationServicesTest {
         accept = new AcceptOrderService(repository, publisher, commandLog, clock);
         reject = new RejectOrderService(repository, publisher, commandLog, clock);
         ready = new MarkOrderReadyService(repository, publisher, commandLog, clock);
-        cancel = new CancelOrderService(repository, publisher, commandLog, clock);
+        // Orders without a trip: see CancelOrderServiceTest for the others
+        cancel = new CancelOrderService(repository, publisher, commandLog,
+                (id, tenant) -> fail("the engine was called for order %s", id), new RecordingUnitOfWork(), clock);
     }
 
     private OrderId createOrder() {

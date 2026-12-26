@@ -29,6 +29,7 @@ import ec.barriomarket.shared.web.AllowedGroups;
 import ec.barriomarket.shared.web.Group;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -179,7 +180,9 @@ public class OrderController {
             description = """
                     Records OrderCancelled. A CUSTOMER may cancel only their own orders, and only in CREATED or \
                     PAID (until the merchant accepts the order). A TENANT_OWNER may cancel any order of the tenant \
-                    in any status before IN_TRANSIT. A caller with both groups follows the TENANT_OWNER rule.""")
+                    in any status before IN_TRANSIT. A caller with both groups follows the TENANT_OWNER rule. \
+                    From READY_FOR_PICKUP on, the trip is cancelled first and its courier is freed; if that is \
+                    not possible, the order does not change.""")
     @AllowedGroups({Group.CUSTOMER, Group.TENANT_OWNER})
     @ApiResponse(responseCode = "204", description = "Order is CANCELLED")
     @ApiResponse(responseCode = "404", description = """
@@ -188,7 +191,14 @@ public class OrderController {
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = """
             The caller can no longer cancel the order in its current status (a CUSTOMER from ACCEPTED, a \
-            TENANT_OWNER from IN_TRANSIT), or concurrent update""",
+            TENANT_OWNER from IN_TRANSIT), the courier already picked it up although the order does not show it \
+            yet ("Trip already started", with tripStatus IN_TRANSIT or DELIVERED), or concurrent update""",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = """
+            The dispatch engine did not confirm that the trip is cancelled. The order does not change; repeat \
+            the request after Retry-After""",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before repeating the request",
+                    schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> cancel(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId,
                                        @Valid @RequestBody CancellationRequest request) {
