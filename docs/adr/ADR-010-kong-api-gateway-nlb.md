@@ -84,7 +84,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **Valor:** con la caché vacía, una página hace entre 16 y 21 solicitudes. 25 personas detrás de una misma IP que la abren en el mismo segundo necesitan 525; 1000 deja casi el doble, el mismo criterio que el de la API. Con 100, de 10 cargas simultáneas solo funcionaron 2.
   - **Se cuenta en cada pod de Kong** (política `local`). En PROD, con dos réplicas, el total real de una IP puede llegar a unas 2000 solicitudes por segundo en la web, y a 200 en cada ruta de la API.
   - **Verificación:** `test-kong-gateway.mjs` lee el límite de cada ruta en la cabecera `RateLimit-Limit`, comprueba que 525 solicitudes juntas pasan y envía más hasta recibir el 429, en la web y en la API. `infra/k6/smoke.js` lee la cabecera de `/login` en el clúster.
-- **Kong de Docker Compose (BM-48):** dos ajustes que solo existen en local. En el clúster, Kong Ingress Controller mantiene las direcciones y la configuración; su prueba, con pods borrados y versiones nuevas, es de BM-49.
+- **Kong de Docker Compose (BM-48):** dos ajustes que solo existen en local. En el clúster, Kong Ingress Controller mantiene las direcciones y la configuración; su prueba, con pods borrados y versiones nuevas, es `scripts/academy/pod-recovery.sh` (BM-49, ADR-013).
   - **Direcciones:** Docker entrega cada dirección con un TTL de 600 s y Kong la usa hasta 3600 s más mientras pregunta otra vez, así que una dirección vieja podía llevar a otro contenedor. `dns_valid_ttl=2` la renueva cada 2 s, `dns_stale_ttl=0` impide usar una vencida y `dns_not_found_ttl=1` olvida pronto un nombre que no existía mientras se recreaba su contenedor. Solo con `dns_valid_ttl=2`, la primera petición iba al contenedor equivocado y, si el servicio faltaba unos segundos, seguían 30 s de errores.
   - **Configuración:** `deploy/compose/kong/start.sh` recarga Kong cuando cambia el contenido de `kong.json` o `kong.env`, que cada `up` vuelve a escribir. Primero la valida; si no sirve, Kong sigue con la anterior y lo dice en el log.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
@@ -96,6 +96,17 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **Verificación en PROD (BM-25):** `aws elbv2 describe-target-health` sobre los target groups del NLB debe mostrar un destino `healthy` en `us-east-1a` y otro en `us-east-1b` (el resto `unhealthy` por diseño).
   - Con política `local`, cada réplica cuenta su propio límite, así que una IP puede llegar a ≈ 200 solicitudes/s si el NLB reparte sus conexiones entre los dos pods. La carga de REQ-08 (≈ 50 RPS) queda por debajo del límite de un solo pod y la ráfaga de `smoke.js` (300 en paralelo) lo supera en cualquier reparto.
   - QA sigue con una réplica, sin PDB y `ClusterIP`.
+- **Cierre de un pod de Kong en PROD (BM-49, REQ-18):** `kong-full.yaml` lo ajusta para que nadie se quede sin gateway.
+
+  | Momento | Qué pasa al borrar un pod de Kong |
+  |---|---|
+  | 0 s | Su nodo empieza a fallar el health check del NLB |
+  | 10–20 s | El NLB lo marca como caído: 2 fallos, uno cada 10 s |
+  | Hasta ≈ 80 s | Un cliente puede seguir usando la IP de esa zona, porque su registro DNS dura 60 s |
+
+  - **`kong quit --wait=30`** (el chart espera 15 s): el pod sigue atendiendo hasta que el NLB lo descarta. `terminationGracePeriodSeconds: 45` cubre la espera y 10 s de solicitudes en curso.
+  - **Balanceo entre zonas activado:** la IP de la zona sin Kong llega a la réplica de la otra. Sin él, esos clientes fallarían hasta renovar el DNS.
+  - Los tiempos salen de la documentación del NLB y del código del controlador, no de una medida. La primera será el último paso de `pod-recovery.sh --profile full` en BM-51.
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.
 - `down.sh` elimina primero el Service LoadBalancer y espera el borrado del NLB antes de `terraform destroy`.

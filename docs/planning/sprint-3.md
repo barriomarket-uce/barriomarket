@@ -25,7 +25,7 @@
 | BM-50 | Pruebas de HU-02 y ciclo de QA, con EV-H3-01 y EV-H3-02 | H3 | BM-45, BM-47 |
 | BM-51 | Ciclo de PROD de H3, corte de los `release/NN-*` y cierre del hito | H3 | BM-49, BM-50 |
 
-**Orden de lo que falta (2026-12-26):** BM-43, BM-49, BM-50 y BM-51.
+**Orden de lo que falta (2026-12-27):** BM-50 y BM-51. Qué comando mide cada pendiente de H2, y en qué orden, está en el log de BM-49 de `docs/PROGRESS.md`.
 
 La web se despliega en los ciclos de QA (BM-50) y de PROD (BM-51) de H3 y se corta en `release/05-h3-closing`. Entra lo que esté mergeado en ese momento: BM-41 y BM-42 son fijas. Si falta tiempo, pasan al Sprint 4 primero BM-43 y después BM-48. El tracking se demuestra también con las pruebas y el simulador.
 
@@ -51,8 +51,8 @@ Fuera del sprint: apps móviles, escritorio, web de administrador, varias tienda
 - Mosquitto solo es accesible dentro del clúster, con un usuario compartido.
 - Kong lee el token solo de la cabecera `Authorization` (ver ADR-015, seguimiento en vivo).
 - `POST /api/v1/orders` acepta el precio, el envío y el descuento que manda el cliente. Se corrige con el catálogo, en H4.
-- En el ciclo de PROD de H2 el HPA no escaló a 3 réplicas ni a 75 solicitudes por segundo (BM-49).
-- En el clúster, Kong Ingress Controller mantiene las direcciones de los pods; los ajustes de DNS de BM-48 son solo de Compose. Falta probarlo en QA con tráfico: borrar pods y desplegar una versión nueva de `web` y de un servicio, sin respuestas de otro pod ni errores sostenidos (BM-49).
+- En el ciclo de PROD de H2 el HPA no escaló a 3 réplicas ni a 75 solicitudes por segundo. BM-49 deja una carga de escrituras para demostrarlo (`hpa-load.sh`).
+- En el clúster, Kong Ingress Controller mantiene las direcciones de los pods; los ajustes de DNS de BM-48 son solo de Compose. `pod-recovery.sh` lo prueba con tráfico: sin errores en kind (BM-49); falta en QA y PROD.
 
 ## Servicios sin hito
 

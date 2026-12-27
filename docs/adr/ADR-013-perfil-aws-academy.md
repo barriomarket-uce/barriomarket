@@ -1,7 +1,7 @@
 # ADR-013 — Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (tamaño por perfil, HPA, Cluster Autoscaler y CI de Maven el 2026-12-11, BM-35)
+- **Fecha:** 2026-11-17 (tamaño por perfil, HPA, Cluster Autoscaler y CI de Maven el 2026-12-11, BM-35; cierre de pods y reparto entre zonas el 2026-12-27, BM-49)
 - **Requerimientos relacionados:** REQ-05, REQ-11, REQ-12, REQ-18, REQ-22
 
 ## Contexto
@@ -66,6 +66,28 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
   - reaper con `SKIP LOCKED`;
   - bloqueo de repartidor en Redis;
   - advisory lock de los relevos de outbox.
+
+- **Cierre de un pod (BM-49, REQ-18):** el chart `bm-service` espera 10 s antes de avisar al proceso (`shutdown.preStopSeconds`) y le da 45 s en total (`shutdown.gracePeriodSeconds`).
+  - **Por qué:** Kong Ingress Controller aplica los cambios de direcciones cada 3 s. Sin la espera, el pod ya estaba cerrado cuando Kong todavía le enviaba solicitudes.
+  - **Medido en kind con `pod-recovery.sh`** (unas 30 solicitudes/s), en los rollouts de los cuatro servicios:
+
+    | Réplicas | Espera | Errores | Racha más larga |
+    |---|---|---|---|
+    | 1 | 0 s | 40 de 2.354 (1,70 %) | 2,5 s |
+    | 1 | 5 s | 0 de 2.758 | — |
+    | 1 | 10 s | 0 de 3.372 | — |
+    | 2 | 0 s | 35 de 3.065 (1,14 %) | 0,4 s |
+    | 2 | 10 s | 0 de 4.157 | — |
+
+    Al borrar un pod con 2 réplicas: 21 errores de 2.024 (1,04 %) sin la espera y 0 de 2.520 con ella.
+
+    Bastan 5 s en local; se usan 10 porque los nodos de AWS Academy tienen menos CPU.
+  - **Los 45 s** cubren la espera más el apagado: 20 s de Spring Boot o 25 s de `tracking-service`.
+  - Es la acción `sleep` de Kubernetes, estable desde la 1.34, así que la imagen no necesita shell.
+  - **Costo:** cada pod tarda 10 s más en cerrarse, también en los rollouts y al drenar un nodo.
+  - **WebSocket de `tracking-service`:** en un rollout con 6 clientes, cada uno recibió un solo cierre (1001) y volvió a otra réplica en 0,55–0,77 s.
+  - **nginx de la web:** su imagen se cierra con SIGQUIT. Terminó de enviar un archivo de 60 MB que ya había empezado y rechazó las conexiones nuevas. A un cliente lento conectado directamente al pod le faltaron los últimos 3 MB, que seguían en el búfer de red. Detrás de Kong no ocurre: lee la respuesta enseguida, y el archivo mayor pesa 1,8 MB.
+- **Reparto entre zonas después de un rollout (BM-49):** `topologySpreadConstraints` lleva `matchLabelKeys: [pod-template-hash]`. Sin él, Kubernetes también cuenta los pods de la versión anterior, que luego se borran: en kind, las dos réplicas de `web` quedaron en un mismo nodo y las de `tracking-service` en una misma zona. Con él, los 15 repartos de tres rollouts de cinco servicios quedaron bien.
 
 **4. Datos y mensajería in-cluster (§13.5)**
 
