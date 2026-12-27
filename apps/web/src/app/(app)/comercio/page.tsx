@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { ZoneHome } from '../../../session/zone-home';
+import { BoardScreen } from '../../../merchant/board-screen';
 
-export const metadata: Metadata = { title: 'Comercio' };
+export const metadata: Metadata = { title: 'Pedidos del comercio' };
 
-export default function MerchantPage() {
-  return <ZoneHome />;
+export default function BoardPage() {
+  return <BoardScreen />;
 }

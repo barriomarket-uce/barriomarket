@@ -1,9 +1,10 @@
+import { DEMO_ADDRESSES, type DemoAddress, STORE } from '../shop/catalog';
 import type { Order } from './order';
 
 export const ORDER_ID = '1a2b3c4d-0000-4000-8000-000000000001';
 
-export const STORE_POINT = { lat: -0.1822, lon: -78.4702 };
-export const HOME_POINT = { lat: -0.1815, lon: -78.4655 };
+export const STORE_POINT = { ...STORE.location };
+export const HOME_POINT = { ...(DEMO_ADDRESSES[0] as DemoAddress).location };
 
 /** Answer of order-query-service, with the nulls that it sends. */
 export function orderJson(changes: Record<string, unknown> = {}): Record<string, unknown> {

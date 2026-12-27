@@ -1,6 +1,6 @@
 'use client';
 
-import { type InputHTMLAttributes, useId, useState } from 'react';
+import { type InputHTMLAttributes, type TextareaHTMLAttributes, useId, useState } from 'react';
 import { Icon } from './icon';
 import styles from './text-field.module.css';
 
@@ -9,6 +9,37 @@ interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id
   onValue: (value: string) => void;
   /** Hides the text and adds the button that shows it */
   password?: boolean;
+}
+
+interface TextAreaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id' | 'className' | 'onChange' | 'value'> {
+  label: string;
+  value: string;
+  maxLength: number;
+  onValue: (value: string) => void;
+}
+
+/** Several lines, with how much of the limit is used. */
+export function TextArea({ label, value, maxLength, onValue, ...textarea }: TextAreaProps) {
+  const id = useId();
+  return (
+    <div className={styles.field}>
+      <label className={styles.label} htmlFor={id}>
+        {label}
+      </label>
+      <textarea
+        {...textarea}
+        id={id}
+        value={value}
+        maxLength={maxLength}
+        aria-describedby={`${id}-count`}
+        className={styles.area}
+        onChange={(event) => onValue(event.target.value)}
+      />
+      <span id={`${id}-count`} className={styles.count}>
+        {value.length} de {maxLength}
+      </span>
+    </div>
+  );
 }
 
 export function TextField({ label, onValue, password = false, ...input }: TextFieldProps) {

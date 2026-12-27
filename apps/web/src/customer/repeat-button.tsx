@@ -5,9 +5,9 @@ import { useState } from 'react';
 import type { Order } from '../orders/order';
 import { reorder } from '../orders/reorder';
 import { Button } from '../ui/button';
+import dialog from '../ui/dialog.module.css';
 import { Modal } from '../ui/modal';
 import { useCustomer } from './customer';
-import dialog from './dialog.module.css';
 import { CART_PATH } from './paths';
 
 /** Fills the cart with the products of an order that are still sold, and asks before replacing another cart. */

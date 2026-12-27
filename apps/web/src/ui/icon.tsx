@@ -72,6 +72,19 @@ const PATHS = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  list: <path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M6 16V11a6 6 0 0112 0v5l2 2H4z" />
+      <path d="M10 21h4" />
+    </>
+  ),
   logout: <path d="M15 4h4v16h-4M10 17l5-5-5-5M15 12H3" />,
   back: <path d="M15 6l-6 6 6 6" />,
   forward: <path d="M9 6l6 6-6 6" />,

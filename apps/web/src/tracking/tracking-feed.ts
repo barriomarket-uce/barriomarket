@@ -1,5 +1,5 @@
 import { HttpError, SessionEndedError } from '../api/errors';
-import { documentVisibility, type PageVisibility } from '../orders/order-watcher';
+import { documentVisibility, type PageVisibility } from '../state/poller';
 import { Observable } from '../state/observable';
 import { parseMessage, SUBPROTOCOL, type TrackPoint } from './messages';
 import { mergePoints } from './track';

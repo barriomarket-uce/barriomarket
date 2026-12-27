@@ -1,0 +1,53 @@
+.sound {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--size-touch-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  width: 40px;
+  height: 24px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--text-secondary);
+}
+
+.track::before {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  content: '';
+}
+
+.switch[aria-checked='true'] .track {
+  justify-content: flex-end;
+  background: var(--brand-primary);
+}
+
+.problem {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+@media (min-width: 1024px) {
+  .sound {
+    flex-direction: row-reverse;
+  }
+}

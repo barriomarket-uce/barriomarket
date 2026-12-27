@@ -2,8 +2,8 @@
 
 Web app of customers and merchants (REQ-03, ADR-015): Next.js 16 static export served by nginx, on the
 same address as the API, behind Kong. It has the base (BM-41): sign-in with Cognito, session, zones by
-role and the shared screens SHR-01, SHR-02, SHR-07 and SHR-08; and the zone of the customer (BM-42), with
-the live map of the delivery (BM-48). The zone of the store comes with BM-43.
+role and the shared screens SHR-01, SHR-02, SHR-07 and SHR-08; the zone of the customer (BM-42), with the
+live map of the delivery (BM-48); and the zone of the store (BM-43).
 
 ## Routes
 
@@ -17,7 +17,8 @@ the live map of the delivery (BM-48). The zone of the store comes with BM-43.
 | `/cliente/pedidos` | `CUSTOMER` | CUS-14 |
 | `/cliente/pedido?id=<uuid>` | `CUSTOMER` | CUS-11 and CUS-12.m1 until the store answers, CUS-12 (the map) until the delivery, then CUS-15 |
 | `/cliente/pedido?id=<uuid>&vista=detalle` | `CUSTOMER` | CUS-15, also while there is a map |
-| `/comercio` | `TENANT_OWNER`, `TENANT_STAFF` | the session, until BM-43 |
+| `/comercio` | `TENANT_OWNER`, `TENANT_STAFF` | MER-02, the board. `?id=<uuid>` opens MER-03, the panel of an order, with MER-04 over it |
+| `/comercio/historial?rango=&estado=` | `TENANT_OWNER`, `TENANT_STAFF` | MER-07, with the same panel |
 | `/acceso-denegado` | any session | SHR-08. The only screen of `COURIER` and `GLOBAL_ADMIN` |
 
 The role comes from `cognito:groups` of the access token. It only decides what to show: every service
@@ -31,10 +32,12 @@ src/config    GET /api/v1/config and the address of the server
 src/session   Cognito client, session, roles and zones
 src/api       the only HTTP client of the API
 src/shop      demonstration catalog, money in cents, cart and checkout
-src/orders    order, status map, periodic reads, cancellation and history; BM-43 uses it too
+src/orders    order, status map with the rules of the store, reads, actions and lists, for both zones
+src/state     state outside React, and the periodic reads
 src/tracking  live position of the courier (WebSocket) and the saved route, without React
 src/map       the map of an order, with Leaflet, and where its images come from
 src/customer  screens of the customer
+src/merchant  board, alert, actions, history and screens of the store
 src/ui        shared screens and components; texts in Spanish
 src/app       routes
 scripts       design tokens, CSP hashes, check of the build and orders of the local stack
@@ -63,6 +66,26 @@ e2e           Playwright
   answer, it sends the customer to the list of orders. A reload during the request loses the answer.
 - An open order is read every 5 s while the page is visible. `src/orders/order-status.ts` is the only place
   that knows what each status means.
+
+## Zone of the store
+
+- **Board.** `OrderBoard` reads the five statuses that the store attends one after another, in the order of the
+  flow, every 5 s (15 s in a hidden tab). An order that moves during the read can be read twice, never missed. If
+  a status fails, the whole read is dropped and the board says that it is old. It reads up to 500 orders of each
+  status and says so when there are more: the API gives the newest first, so the missing ones are the oldest.
+- **`PREPARING`** is not a status of `order-query-service`: asking for it is a 400. When it is, add it to `STATUSES`
+  in `order-board.ts`.
+- **Actions.** `StoreActions` runs one per order, whatever the screen, and never repeats a request by itself. A 409,
+  a 5xx or no answer reads the order again before another try. The rules by role and status are in
+  `order-status.ts`; they only decide what to show.
+- **Alert.** Every paid order rings, also the ones that were there when the page opened: when it enters the alert and
+  then every 10 s, with one timer for all, until it is not `PAID` any more. It is silent only while its panel is
+  open, its reason is asked or its action is on its way; if it is still paid after that, it rings again. The list is
+  worked out from the board each time (`ordersToAttend`): nothing remembers what was seen. The sound is Web Audio, without a file, and the browser may block it until the first
+  click; the screen says so. A hidden tab may ring late: Chrome can slow its timers to one per minute.
+- **Without a courier**, the order stays in "Listos" until the owner cancels it: `fleet-dispatch-engine` does not
+  search again.
+- The board and the alert live in the layout of the zone, so they keep working in the history.
 
 ## Live map
 
@@ -113,10 +136,24 @@ restarts, run the `up` command again. It writes the configuration of Kong, which
 without a restart; a configuration that is not valid is refused, and `docker logs barriomarket-kong-1` says so.
 Sign in again after that.
 
-### Move an order as its store
+### The customer and the store at the same time
 
-Until the web of the store exists (BM-43), a script acts as `demo-owner`. It refuses any address that is
-not this computer. The id is the one in the address of the order, `/cliente/pedido?id=<uuid>`:
+The session belongs to the tab, so two windows of the same browser are enough:
+
+1. In one, sign in as `demo-customer` and buy something.
+2. In the other, sign in as `demo-owner`. The order is in "Nuevos", under "Esperando el pago".
+3. Press "Confirmar pago (demostración)". The order moves to "Por aceptar" and the alert rings.
+4. Press "Aceptar", then "Listo". The customer sees each change within 5 s.
+5. With the simulator of the next section, "Repartidor asignado" appears, and the order leaves the board when the
+   courier picks it up. It stays in "Historial". Without the simulator, it ends in "Sin repartidor disponible" and
+   the owner can cancel it.
+
+`demo-staff` accepts, rejects and marks ready, but does not confirm payments or cancel.
+
+### Move an order without the screens of the store
+
+A script acts as `demo-owner`; the tests use it. It refuses any address that is not this computer. The id is
+the one in the address of the order, `/cliente/pedido?id=<uuid>`:
 
 ```powershell
 $id = '<uuid>'
@@ -135,12 +172,12 @@ every 2 s. The credentials are the ones of the Mosquitto of Docker Compose:
 ```powershell
 $env:MQTT_USERNAME = 'bm-dev'; $env:MQTT_PASSWORD = 'dev_mqtt'
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 3 -mode accept -prefix dev-courier `
-  -center "-0.1822,-78.4702" -radius-km 0.5 -leg-duration 60s -telemetry-interval 2s
+  -center "-0.18229,-78.47344" -radius-km 0.5 -leg-duration 60s -telemetry-interval 2s
 ```
 
-Wait for `connected=3`. Then buy as `demo-customer` and take the order to `ready` with the script above:
-`pay`, `accept`, `ready`. The screen shows "Buscando repartidor…", "Un repartidor va a la tienda" for a
-minute, the courier on the map for another one, and "Entregado". Ctrl+C stops the simulator.
+Wait for `connected=3`. Then buy as `demo-customer` and take the order to "Listo" from the store. The screen of
+the customer shows "Buscando repartidor…", "Un repartidor va a la tienda" for a minute, the courier on the map for
+another one, and "Entregado". Ctrl+C stops the simulator.
 
 To see "Actualizando…", stop the simulator during the trip and wait 30 s, or set the browser offline.
 
@@ -176,6 +213,17 @@ go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 1 -mode accept 
 ```
 
 Without it: `npx nx run web:e2e -- --project=mobile --project=desktop`.
+
+`e2e/merchant.spec.ts` also needs the couriers of the store of the demonstration, as in CI. In another PowerShell:
+
+```powershell
+$env:MQTT_USERNAME = 'bm-dev'; $env:MQTT_PASSWORD = 'dev_mqtt'
+go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept -prefix sim-courier `
+  -center "-0.1807,-78.4678" -radius-km 1.5 -leg-duration 3s
+```
+
+The tests share the store: each one looks for its own order by id, and the ones that must not get a courier are
+placed far from all of them (`WITHOUT_COURIERS` in `e2e/customer.ts`).
 
 ## Image and deployment
 

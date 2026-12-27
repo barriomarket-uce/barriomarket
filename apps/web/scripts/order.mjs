@@ -1,4 +1,4 @@
-// Moves an order of the local stack as its store would do, while the web of the store does not exist (BM-43).
+// Moves an order of the local stack as its store would do. For the tests, and to skip the screens of the store.
 // DEVELOPMENT ONLY: it signs in as demo-owner with the issuer of Docker Compose, and refuses any address
 // that is not this computer.
 //   node apps/web/scripts/order.mjs <pay|accept|ready|reject> <order id> [reason]

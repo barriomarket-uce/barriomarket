@@ -1,0 +1,25 @@
+/* Empty, it takes no place between the title and what follows */
+.region:empty {
+  position: absolute;
+}
+
+.arrived,
+.failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.arrived {
+  padding: 12px 16px;
+  border-radius: var(--radius-button);
+  background: var(--brand-primary);
+  color: var(--text-on-brand);
+}
+
+.text {
+  flex: 1;
+  min-width: 180px;
+}

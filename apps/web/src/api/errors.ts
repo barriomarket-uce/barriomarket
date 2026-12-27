@@ -15,6 +15,8 @@ export class HttpError extends Error {
     readonly status: number,
     /** Retry-After, when the server says how long to wait */
     readonly retryAfterMs?: number,
+    /** Title of the ProblemDetail, which tells apart two errors with the same status */
+    readonly title?: string,
   ) {
     super(`HTTP ${status}`);
   }

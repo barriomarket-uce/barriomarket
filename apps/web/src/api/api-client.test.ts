@@ -86,3 +86,12 @@ test('other failures keep the session too', async () => {
   await expect(api.request('/api/v1/orders')).rejects.toThrow(NetworkError);
   expect(session.getState().status).toBe('signed-in');
 });
+
+test.each([
+  ['application/problem+json', '{"title":"Trip already started"}', 'Trip already started'],
+  ['application/problem+json;charset=UTF-8', 'not JSON', undefined],
+  ['application/json', '{"title":"Of the gateway"}', undefined],
+])('the title of a problem, from %s', async (type, body, title) => {
+  fetchFn.mockResolvedValue(new Response(body, { status: 409, headers: { 'Content-Type': type } }));
+  await expect(api.request('/api/v1/orders')).rejects.toMatchObject({ status: 409, title });
+});

@@ -36,6 +36,22 @@
   outline: none;
 }
 
+.area {
+  min-height: 88px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-input);
+  background: var(--bg-input);
+  font-size: 16px;
+  resize: vertical;
+}
+
+.count {
+  align-self: flex-end;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .input:disabled {
   opacity: 0.6;
 }

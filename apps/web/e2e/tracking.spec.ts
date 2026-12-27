@@ -1,6 +1,7 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { cancelButton, courierMarker, isPhone, NEXT_READ, openStore } from './customer';
+import { HOME_POINT as HOME, STORE_POINT as STORE } from '../src/orders/testing';
 import { expect, test, TILES } from './fixtures';
 
 /*
@@ -8,8 +9,6 @@ import { expect, test, TILES } from './fixtures';
  * The user, the page and its security headers are the real ones. live.spec.ts has the whole system.
  */
 const ID = '5f0e7a10-0000-4000-8000-000000000048';
-const STORE = { lat: -0.1822, lon: -78.4702 };
-const HOME = { lat: -0.1815, lon: -78.4655 };
 const T0 = Date.parse('2026-12-26T17:40:00Z');
 /** Where the courier is after each second, along a straight line from the store: 60 s in total */
 const at = (second: number) => ({
@@ -94,12 +93,12 @@ test('the courier moves by itself until the order is delivered', async ({ page, 
   expect(delivery.sockets[0]?.url()).toMatch(/^ws:\/\/[^?]+\/ws\/v1\/tracking$/);
 
   delivery.position(0);
-  await expect(distance(page)).toHaveText('A 530 m en línea recta');
+  await expect(distance(page)).toHaveText('A 540 m en línea recta');
   await expect(page.getByText('Última posición: 12:40:00')).toBeVisible();
   for (const place of ['store', 'destination', 'courier']) await expect(page.locator(`[data-map=${place}]`)).toBeInViewport({ ratio: 1 });
   const before = await placeOf(page);
   delivery.position(30);
-  await expect(distance(page)).toHaveText('A 260 m en línea recta');
+  await expect(distance(page)).toHaveText('A 270 m en línea recta');
   await expect.poll(() => placeOf(page)).toBeGreaterThan(before + 20);
   await expect(page.locator('[data-map=route]')).toBeVisible();
   await expect(cancelButton(page)).toHaveCount(0);

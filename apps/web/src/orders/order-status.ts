@@ -1,3 +1,4 @@
+import type { Role } from '../session/access';
 import type { Moment, Order } from './order';
 
 /** Colours of the design: --status-<tone>-bg and --status-<tone>-fg of tokens.css. */
@@ -19,6 +20,8 @@ const VIEWS: Record<string, StatusView> = {
   CREATED: { label: 'Pendiente', note: 'Esperando la confirmación del pago', tone: 'pending', phase: 'waiting' },
   PAID: { label: 'Pendiente', note: 'Esperando que la tienda acepte', tone: 'pending', phase: 'waiting' },
   ACCEPTED: { label: 'Preparando', tone: 'preparing', phase: 'active' },
+  // order-query-service has no such status today
+  PREPARING: { label: 'Preparando', tone: 'preparing', phase: 'active' },
   READY_FOR_PICKUP: { label: 'Listo', tone: 'ready', phase: 'active' },
   ASSIGNED: { label: 'Listo', note: 'Repartidor asignado', tone: 'ready', phase: 'active' },
   IN_TRANSIT: { label: 'En camino', tone: 'transit', phase: 'active' },
@@ -54,7 +57,9 @@ export function deliveryStep(status: string): number | undefined {
 export function preparationText({ status, dispatchFailed }: Pick<Order, 'status' | 'dispatchFailed'>): string {
   if (status === 'ACCEPTED') return 'La tienda está preparando tu pedido';
   if (status === 'ASSIGNED') return 'Un repartidor va a la tienda';
-  return dispatchFailed ? 'Todavía no hay un repartidor disponible' : 'Buscando repartidor…';
+  if (!dispatchFailed) return 'Buscando repartidor…';
+  // Nobody searches again: the order waits for the store
+  return 'No encontramos un repartidor para tu pedido. La tienda decidirá qué hacer con él.';
 }
 
 export const MOMENT_NAMES: Record<Moment, string> = {
@@ -68,3 +73,61 @@ export const MOMENT_NAMES: Record<Moment, string> = {
   cancelledAt: 'Cancelado',
   rejectedAt: 'Rechazado',
 };
+
+/** What the store does to an order. */
+export type StoreAction = 'pay' | 'accept' | 'reject' | 'ready' | 'cancel';
+
+interface StoreActionRule {
+  from: readonly string[];
+  roles: readonly Role[];
+  /** The API dates it once it is done */
+  done: Moment;
+}
+
+const OWNER: readonly Role[] = ['TENANT_OWNER'];
+const BOTH: readonly Role[] = ['TENANT_OWNER', 'TENANT_STAFF'];
+
+/** The rules of order-command-service, to show only what can work. Hiding a button is not security: the service decides. */
+const STORE_ACTIONS: Record<StoreAction, StoreActionRule> = {
+  pay: { from: ['CREATED'], roles: OWNER, done: 'paidAt' },
+  accept: { from: ['PAID'], roles: BOTH, done: 'acceptedAt' },
+  reject: { from: ['PAID'], roles: BOTH, done: 'rejectedAt' },
+  ready: { from: ['ACCEPTED', 'PREPARING'], roles: BOTH, done: 'readyAt' },
+  cancel: { from: ['CREATED', 'PAID', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'ASSIGNED'], roles: OWNER, done: 'cancelledAt' },
+};
+
+/** Whether the status of the order allows it, whoever asks. */
+export const isStoreActionPossible = (action: StoreAction, { status }: Pick<Order, 'status'>): boolean =>
+  STORE_ACTIONS[action].from.includes(status);
+
+export const isStoreActionDone = (action: StoreAction, { dates }: Pick<Order, 'dates'>): boolean =>
+  dates[STORE_ACTIONS[action].done] !== undefined;
+
+export const canDo = (action: StoreAction, order: Pick<Order, 'status'>, roles: readonly Role[]): boolean =>
+  isStoreActionPossible(action, order) && STORE_ACTIONS[action].roles.some((role) => roles.includes(role));
+
+/** What the store needs to know, next to the label of the status. */
+export function storeNote({ status, dispatchFailed }: Pick<Order, 'status' | 'dispatchFailed'>): string | undefined {
+  if (status === 'CREATED') return 'Esperando el pago';
+  if (status === 'PAID') return 'Por aceptar';
+  if (status === 'ASSIGNED') return 'Repartidor asignado';
+  if (status !== 'READY_FOR_PICKUP') return undefined;
+  return dispatchFailed ? 'Sin repartidor disponible' : 'Buscando repartidor…';
+}
+
+/** The search of a courier ended, and fleet-dispatch-engine never repeats it (FAILED_NO_COURIER is final). */
+export const isWithoutCourier = ({ status, dispatchFailed }: Pick<Order, 'status' | 'dispatchFailed'>): boolean =>
+  status === 'READY_FOR_PICKUP' && dispatchFailed;
+
+const ENTERED: Record<string, Moment> = {
+  PAID: 'paidAt',
+  ACCEPTED: 'acceptedAt',
+  PREPARING: 'acceptedAt',
+  READY_FOR_PICKUP: 'readyAt',
+  ASSIGNED: 'assignedAt',
+};
+
+/** When the order entered its status, while the store still has it. */
+export function enteredAt({ status, dates }: Pick<Order, 'status' | 'dates'>): Date | undefined {
+  return dates[ENTERED[status] ?? 'createdAt'] ?? dates.createdAt;
+}

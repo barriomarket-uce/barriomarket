@@ -3,13 +3,13 @@ import { type Order, shortNumber, unitsOf } from '../orders/order';
 import { statusView } from '../orders/order-status';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
+import { OrderAmounts } from '../ui/order-amounts';
 import { StatusChip } from '../ui/status-chip';
+import { StoreLogo } from '../ui/store-brand';
 import { TopBar } from '../ui/top-bar';
-import { OrderAmounts } from './order-amounts';
 import styles from './order-waiting.module.css';
 import page from './page.module.css';
 import { ORDERS_PATH } from './paths';
-import { StoreLogo } from './store-brand';
 
 interface OrderWaitingProps {
   order: Order;

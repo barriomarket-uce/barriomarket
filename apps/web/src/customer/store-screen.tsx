@@ -13,7 +13,7 @@ import { CartContents, EmptyCartButton, useCartSummary } from './cart-contents';
 import { useCustomer } from './customer';
 import { CART_PATH, CHECKOUT_PATH } from './paths';
 import { ProductSheet } from './product-sheet';
-import { storeBrand, StoreLogo } from './store-brand';
+import { storeBrand, StoreLogo } from '../ui/store-brand';
 import styles from './store-screen.module.css';
 import { useSectionInView } from './use-section-in-view';
 
