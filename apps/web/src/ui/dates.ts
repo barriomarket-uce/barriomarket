@@ -11,7 +11,7 @@ export const formatTime = (date: Date): string => time.format(date);
 /** "hace 6 min". The clock of the device can be behind the one of the server: that is not the future. */
 export function formatAge(since: Date, now: Date): string {
   const minutes = Math.floor((now.getTime() - since.getTime()) / 60_000);
-  if (minutes < 1) return 'hace un momento';
+  if (minutes < 1) return 'ahora';
   if (minutes < 60) return `hace ${minutes} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `hace ${hours} h`;

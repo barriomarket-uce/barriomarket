@@ -10,6 +10,7 @@ import type { SessionUser } from '../session/claims';
 import { useApi, useSession } from '../session/app-session';
 import { Observable } from '../state/observable';
 import { useObservable } from '../state/use-observable';
+import { storeBrand } from '../ui/store-brand';
 import { Chime } from './chime';
 import { NewOrderAlert } from './new-order-alert';
 import { OrderBoard } from './order-board';
@@ -137,8 +138,10 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   return (
     <MerchantContext value={{ ...services, user, roles: user.roles, openId, openOrder, closeOrder, act, askingId: asking?.order.id }}>
       {children}
-      {openId && <OrderPanel key={openId} id={openId} />}
-      {asking && <ReasonDialog action={asking.action} asked={asking.order} onClose={() => setAsking(undefined)} />}
+      <div className={storeBrand}>
+        {openId && <OrderPanel key={openId} id={openId} />}
+        {asking && <ReasonDialog action={asking.action} asked={asking.order} onClose={() => setAsking(undefined)} />}
+      </div>
     </MerchantContext>
   );
 }

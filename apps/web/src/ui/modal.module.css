@@ -42,6 +42,13 @@
   border-bottom: 1px solid var(--border-default);
 }
 
+/* The title, the badge and the button fit in one line of a phone */
+@media (max-width: 1023.98px) {
+  .sheet .head .title {
+    font-size: 20px;
+  }
+}
+
 .footer {
   position: sticky;
   bottom: 0;

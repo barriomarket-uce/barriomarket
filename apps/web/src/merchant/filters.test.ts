@@ -26,8 +26,8 @@ test('how long ago, also with a device that is behind the server', () => {
   const now = new Date('2026-12-26T17:00:00Z');
   const ago = (seconds: number) => formatAge(new Date(now.getTime() - seconds * 1_000), now);
   expect([-90, 59, 60, 3_599, 3_600, 86_399, 86_400, 172_800].map(ago)).toEqual([
-    'hace un momento',
-    'hace un momento',
+    'ahora',
+    'ahora',
     'hace 1 min',
     'hace 59 min',
     'hace 1 h',

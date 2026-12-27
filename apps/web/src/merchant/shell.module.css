@@ -98,6 +98,7 @@
     padding-bottom: 0;
   }
 
+  /* The routes, the user and the way out are one column: the box of the routes is not needed here */
   .side {
     position: sticky;
     top: 0;
@@ -105,7 +106,7 @@
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
-    gap: 18px;
+    gap: 4px;
     width: var(--size-sidebar-desktop);
     height: 100dvh;
     padding: 22px 14px;
@@ -115,28 +116,17 @@
   }
 
   .store {
-    padding: 0 8px;
+    padding: 0 8px 14px;
   }
 
   .navigation {
-    position: static;
-    flex: 1;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: 4px;
-    height: auto;
-    padding: 0;
-    border: 0;
+    display: contents;
   }
 
-  /* The user is after the routes on the screen, and before the way out */
   .user {
-    position: absolute;
-    right: 14px;
-    bottom: 72px;
-    left: 14px;
+    order: 1;
     align-items: flex-start;
+    margin-top: auto;
     padding: 12px;
     border-radius: var(--radius-card);
     background: var(--bg-surface-alt);
@@ -158,7 +148,7 @@
   }
 
   .out {
-    margin-top: auto;
+    order: 2;
   }
 
   .count {

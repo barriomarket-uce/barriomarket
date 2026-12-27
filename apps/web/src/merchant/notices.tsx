@@ -25,7 +25,7 @@ export function Notices() {
   return (
     <>
       {/* It is always there, or a screen reader would not announce the first order */}
-      <div role="status">
+      <div role="status" className={styles.region}>
         {first && (
           <div className={styles.arrived}>
             <b className={styles.text}>{arrived.length === 1 ? `Pedido nuevo ${shortNumber(first)}` : `${arrived.length} pedidos nuevos por aceptar`}</b>

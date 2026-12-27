@@ -81,8 +81,17 @@
   min-height: 56px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: var(--bg-surface-alt);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-1);
   font-size: 14px;
+}
+
+/* Inside the card of its column */
+@media (min-width: 1024px) {
+  .row {
+    background: var(--bg-surface-alt);
+    box-shadow: none;
+  }
 }
 
 .about {

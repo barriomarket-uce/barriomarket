@@ -28,6 +28,10 @@
   flex: 1 1 auto;
 }
 
+.key {
+  margin-left: -4px;
+}
+
 /* The shortcuts are for a keyboard */
 @media (max-width: 1023.98px) {
   .key {
