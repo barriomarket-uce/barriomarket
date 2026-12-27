@@ -78,8 +78,10 @@ e2e           Playwright
 - **Actions.** `StoreActions` runs one per order, whatever the screen, and never repeats a request by itself. A 409,
   a 5xx or no answer reads the order again before another try. The rules by role and status are in
   `order-status.ts`; they only decide what to show.
-- **Alert.** Only an order that is paid while the app is open rings: every 10 s until it is opened, acted on or
-  attended by somebody else. The sound is Web Audio, without a file, and the browser may block it until the first
+- **Alert.** Every paid order rings, also the ones that were there when the page opened: when it enters the alert and
+  then every 10 s, with one timer for all, until it is not `PAID` any more. It is silent only while its panel is
+  open, its reason is asked or its action is on its way; if it is still paid after that, it rings again. The list is
+  worked out from the board each time (`ordersToAttend`): nothing remembers what was seen. The sound is Web Audio, without a file, and the browser may block it until the first
   click; the screen says so. A hidden tab may ring late: Chrome can slow its timers to one per minute.
 - **Without a courier**, the order stays in "Listos" until the owner cancels it: `fleet-dispatch-engine` does not
   search again.
