@@ -9,6 +9,10 @@
 #   - Authentication: an access token of a seed user (demo-owner by default, --user) from Cognito,
 #     sent as Authorization: Bearer through ZAP_AUTH_HEADER_VALUE. It only travels in the
 #     environment of the container and is never printed.
+#   - Order: the three services with orders are scanned with the id of a DELIVERED order of the store
+#     (infra/zap/delivered-order.mjs). That status is final, so their commands answer 409. The scan does
+#     not start without one, and fails if the order changed. auth-tenant-service gets no tenant id: with
+#     a real one, ZAP could create users in Cognito.
 #   - Rules: infra/zap/rules.tsv (a false positive is IGNOREd there with its justification).
 #   - Result: HTML and JSON reports per API in ~/.bm-academy/zap/<timestamp>/ (outside the
 #     repository); zap-report.mjs fails if any High alert lacks a justified IGNORE.
@@ -25,6 +29,8 @@ RULES="${ROOT}/infra/zap/rules.tsv"
 PROFILE="integration"
 SEED_USER="demo-owner"
 APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service"
+# The ones that get the id of a delivered order
+ORDER_APIS="order-command-service,order-query-service,tracking-service"
 
 log() { printf '[zap] %s\n' "$*"; }
 fail() {
@@ -47,7 +53,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,17p' "$0"
+      sed -n '2,21p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -77,6 +83,7 @@ if [[ "$PROFILE" == "full" ]]; then
   lb="$(kubectl -n bm-edge get svc kong-kong-proxy -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
   [[ -n "$lb" ]] || fail "The Kong proxy has no load balancer hostname."
   TARGET="http://${lb}"
+  GATEWAY="$TARGET"
 else
   port=18180
   kubectl -n bm-edge port-forward svc/kong-kong-proxy "${port}:80" >"${WORK}/port-forward.log" 2>&1 &
@@ -88,6 +95,7 @@ else
   grep -q 'Forwarding from' "${WORK}/port-forward.log" || fail "port-forward to Kong did not start."
   # Docker Desktop forwards host.docker.internal to the host, where the port-forward listens.
   TARGET="http://host.docker.internal:${port}"
+  GATEWAY="http://localhost:${port}"
 fi
 TARGET_HOST="${TARGET#http://}"
 TARGET_HOST="${TARGET_HOST%%:*}"
@@ -116,6 +124,23 @@ unset SEED_PASSWORD
 export ZAP_AUTH_HEADER_VALUE ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_SITE="$TARGET_HOST"
 log "Target ${TARGET} as ${SEED_USER}; reports in ${WORK}"
 
+# --- Delivered order ------------------------------------------------------------------------
+IFS=',' read -r -a SELECTED <<<"$APIS"
+uses_order() { [[ ",${ORDER_APIS}," == *",$1,"* ]]; }
+ORDER_ID=""
+ORDER_VERSION=""
+for api in "${SELECTED[@]}"; do
+  uses_order "$api" || continue
+  status=0
+  order="$(node "${ROOT}/infra/zap/delivered-order.mjs" find "$GATEWAY")" || status=$?
+  [[ "$status" -ne 3 ]] ||
+    fail "The store has no DELIVERED order, and nothing was scanned. Run first: bash scripts/academy/tracking-latency.sh --profile ${PROFILE}"
+  [[ "$status" -eq 0 ]] || fail "Could not look for a DELIVERED order; nothing was scanned."
+  read -r ORDER_ID ORDER_VERSION <<<"$order"
+  log "Order ${ORDER_ID}: DELIVERED, version ${ORDER_VERSION}"
+  break
+done
+
 # --- Scan ------------------------------------------------------------------------------------
 cp "$RULES" "${WORK}/rules.tsv"
 # Docker Desktop on Windows needs a Windows path for the bind mount (Git Bash would rewrite it).
@@ -126,12 +151,14 @@ reports=()
 add_host=()
 docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Desktop' ||
   add_host=(--add-host host.docker.internal:host-gateway)
-IFS=',' read -r -a SELECTED <<<"$APIS"
+scan_error=""
 for api in "${SELECTED[@]}"; do
   spec="${ROOT}/apps/${api}/openapi.yaml"
   [[ -f "$spec" ]] || fail "OpenAPI not found: apps/${api}/openapi.yaml"
-  # The specs declare the relative server "/" (behind Kong): the copy points it at the target.
-  node "${ROOT}/infra/zap/server-url.mjs" "$spec" "${WORK}/${api}.yaml" "$TARGET"
+  # The copy points at the target and, for the services with orders, names the delivered one
+  copy_args=("$spec" "${WORK}/${api}.yaml" "$TARGET")
+  if uses_order "$api"; then copy_args+=("$ORDER_ID"); fi
+  node "${ROOT}/infra/zap/openapi-copy.mjs" "${copy_args[@]}"
   log "Scanning ${api} ..."
   status=0
   # -I: warnings do not change the exit code (zap-report.mjs decides); 2 threads per host stay
@@ -143,10 +170,25 @@ for api in "${SELECTED[@]}"; do
     -r "${api}.html" -J "${api}.json" -z "-config scanner.threadPerHost=2" >"${WORK}/${api}.log" 2>&1 || status=$?
   tail -n 4 "${WORK}/${api}.log"
   # 0 = pass, 2 = warnings (both fine here); 1 = FAIL rules, 3 = ZAP error
-  [[ "$status" -eq 0 || "$status" -eq 2 ]] || fail "ZAP exited with ${status} for ${api} (see ${WORK}/${api}.log)."
-  [[ -f "${WORK}/${api}.json" ]] || fail "ZAP wrote no JSON report for ${api}."
+  if [[ "$status" -ne 0 && "$status" -ne 2 ]]; then
+    scan_error="ZAP exited with ${status} for ${api} (see ${WORK}/${api}.log)."
+    break
+  fi
+  if [[ ! -f "${WORK}/${api}.json" ]]; then
+    scan_error="ZAP wrote no JSON report for ${api}."
+    break
+  fi
   reports+=("${WORK}/${api}.json")
 done
+
+# Also after a scan that failed. A change takes less than a second to reach the read model.
+if [[ -n "$ORDER_ID" ]]; then
+  sleep 3
+  node "${ROOT}/infra/zap/delivered-order.mjs" check "$GATEWAY" "$ORDER_ID" "$ORDER_VERSION" ||
+    fail "The order of the scan is not as it was, or could not be read. ${scan_error}"
+  log "Order ${ORDER_ID}: still DELIVERED, version ${ORDER_VERSION}"
+fi
+[[ -z "$scan_error" ]] || fail "$scan_error"
 
 node "${SCRIPTS}/zap-report.mjs" "$RULES" "${reports[@]}"
 [[ ",${APIS}," != *",tracking-service,"* ]] ||

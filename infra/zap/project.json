@@ -11,7 +11,7 @@
       "inputs": ["default", "{workspaceRoot}/scripts/academy/zap-scan.sh", "{workspaceRoot}/apps/*/openapi.yaml"],
       "options": {
         "cwd": "{workspaceRoot}",
-        "command": "node --test infra/zap/server-url.test.mjs"
+        "command": "node --test infra/zap/openapi-copy.test.mjs infra/zap/delivered-order.test.mjs"
       }
     }
   }
