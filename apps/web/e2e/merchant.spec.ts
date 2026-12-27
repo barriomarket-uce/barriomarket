@@ -181,7 +181,7 @@ test('an order that is paid in its panel is silent there, and rings every 10 s o
   test.setTimeout(60_000);
   const id = await placeWithoutCouriers();
   await untilRead([id], 'CREATED');
-  await onlyPaid(page, id);
+  const stopFilter = await onlyPaid(page, id);
   const sounds = await listen(page);
   const panel = await openPanel(page, id);
   await panel.getByRole('button', { name: 'Confirmar pago (demostración)' }).click();
@@ -196,6 +196,7 @@ test('an order that is paid in its panel is silent there, and rings every 10 s o
   await expect.poll(async () => (await sounds()).length, { timeout: 12_000 }).toBe(2);
   const [first = 0, second = 0] = await sounds();
   expect(second - first).toBeGreaterThan(9_500);
+  await stopFilter();
 });
 
 test('an order that was already paid rings after a reload, as soon as the browser allows it', async ({ page }) => {
@@ -204,7 +205,7 @@ test('an order that was already paid rings after a reload, as soon as the browse
   await asStore(id, 'pay');
   await untilRead([id], 'PAID');
   await openBoard(page);
-  await onlyPaid(page, id);
+  const stopFilter = await onlyPaid(page, id);
   const sounds = await listen(page);
   await blockSound(page);
   await page.reload();
@@ -214,6 +215,7 @@ test('an order that was already paid rings after a reload, as soon as the browse
   await page.getByRole('heading', { level: 1, name: 'Pedidos' }).click();
   await expect(blockedNote(page)).toHaveCount(0);
   await expect.poll(async () => (await sounds()).length, { timeout: 11_000 }).toBe(1);
+  await stopFilter();
 });
 
 test('the sound says that it waits for a gesture, and the switch is remembered', async ({ page }) => {

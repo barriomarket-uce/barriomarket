@@ -53,14 +53,16 @@ export async function untilRead(ids: string[], status: string): Promise<void> {
 
 /**
  * Leaves this order alone among the paid ones that the page reads: the orders of the other tests would ring too.
- * The rest of the answer is the real one.
+ * The rest of the answer is the real one. Gives how to stop, for the end of the test: a read that is on its way when
+ * the page closes would fail it.
  */
-export async function onlyPaid(page: Page, id: string): Promise<void> {
+export async function onlyPaid(page: Page, id: string): Promise<() => Promise<void>> {
   await page.route(/\/api\/v1\/orders\?status=PAID&/, async (route) => {
     const response = await route.fetch();
     const { items } = (await response.json()) as { items: { orderId: string }[] };
     await route.fulfill({ response, json: { items: items.filter(({ orderId }) => orderId === id), nextCursor: null } });
   });
+  return () => page.unrouteAll({ behavior: 'wait' });
 }
 
 /** Counts what the browser really plays, from the next load of the page. Gives when each sound started, in ms. */
