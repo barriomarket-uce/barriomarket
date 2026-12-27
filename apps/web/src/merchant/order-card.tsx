@@ -60,7 +60,7 @@ export function NewOrderCard({ order, now, isNew }: CardProps & { isNew: boolean
           {rest > 0 && <li>y {rest} más</li>}
         </ul>
         <p className={`${styles.line} ${styles.total}`}>
-          <span>Total</span>
+          <span>Total con envío</span>
           <span>{formatMoney(order.total)}</span>
         </p>
       </div>

@@ -113,6 +113,8 @@ test('the board has each order in its column, and staff has no button to confirm
   open(<BoardScreen />);
   const column = async (name: string) => within(await screen.findByRole('region', { name }));
   expect((await column('Nuevos')).getByText('1 por aceptar y 1 esperando el pago')).toBeInTheDocument();
+  // The lines do not add up to it without the delivery fee
+  expect(card().getByText('Total con envío')).toBeInTheDocument();
   expect((await column('Nuevos')).getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['#1a2b3c4d', 'Aceptar', 'Rechazar', '#00000000']);
   expect((await column('Preparando')).getByRole('button', { name: 'Listo' })).toBeEnabled();
   expect((await column('Listos para retiro')).getByText('Sin repartidor disponible')).toBeInTheDocument();

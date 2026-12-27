@@ -14,6 +14,7 @@ test('the store takes an order from the payment to the courier, and the customer
   // It is new for the store although the payment was confirmed here
   await expect(card.getByText(/^Pedido nuevo · /)).toBeVisible(NEXT_READ);
   await expect(store).toHaveTitle(/^\(\d+\) Pedidos del comercio/);
+  await expect(card.getByText('Total con envío')).toBeVisible();
 
   await card.getByRole('button', { name: 'Aceptar' }).click();
   await expectSoon(page.getByText('La tienda está preparando tu pedido'));
@@ -95,6 +96,13 @@ test('without a courier: the search is over, staff reads who can cancel, and the
   await dialog.getByRole('button', { name: 'Cancelar pedido' }).click();
   await expectSoon(panel.getByText('Pedido cancelado: Sin repartidor disponible'));
   await expectSoon(panelOfStaff.getByText('Pedido cancelado: Sin repartidor disponible'));
+});
+
+test('without a courier, the customer reads that the store decides', async ({ page }) => {
+  const id = await placeWithoutCouriers();
+  await asStore(id, 'pay', 'accept', 'ready');
+  await signIn(page, 'demo-customer', `/login?volver=${encodeURIComponent(`/cliente/pedido?id=${id}`)}`);
+  await expectSoon(page.getByText('No encontramos un repartidor para tu pedido. La tienda decidirá qué hacer con él.'));
 });
 
 test('to cancel: 503 lets the owner repeat it, and "Trip already started" does not', async ({ page }) => {

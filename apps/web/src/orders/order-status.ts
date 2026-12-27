@@ -57,7 +57,9 @@ export function deliveryStep(status: string): number | undefined {
 export function preparationText({ status, dispatchFailed }: Pick<Order, 'status' | 'dispatchFailed'>): string {
   if (status === 'ACCEPTED') return 'La tienda está preparando tu pedido';
   if (status === 'ASSIGNED') return 'Un repartidor va a la tienda';
-  return dispatchFailed ? 'Todavía no hay un repartidor disponible' : 'Buscando repartidor…';
+  if (!dispatchFailed) return 'Buscando repartidor…';
+  // Nobody searches again: the order waits for the store
+  return 'No encontramos un repartidor para tu pedido. La tienda decidirá qué hacer con él.';
 }
 
 export const MOMENT_NAMES: Record<Moment, string> = {

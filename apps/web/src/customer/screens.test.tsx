@@ -134,7 +134,7 @@ test('an order follows its delivery on the map, and each change is announced onc
 
   order = { ...order, dispatchFailure: { reason: 'NO_COURIER_AVAILABLE' } };
   await next(5_000);
-  expect(screen.getByText('Todavía no hay un repartidor disponible')).toBeVisible();
+  expect(screen.getByText('No encontramos un repartidor para tu pedido. La tienda decidirá qué hacer con él.')).toBeVisible();
   order = { status: 'ASSIGNED', orderVersion: 3 };
   await next(5_000);
   expect(screen.getByText('Un repartidor va a la tienda')).toBeVisible();

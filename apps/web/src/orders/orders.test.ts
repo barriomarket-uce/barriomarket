@@ -54,7 +54,7 @@ describe('status map', () => {
   test.each([
     ['ACCEPTED', false, 0, 'La tienda está preparando tu pedido'],
     ['READY_FOR_PICKUP', false, 1, 'Buscando repartidor…'],
-    ['READY_FOR_PICKUP', true, 1, 'Todavía no hay un repartidor disponible'],
+    ['READY_FOR_PICKUP', true, 1, 'No encontramos un repartidor para tu pedido. La tienda decidirá qué hacer con él.'],
     ['ASSIGNED', true, 1, 'Un repartidor va a la tienda'],
   ])('%s, without courier: %s', (status, dispatchFailed, step, text) => {
     expect(deliveryStep(status)).toBe(step);
