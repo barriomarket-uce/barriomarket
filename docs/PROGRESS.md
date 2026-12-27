@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `test/BM-50-h3-measurements` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-50-api-security-headers` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22, con su comando listo (BM-49). Ningún `[REQ-XX]` principal se marca.
 - **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente; BM-48: mapa en vivo; BM-43: web del comercio), validada en local; sigue el ciclo de QA (BM-50), con su guía en [`docs/runbooks/qa-cycle-h3.md`](runbooks/qa-cycle-h3.md). `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -812,7 +812,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **OWASP ZAP:** `tracking-service` se suma al escaneo; su WebSocket queda fuera. La copia del OpenAPI la escribe `infra/zap/openapi-copy.mjs`.
     - **Pedido real:** los tres servicios con pedidos se escanean con uno `DELIVERED` de la tienda. Antes ZAP enviaba el texto `orderId` y todo respondía 404 sin leer un pedido, también en los ciclos de H2. Al terminar se comprueba que su estado y su versión no cambiaron (`docs/testing-strategy.md` §9).
     - En local, contra el Kong de kind y sin su límite de solicitudes: 0 High y 0 Medium en los tres, en 129 s. Los comandos respondieron 409 y las lecturas, 200 o 400. El pedido no cambió.
-    - **Hallazgos nuevos, sin corregir:** dos Low en las respuestas 200 de `order-query-service` y `tracking-service`. Faltan `X-Content-Type-Options` (10021) y `Cross-Origin-Resource-Policy` (90004). No se veían porque el escaneo no llegaba a una respuesta 200. Falta decidir qué hacer.
+    - **Hallazgos nuevos, sin corregir:** dos Low en las respuestas 200 de `order-query-service` y `tracking-service`. Faltan `X-Content-Type-Options` (10021) y `Cross-Origin-Resource-Policy` (90004). No se veían porque el escaneo no llegaba a una respuesta 200. Corregidos en `fix/BM-50-api-security-headers` (entrada siguiente).
   - **Guía:** [`docs/runbooks/qa-cycle-h3.md`](runbooks/qa-cycle-h3.md), con los comandos en orden, la comprobación manual de la web y los guiones de `EV-H3-01` y `EV-H3-02`.
 
     **Tiempo añadido al ciclo.** Los de HU-01 y HU-02 están medidos en kind; el resto es una estimación:
@@ -828,6 +828,17 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Sin probar hasta el ciclo:** la creación del NLB en las subredes públicas de QA, sus destinos sanos y su DNS, la lectura del balanceo entre zonas, su borrado con `down.sh` y las latencias reales.
   - **Validación local:** `nx affected -t lint typecheck test integration-test build` en verde (tres proyectos afectados, sin `integration-test` ni `build` propios); shellcheck sin hallazgos y `test-kong-gateway.mjs` 86/86. En kind, además, `pod-recovery.sh` y `hpa-load.sh` del perfil de QA, porque usan las piezas compartidas: 0 errores en 3.345 solicitudes de los rollouts y HPA de 1 a 2 réplicas a los 221 s.
   - **Pendiente:** el ciclo de QA y su evidencia, en una rama `docs/*`.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
+- 2026-12-27: REQ-05 (en curso, `fix/BM-50-api-security-headers`) — **BM-50, cabeceras de seguridad en la API.** Kong pone `X-Content-Type-Options: nosniff` y `Cross-Origin-Resource-Policy: same-origin` en todas las respuestas de la API, también en las que genera él (401, 429 y *preflight*). Corrige los dos avisos Low de ZAP. La web no cambia.
+  - **Una sola fuente:** el plugin `bm-security-headers` de `infra/kong/gateway-plugins.mjs`, para el clúster, Compose y `test-kong-gateway.mjs`. Si el servicio ya envía una de las cabeceras, sale una sola vez.
+  - **Un servicio nuevo no puede olvidarlo:** el esquema del chart lo exige en toda ruta que no sea `/`, y una prueba unitaria lo comprueba en el CI. Motivo de la elección en ADR-010.
+  - **Validación local:**
+    - `test-kong-gateway.mjs`: 99/99. `smoke.js` completo contra el Kong de Compose.
+    - `helm lint` y `helm template` de 21 escenarios; kubeconform estricto con Kubernetes 1.37: 101 recursos válidos. El esquema rechaza una ruta protegida o pública sin el plugin y acepta la web.
+    - Playwright por Kong: las 135 pruebas que ya existían, con "Try it out" y la entrega real por WebSocket. La nueva lee la API desde los orígenes de desarrollo en Chromium, en los dos tamaños.
+    - OWASP ZAP en kind, con el Ingress Controller, sin límite de solicitudes y con las cuatro APIs: 0 High y 0 Medium, sin 10021 ni 90004. El pedido `DELIVERED` no cambió. Queda un Low, 100001, que ya salía antes: es el HTML que la web devuelve en `/`. `auth-tenant-service` se escaneó con su directorio en memoria, no con Cognito.
+    - `nx affected -t lint typecheck test integration-test build` en verde.
+  - **Pendiente:** confirmarlo en el ciclo de QA con `smoke.js` y `zap-scan.sh`.
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---

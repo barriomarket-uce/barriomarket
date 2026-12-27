@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49; cabeceras de seguridad de la API el 2026-12-27, BM-50)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -13,13 +13,14 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - **Kong Gateway DB-less** instalado con el chart oficial `kong/kong` y los valores `infra/helm/values/academy/kong.yaml`, con el Ingress Controller habilitado.
 - Plugins: `jwt`, `rate-limiting` con política local, CORS y correlation-id (este último pendiente; hoy cada servicio genera o propaga `X-Correlation-Id`, BM-31). Enruta REST, GraphQL (`bff-graphql`) y WebSockets.
   > Emisor de los tokens y validación con clave pública fija en Kong OSS: ver [ADR-014](ADR-014-identidad-amazon-cognito.md) (Propuesta).
-- **Implementación (BM-32):** primera ruta `/api/v1/orders` (Ingress del chart `bm-service` en `order-command-service`, `strip-path: false`). Cada ruta protegida usa cuatro plugins, definidos en un solo lugar (`infra/kong/gateway-plugins.mjs`, que `up.sh` aplica en la fase 7 y que reutiliza la prueba local `scripts/academy/test-kong-gateway.mjs` con `kong:3.9.5`):
+- **Implementación (BM-32):** primera ruta `/api/v1/orders` (Ingress del chart `bm-service` en `order-command-service`, `strip-path: false`). Cada ruta protegida usa cinco plugins (el quinto, `bm-security-headers`, desde BM-50), definidos en un solo lugar (`infra/kong/gateway-plugins.mjs`, que `up.sh` aplica en la fase 7 y que reutiliza la prueba local `scripts/academy/test-kong-gateway.mjs` con `kong:3.9.5`):
 
   | Plugin | Configuración |
   |---|---|
   | `bm-jwt` (`jwt`) | RS256 con la clave pública fija del access token de Cognito; `key_claim_name: iss`, verifica `exp`; el token solo se acepta en `Authorization` (nunca en query ni cookie) |
   | `bm-claims` (`post-function`) | Lua de `infra/kong/claims-to-headers.lua`: 401 si `token_use` no es `access` o el `client_id` no es `bm-api` ni `bm-admin`; borra las cabeceras de identidad que envía el cliente y fija `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope` desde las claims |
   | `bm-rate-limit` (`rate-limiting`) | `second: 100`, `policy: local`, `limit_by: ip`. La ruta `/` de la web usa `bm-rate-limit-web`, con `second: 1000` (BM-48) |
+  | `bm-security-headers` (`response-transformer`) | `X-Content-Type-Options` y `Cross-Origin-Resource-Policy` en toda respuesta de la API; ver «Cabeceras de respuesta» |
   | `<release>-cors` (`cors`) | Orígenes desde los values del servicio (`ingress.cors.origins`) |
 
   El sandbox de Lua de Kong necesita `untrusted_lua_sandbox_requires: cjson.safe` (en `kong.yaml`) para decodificar el payload del JWT. El plugin `jwt` (prioridad 1450) corre antes que `rate-limiting` (910): una petición sin token recibe 401 y no consume cupo.
@@ -32,19 +33,26 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
   - **Por qué funciona:** el router de Kong evalúa primero la ruta con más condiciones. Las dos rutas tienen el mismo path, pero la de lectura suma el método, así que un `GET` va a `order-query-service` y el resto (`POST`, y el `OPTIONS` del *preflight* CORS) a `order-command-service`.
   - **Mínimo cambio:** la ruta de comandos no se tocó. Si un `GET` llegara a ella, `order-command-service` respondería 404 o 405 (no tiene endpoints `GET`), nunca datos.
-  - **Plugins:** los dos Ingress llevan los mismos `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS, así que la identidad y el límite son iguales en lectura y escritura. Como cada ruta tiene su propia instancia de `rate-limiting` con política `local`, el límite de 100 solicitudes por segundo se cuenta por separado en cada una.
+  - **Plugins:** los dos Ingress llevan los mismos `bm-jwt`, `bm-claims`, `bm-rate-limit`, `bm-security-headers` y CORS, así que la identidad y el límite son iguales en lectura y escritura. Como cada ruta tiene su propia instancia de `rate-limiting` con política `local`, el límite de 100 solicitudes por segundo se cuenta por separado en cada una.
   - **Verificación local:** `scripts/academy/test-kong-gateway.mjs` declara las dos rutas con dos servidores *echo*. Comprueba que `GET /api/v1/orders/{id}` y `GET /api/v1/orders?…` llegan a query con las cabeceras de identidad, que `POST` llega a command, que un GET sin token recibe 401 y que el *preflight* de GET y POST pasa.
 - **Límite de 100 solicitudes por segundo por IP:** la prueba de carga de REQ-08 genera ≈ 50 RPS desde una sola máquina, así que el límite la deja pasar con un margen del doble, y una ráfaga de 300 solicitudes en paralelo (`infra/k6/smoke.js`) lo supera con claridad. Con política `local`, cada réplica de Kong cuenta por separado.
 - **IP real del cliente:** con `externalTrafficPolicy: Cluster` (valor por defecto), el NLB en modo instancia entrega el tráfico a cualquier nodo y kube-proxy aplica SNAT, así que Kong vería la IP de un nodo y el límite por IP sería, en la práctica, global. En PROD `kong.yaml` fija `proxy.externalTrafficPolicy: Local`: el NLB solo envía a los nodos con un pod de Kong (health check del NodePort) y se conserva la IP de origen. En QA el Service es `ClusterIP` y `deploy-platform.sh` vacía ese valor (`--set proxy.externalTrafficPolicy=`), porque un Service `ClusterIP` no lo admite; con `port-forward` todo el tráfico llega desde `127.0.0.1`.
-- **Cabeceras de respuesta (BM-40):** `kong.yaml` fija `env.headers: "latency_tokens, X-Kong-Request-Id"` (variable `KONG_HEADERS`), que es el valor por defecto de Kong sin `server_tokens`.
+- **Cabeceras de respuesta (BM-40, BM-50):** `kong.yaml` fija `env.headers: "latency_tokens, X-Kong-Request-Id"` (variable `KONG_HEADERS`), que es el valor por defecto de Kong sin `server_tokens`.
 
   | Cabecera | Decisión | Motivo |
   |---|---|---|
   | `Server`, `Via` (`server_tokens`) | Se quitan | Muestran la versión de Kong (`kong/3.9.5`), único Low de OWASP ZAP (regla 10036) en H2. Facilitan buscar vulnerabilidades de esa versión y ningún cliente las usa |
   | `X-Kong-Proxy-Latency`, `X-Kong-Upstream-Latency`, `X-Kong-Response-Latency` (`latency_tokens`) | Se conservan | Separan el tiempo de Kong del tiempo del servicio; con ellas se mide la latencia que añade el gateway (REQ-14, BM-49). No revelan la versión |
   | `X-Kong-Request-Id` | Se conserva | Relaciona una respuesta con los logs de Kong |
+  | `X-Content-Type-Options: nosniff` (BM-50) | Se añade en la API | El navegador no adivina el tipo de una respuesta (regla 10021 de ZAP) |
+  | `Cross-Origin-Resource-Policy: same-origin` (BM-50) | Se añade en la API | Otro sitio no puede incrustar una respuesta, por ejemplo con `<img>` o `<script>` (regla 90004 de ZAP) |
 
-  - **Verificación:** `scripts/academy/test-kong-gateway.mjs` lee el valor de `kong.yaml` y exige que `Server` y `Via` estén ausentes en respuestas reenviadas (GET y POST), 401, 404 sin ruta, 429 y *preflight*, y que se conserven las cabeceras de latencia. `infra/k6/smoke.js` lo repite contra el clúster en una respuesta reenviada y en un 401.
+  - **`bm-security-headers` (BM-50):** pone las dos últimas en todas las rutas de la API, protegidas y públicas, y también en lo que responde Kong (401, 429 y *preflight*). La ruta `/` no lo lleva: nginx pone las cabeceras de la web.
+    - **Nunca salen duplicadas:** `replace` actúa si el servicio ya envió la cabecera y `add` si no, los dos con el mismo valor. `remove` con `add` la perdería, porque el plugin decide `add` con las cabeceras de antes del borrado.
+    - **Un servicio nuevo no puede olvidarlo:** el esquema del chart lo exige en toda ruta, salvo en un Ingress público cuyo único path sea `/`. Es el mecanismo de `bm-strip-identity`, y los plugins de cada ruta siguen a la vista en sus values. Si la plantilla lo añadiera sola, no se vería ahí, y la excepción de `/` estaría en dos sitios. Como el CI no ejecuta Helm, `declarative-config.test.mjs` hace la misma comprobación en cada PR.
+    - **No afecta al CORS ni al WebSocket:** CORP solo bloquea peticiones `no-cors`. Una prueba en Chromium lee `/api/v1/config` y `/api/v1/orders` desde los orígenes de desarrollo, y comprueba que sin CORS no recibe nada.
+
+  - **Verificación:** `scripts/academy/test-kong-gateway.mjs` lee el valor de `kong.yaml` y exige que `Server` y `Via` estén ausentes en respuestas reenviadas (GET y POST), 401, 404 sin ruta, 429 y *preflight*, y que se conserven las cabeceras de latencia. En las de la API exige además las dos de seguridad, una sola vez, aunque el servicio ya las envíe; en la web, que nada cambie. `infra/k6/smoke.js` lo repite contra el clúster en una respuesta reenviada y en un 401.
 - **Latencia que añade Kong (BM-49, REQ-14):** `infra/k6/prod-load.js` toma `X-Kong-Proxy-Latency` de cada respuesta de la carga e informa p50, p95, p99 y máximo. Falla si el p95 llega a 10 ms.
   - **Qué mide,** según la [configuración de referencia de Kong 3.9](https://github.com/Kong/kong/blob/3.9.1/kong.conf.default) y el código de la imagen 3.9.5: los milisegundos entre que Kong empieza a procesar la petición y termina de elegir el destino. Incluye el router, todos los plugins de la fase de acceso (JWT, claims, límite y CORS) y los intentos fallidos si Kong reintenta.
   - **Qué no mide:** la conexión con el servicio, la fase de respuesta (cabeceras, cuerpo y log), ni la red entre el cliente, el NLB y Kong. Es un número entero, así que un valor de 0 significa menos de 1 ms.
@@ -53,8 +61,8 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
   | Ingress | Path | Métodos | Plugins |
   |---|---|---|---|
-  | `tracking-service` | `/api/v1/tracking` (Prefix) | `GET` (BM-47), `POST`, `OPTIONS` | `bm-jwt`, `bm-claims`, `bm-rate-limit` y CORS |
-  | `tracking-service-public` | `/ws/v1/tracking` (Exact) | `GET` | `bm-strip-identity`, `bm-rate-limit` |
+  | `tracking-service` | `/api/v1/tracking` (Prefix) | `GET` (BM-47), `POST`, `OPTIONS` | `bm-jwt`, `bm-claims`, `bm-rate-limit`, `bm-security-headers` y CORS |
+  | `tracking-service-public` | `/ws/v1/tracking` (Exact) | `GET` | `bm-strip-identity`, `bm-rate-limit`, `bm-security-headers` |
 
   - **`OPTIONS` en la ruta protegida:** ninguna otra ruta cubre `/api/v1/tracking`, así que sin ese método Kong responde 404 al *preflight* CORS y el navegador no pide el ticket. Un `OPTIONS` sin token que no sea un *preflight* recibe 401.
   - **`bm-strip-identity`** (`request-transformer`) borra `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope`. En una ruta protegida las reemplaza `bm-claims`; aquí, sin este plugin, llegarían las que invente el cliente.
@@ -67,7 +75,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
   | Ingress | Path | Métodos | Plugins |
   |---|---|---|---|
-  | `auth-tenant-service-public` | `/api/v1/config` (Exact) | `GET`, `OPTIONS` | `bm-strip-identity`, `bm-rate-limit` y CORS |
+  | `auth-tenant-service-public` | `/api/v1/config` (Exact) | `GET`, `OPTIONS` | `bm-strip-identity`, `bm-rate-limit`, `bm-security-headers` y CORS |
   | `web-public` | `/` (Prefix) | todos (sin anotación) | `bm-strip-identity`, `bm-rate-limit-web` (BM-48) |
 
   - **`/` no lleva métodos.** Kong prefiere la ruta con más condiciones antes que la más larga. Con `methods: [GET]`, `/` se quedaría con `GET /api/v1/tenants/{id}`, cuya ruta no declara métodos. `test-kong-gateway.mjs` falla si alguien los agrega.

@@ -38,6 +38,7 @@
       "type": "array",
       "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
     },
+    "securityHeaders": { "contains": { "const": "bm-security-headers" } },
     "routeCors": {
       "type": "object",
       "required": ["origins", "maxAge"],
@@ -160,12 +161,19 @@
                   { "not": { "contains": { "enum": ["bm-jwt", "bm-claims"] } } }
                 ]
               }
-            }
+            },
+            "if": { "properties": { "paths": { "items": { "properties": { "path": { "const": "/" } } } } } },
+            "else": { "properties": { "plugins": { "$ref": "#/definitions/securityHeaders" } } }
           }
         }
       },
       "if": { "properties": { "enabled": { "const": true } } },
-      "then": { "properties": { "paths": { "minItems": 1 } } }
+      "then": {
+        "properties": {
+          "paths": { "minItems": 1 },
+          "plugins": { "$ref": "#/definitions/securityHeaders" }
+        }
+      }
     },
     "podSecurityContext": { "type": "object" },
     "securityContext": { "type": "object" }

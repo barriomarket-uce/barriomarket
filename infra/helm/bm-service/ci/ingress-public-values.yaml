@@ -9,11 +9,11 @@ ingress:
     - path: /api/v1/tracking
       pathType: Prefix
   methods: [POST, OPTIONS]
-  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  plugins: [bm-jwt, bm-claims, bm-rate-limit, bm-security-headers]
   public:
     enabled: true
     paths:
       - path: /ws/v1/tracking
         pathType: Exact
     methods: [GET]
-    plugins: [bm-strip-identity, bm-rate-limit]
+    plugins: [bm-strip-identity, bm-rate-limit, bm-security-headers]

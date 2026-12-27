@@ -8,6 +8,6 @@ ingress:
   paths:
     - path: /api/v1/orders
       pathType: Prefix
-  plugins: [bm-jwt, bm-claims, bm-rate-limit]
+  plugins: [bm-jwt, bm-claims, bm-rate-limit, bm-security-headers]
   cors:
     origins: ["http://localhost:5173", "http://localhost:3000"]

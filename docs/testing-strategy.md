@@ -74,7 +74,7 @@ Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offse
 - **Roles:** el cliente ve `/cliente` y recibe "Acceso denegado" en `/comercio`; dueño y personal, al revés; el repartidor solo ve la explicación.
 - **Sesión:** recargar la mantiene, salir la termina y revoca el refresh token, y tras el login se vuelve a la ruta pedida solo si es interna y del rol.
 - **Origen sin HTTPS:** login desde `http://barriomarket.test` con `isSecureContext` en `false`, como con el NLB.
-- **Gateway:** `GET /api/v1/orders` da 200 con el token y 401 sin él; las rutas de API desconocidas dan 404 en JSON.
+- **Gateway:** `GET /api/v1/orders` da 200 con el token y 401 sin él; las rutas de API desconocidas dan 404 en JSON. Desde los orígenes de desarrollo (`localhost:3000` y `localhost:5173`) el CORS sigue funcionando con las cabeceras de seguridad, y sin CORS el navegador bloquea la respuesta (BM-50).
 - **Accesibilidad:** axe sin problemas graves ni críticos en las pantallas SHR, en claro y oscuro, y login solo con teclado.
 
 ## 5. Carga (release gate)
@@ -179,6 +179,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 - **Objetivo:** en QA, Kong por `port-forward` (el contenedor lo alcanza como `host.docker.internal`); en PROD, el NLB.
 - **Autenticación:** access token de `demo-owner` (`--user` para otro usuario semilla), obtenido de Cognito con la contraseña guardada en SSM. Viaja solo en el entorno del contenedor (`ZAP_AUTH_HEADER_VALUE`) y nunca se imprime. ZAP usa 2 hilos por host para no chocar con el límite de 100 solicitudes/s.
 - **Reglas:** `infra/zap/rules.tsv` (formato de configuración de ZAP). Un falso positivo se marca `IGNORE` con una justificación en la cuarta columna; `zap-report.mjs` rechaza un `IGNORE` sin justificación.
+- **Cabeceras de seguridad (BM-50):** los avisos 10021 (`X-Content-Type-Options`) y 90004 (`Cross-Origin-Resource-Policy`) ya no deben aparecer en la API, porque Kong pone las dos en todas sus respuestas ([ADR-010](adr/ADR-010-kong-api-gateway-nlb.md)). Si vuelven, falta `bm-security-headers` en alguna ruta. `test-kong-gateway.mjs` y `smoke.js` también las comprueban.
 - **Resultado:** reportes HTML y JSON por API en `~/.bm-academy/zap/<fecha>/`, fuera del repositorio. `zap-report.mjs` resume las alertas por riesgo y falla si alguna alerta **High** no tiene un `IGNORE` justificado.
 
 ```powershell

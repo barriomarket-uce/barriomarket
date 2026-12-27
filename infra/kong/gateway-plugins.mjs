@@ -15,6 +15,9 @@
 //   bm-strip-identity request-transformer: removes the four identity headers sent by the client. Only
 //                 for the public routes (ingress.public of the chart), which have no bm-claims to
 //                 replace them.
+//   bm-security-headers response-transformer: SECURITY_HEADERS in every response of the API, also the ones
+//                 that Kong writes itself. Every route except "/", whose headers come from nginx: the schema
+//                 of the chart requires it.
 //   bm-cognito    consumer with the jwt credential (Secret bm-cognito-jwt).
 //
 // CLI (Node 22, no dependencies), output is a Kubernetes List in JSON for kubectl apply:
@@ -34,9 +37,15 @@ export const PLUGIN_NAMES = {
   rateLimit: 'bm-rate-limit',
   webRateLimit: 'bm-rate-limit-web',
   stripIdentity: 'bm-strip-identity',
+  securityHeaders: 'bm-security-headers',
 };
 /** Headers that only the gateway may set (infra/kong/claims-to-headers.lua). */
 export const IDENTITY_HEADERS = ['X-Tenant-Id', 'X-User-Id', 'X-User-Groups', 'X-User-Scope'];
+/** Headers of every response of the API (ZAP rules 10021 and 90004). */
+export const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+};
 export const CONSUMER = 'bm-cognito';
 export const CREDENTIAL_SECRET = 'bm-cognito-jwt';
 const CLIENT_ID = /^[A-Za-z0-9]{1,128}$/;
@@ -52,6 +61,15 @@ export function claimsLua(apiClientId, adminClientId) {
 }
 
 const rateLimiting = (second) => ({ plugin: 'rate-limiting', config: { second, policy: 'local', limit_by: 'ip' } });
+
+/**
+ * Each header leaves once and with this value: "replace" acts when the service already sent it, and "add" when
+ * it did not. "remove" and "add" would lose it, because "add" looks at the headers from before the removal.
+ */
+function securityHeaders() {
+  const headers = Object.entries(SECURITY_HEADERS).map(([name, value]) => `${name}:${value}`);
+  return { plugin: 'response-transformer', config: { replace: { headers }, add: { headers } } };
+}
 
 /** Plugin name and config of each shared plugin, keyed by the KongPlugin name. */
 export function pluginConfigs(apiClientId, adminClientId) {
@@ -76,6 +94,7 @@ export function pluginConfigs(apiClientId, adminClientId) {
       plugin: 'request-transformer',
       config: { remove: { headers: IDENTITY_HEADERS } },
     },
+    [PLUGIN_NAMES.securityHeaders]: securityHeaders(),
   };
 }
 

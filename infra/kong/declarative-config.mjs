@@ -4,13 +4,13 @@
 // differs from infra/helm/values/academy.
 import { CONSUMER, PLUGIN_NAMES, pluginConfigs } from './gateway-plugins.mjs';
 
-const { jwt, claims, rateLimit, webRateLimit, stripIdentity } = PLUGIN_NAMES;
+const { jwt, claims, rateLimit, webRateLimit, stripIdentity, securityHeaders } = PLUGIN_NAMES;
 
 /** Development front ends (Vite and Next.js dev servers). */
 export const DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:3000'];
 
-const withToken = { plugins: [jwt, claims, rateLimit], corsOrigins: DEV_ORIGINS };
-const withoutToken = { public: true, plugins: [stripIdentity, rateLimit], corsOrigins: [] };
+const withToken = { plugins: [jwt, claims, rateLimit, securityHeaders], corsOrigins: DEV_ORIGINS };
+const withoutToken = { public: true, plugins: [stripIdentity, rateLimit, securityHeaders], corsOrigins: [] };
 
 /** Every route of the cluster, with the names of its Ingress. No methods: any method. */
 export const ROUTES = [
