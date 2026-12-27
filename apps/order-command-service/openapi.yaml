@@ -1,5 +1,8 @@
 openapi: 3.1.0
 info:
+  contact:
+    name: BarrioMarket
+    url: https://github.com/barriomarket-uce/barriomarket
   description: "Write side of Core Order (CQRS): checkout and order state changes.\
     \ Every change stores the order and its domain event atomically (transactional\
     \ outbox); the events reach Kafka (order-events, order-ready-topic) asynchronously.\

@@ -1,5 +1,8 @@
 openapi: 3.1.0
 info:
+  contact:
+    name: BarrioMarket
+    url: https://github.com/barriomarket-uce/barriomarket
   description: "Auth and Tenant context: tenant (merchant) life cycle and the assignment\
     \ of Cognito users to a tenant. Every change stores the tenant and its domain\
     \ event atomically (transactional outbox, topic tenant-events). Operations of\

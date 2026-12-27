@@ -1,0 +1,4 @@
+# Rules of the openapi.yaml of every service, run by the lint target of its project (REQ-21). A warning also
+# fails. No rule is off: one that has to be needs its reason here. In the Java services the file is generated,
+# so a problem is fixed in the annotations of springdoc.
+extends: ["spectral:oas"]

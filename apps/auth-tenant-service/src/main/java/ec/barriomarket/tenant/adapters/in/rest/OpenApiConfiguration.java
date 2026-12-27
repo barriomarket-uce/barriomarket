@@ -6,6 +6,7 @@ import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.IdentityHeaders;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.info.Contact;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
@@ -35,6 +36,7 @@ public class OpenApiConfiguration {
                 .info(new Info()
                         .title("auth-tenant-service")
                         .version("v1")
+                        .contact(new Contact().name("BarrioMarket").url("https://github.com/barriomarket-uce/barriomarket"))
                         .description("""
                                 Auth and Tenant context: tenant (merchant) life cycle and the assignment of Cognito \
                                 users to a tenant. Every change stores the tenant and its domain event atomically \

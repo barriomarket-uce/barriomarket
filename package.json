@@ -28,6 +28,7 @@
     "@nx/eslint-plugin": "24.0.6",
     "@nx/js": "24.0.6",
     "@nxlv/python": "23.6.0",
+    "@stoplight/spectral-cli": "6.17.1",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
     "husky": "9.1.7",

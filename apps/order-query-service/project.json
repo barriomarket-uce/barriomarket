@@ -5,6 +5,19 @@
   "sourceRoot": "apps/order-query-service/src",
   "tags": ["scope:order", "type:app", "lang:java"],
   "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/openapi.yaml",
+        "{workspaceRoot}/.spectral.yaml",
+        { "externalDependencies": ["@stoplight/spectral-cli"] }
+      ],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "spectral lint openapi.yaml --ruleset ../../.spectral.yaml --fail-severity hint"
+      }
+    },
     "build": {
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": true,
