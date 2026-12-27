@@ -48,6 +48,24 @@ describe('TrackingClient', () => {
     expect(seen).toMatchObject({ method: 'GET', url: '/api/v1/tracking/orders/o-1/track', 'x-tenant-id': 't-1', 'x-user-id': 'c-1', 'x-user-groups': 'CUSTOMER' });
   });
 
+  it('sends the access token through Kong, and reads every page of the route', async () => {
+    const seen: { url?: string; authorization?: string; tenant?: unknown }[] = [];
+    const url = await listen(((req: { url: string; headers: Record<string, string> }, res: import('node:http').ServerResponse) => {
+      seen.push({ url: req.url, authorization: req.headers['authorization'], tenant: req.headers['x-tenant-id'] });
+      const page = req.url.endsWith('after=2') ? { points: [{ ts: 3 }], nextAfter: null } : { points: [{ ts: 1 }, { ts: 2 }], nextAfter: 2 };
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(page));
+    }) as never);
+    expect(await new TrackingClient(url, { accessToken: 'abc' }).routeTimes('o-1')).toEqual([1, 2, 3]);
+    expect(seen).toEqual([
+      { url: '/api/v1/tracking/orders/o-1/track', authorization: 'Bearer abc', tenant: undefined },
+      { url: '/api/v1/tracking/orders/o-1/track?after=2', authorization: 'Bearer abc', tenant: undefined },
+    ]);
+  });
+
+  it('needs the identity of the user without Kong', async () => {
+    await expect(new TrackingClient('http://127.0.0.1:1', 't-1').ticket('o-1')).rejects.toThrow('identity');
+  });
+
   it('reports the status of a refused handshake, sending the ticket only as a subprotocol', async () => {
     let protocols = '';
     let path = '';

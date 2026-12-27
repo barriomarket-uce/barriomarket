@@ -9,9 +9,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { required } from '../lib/gateway-session.js';
-import { kubectl } from '../lib/kube.js';
+import { sleep } from '../lib/gateway-orders.js';
+import { getJson as get } from '../lib/kube.js';
+import { fits, freeRoom, requestOf, type NodeItem, type PodSpec } from '../lib/room.js';
 import { evaluate, type HpaSample, type LoadSummary } from './evaluate.js';
-import { fits, freeRoom, requestOf, type NodeItem, type PodSpec } from './room.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const SERVICE = 'order-command-service';
@@ -27,9 +28,7 @@ interface Hpa {
   status: { desiredReplicas: number; currentMetrics?: { resource?: { current: { averageUtilization?: number } } }[] };
 }
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const log = (text: string) => console.log(`[hpa] ${text}`);
-const get = async <T>(...args: string[]) => JSON.parse(await kubectl('get', ...args, '-o', 'json')) as T;
 
 async function sample(startedAt: number | undefined): Promise<HpaSample> {
   const [hpa, deployment] = await Promise.all([

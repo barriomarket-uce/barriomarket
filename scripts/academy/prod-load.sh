@@ -127,17 +127,6 @@ k6_status=0
   -e K6_SUMMARY_PATH="$summary" infra/k6/prod-load.js) || k6_status=$?
 
 # --- 4. Metrics of every pod ------------------------------------------------------------------
-# Sets METRICS_URLS (no command substitution: the port-forwards must stay in PIDS of this shell).
-pod_metrics_urls() {
-  local app="$1" path="$2" pod
-  METRICS_URLS=""
-  for pod in $(kubectl -n "$APP_NAMESPACE" get pods -l "app=${app}" --field-selector=status.phase=Running \
-    -o jsonpath='{.items[*].metadata.name}'); do
-    port_forward "$APP_NAMESPACE" "pod/${pod}" 8080
-    METRICS_URLS+="${METRICS_URLS:+,}http://localhost:${PF_PORT}${path}"
-  done
-  [[ -n "$METRICS_URLS" ]] || fail "No running pod of ${app}."
-}
 pod_metrics_urls fleet-dispatch-engine /metrics
 FLEET_METRICS_URLS="$METRICS_URLS"
 pod_metrics_urls order-query-service /actuator/prometheus

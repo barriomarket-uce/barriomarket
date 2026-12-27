@@ -48,27 +48,43 @@ export interface TrackingSession {
   close(): void;
 }
 
-/** Client of tracking-service: the ticket with the identity headers Kong would set, and the WebSocket. */
+/**
+ * Client of tracking-service: the ticket, the route and the WebSocket. Called directly, it sends the identity headers
+ * that Kong would set, for a tenant and the user of each call. Through Kong, it sends the access token.
+ */
 export class TrackingClient {
   constructor(
     private readonly baseUrl: string,
-    private readonly tenantId: string,
+    private readonly caller: string | { accessToken: string },
   ) {}
 
-  async ticket(orderId: string, as: Identity): Promise<ApiResponse<TrackingTicket>> {
-    return sendJson<TrackingTicket>('POST', `${this.baseUrl}/api/v1/tracking/orders/${encodeURIComponent(orderId)}/tickets`, {
-      'X-Tenant-Id': this.tenantId,
-      'X-User-Id': as.userId,
-      'X-User-Groups': as.groups.join(','),
-    });
+  private headers(as?: Identity): Record<string, string> {
+    if (typeof this.caller !== 'string') return { Authorization: `Bearer ${this.caller.accessToken}` };
+    if (as === undefined) throw new Error('Without Kong, the call needs the identity of the user');
+    return { 'X-Tenant-Id': this.caller, 'X-User-Id': as.userId, 'X-User-Groups': as.groups.join(',') };
   }
 
-  async track(orderId: string, as: Identity): Promise<ApiResponse<Track>> {
-    return sendJson<Track>('GET', `${this.baseUrl}/api/v1/tracking/orders/${encodeURIComponent(orderId)}/track`, {
-      'X-Tenant-Id': this.tenantId,
-      'X-User-Id': as.userId,
-      'X-User-Groups': as.groups.join(','),
-    });
+  async ticket(orderId: string, as?: Identity): Promise<ApiResponse<TrackingTicket>> {
+    return sendJson<TrackingTicket>('POST', `${this.baseUrl}/api/v1/tracking/orders/${encodeURIComponent(orderId)}/tickets`, this.headers(as));
+  }
+
+  /** A page of the route: the first one, or the one after a ts. */
+  async track(orderId: string, as?: Identity, after?: number): Promise<ApiResponse<Track>> {
+    const query = after === undefined ? '' : `?after=${after}`;
+    return sendJson<Track>('GET', `${this.baseUrl}/api/v1/tracking/orders/${encodeURIComponent(orderId)}/track${query}`, this.headers(as));
+  }
+
+  /** The ts of every point of the route, page by page. */
+  async routeTimes(orderId: string, as?: Identity): Promise<number[]> {
+    const times: number[] = [];
+    let after: number | undefined;
+    do {
+      const { status, body } = await this.track(orderId, as, after);
+      if (status !== 200) throw new Error(`The route returned ${status}`);
+      times.push(...(body?.points ?? []).map(({ ts }) => ts));
+      after = body?.nextAfter ?? undefined;
+    } while (after !== undefined);
+    return times;
   }
 
   /** Opens the WebSocket as a browser does and keeps every message. */

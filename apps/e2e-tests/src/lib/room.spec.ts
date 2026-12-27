@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cpuMillis, fits, freeRoom, memoryMiB, requestOf, type NodeItem, type PodSpec } from './room.js';
+import { cpuMillis, fits, freeRoom, memoryMiB, requestOf, zonesWithoutRoom, type NodeItem, type PodSpec } from './room.js';
 
-const node = (name: string, spec: NodeItem['spec'] = {}): NodeItem => ({ metadata: { name }, spec, status: { allocatable: { cpu: '1930m', memory: '3372768Ki' } } });
+const node = (name: string, spec: NodeItem['spec'] = {}): NodeItem => ({ metadata: { name, labels: { 'topology.kubernetes.io/zone': 'z1' } }, spec, status: { allocatable: { cpu: '1930m', memory: '3372768Ki' } } });
 const container = (cpu: string, memory: string) => ({ resources: { requests: { cpu, memory } } });
 const pod = (nodeName: string | undefined, memory: string, phase = 'Running'): PodSpec => ({ spec: { nodeName, containers: [container('150m', memory)] }, status: { phase } });
 
@@ -27,8 +27,8 @@ describe('freeRoom', () => {
   it('counts the pods that run in each node, and puts the emptiest first', () => {
     const pods = [pod('a', '2Gi'), pod('b', '1Gi'), pod('b', '1Gi', 'Succeeded'), pod(undefined, '1Gi', 'Pending')];
     expect(freeRoom([node('a'), node('b')], pods)).toEqual([
-      { node: 'b', cpuMillis: 1780, memoryMiB: 2269 },
-      { node: 'a', cpuMillis: 1780, memoryMiB: 1245 },
+      { node: 'b', zone: 'z1', cpuMillis: 1780, memoryMiB: 2269 },
+      { node: 'a', zone: 'z1', cpuMillis: 1780, memoryMiB: 1245 },
     ]);
   });
 
@@ -39,9 +39,19 @@ describe('freeRoom', () => {
 
 it('fits needs the CPU and the memory in the same node', () => {
   const rooms = [
-    { node: 'a', cpuMillis: 50, memoryMiB: 900 },
-    { node: 'b', cpuMillis: 900, memoryMiB: 300 },
+    { node: 'a', zone: 'z1', cpuMillis: 50, memoryMiB: 900 },
+    { node: 'b', zone: 'z1', cpuMillis: 900, memoryMiB: 300 },
   ];
   expect(fits(rooms, { cpu: 150, memory: 384 })).toBe(false);
   expect(fits(rooms, { cpu: 150, memory: 300 })).toBe(true);
+});
+
+it('zonesWithoutRoom needs a node with room in every zone', () => {
+  const rooms = [
+    { node: 'a', zone: 'z1', cpuMillis: 900, memoryMiB: 900 },
+    { node: 'b', zone: 'z2', cpuMillis: 900, memoryMiB: 300 },
+    { node: 'c', zone: 'z2', cpuMillis: 100, memoryMiB: 900 },
+  ];
+  expect(zonesWithoutRoom(rooms, { cpu: 150, memory: 320 })).toEqual(['z2']);
+  expect(zonesWithoutRoom(rooms, { cpu: 100, memory: 320 })).toEqual([]);
 });

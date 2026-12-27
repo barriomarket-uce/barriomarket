@@ -61,12 +61,11 @@ done
 RUN_ID="$(date -u +%m%d%H%M%S)"
 WORK="${HOME}/.bm-academy/hpa-load/${RUN_ID}"
 PIDS=()
-cleanup() { for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done; }
-trap cleanup EXIT
 # shellcheck source=scripts/academy/lib/port-forward.sh
 source "${SCRIPTS}/lib/port-forward.sh"
 # shellcheck source=scripts/academy/lib/target.sh
 source "${SCRIPTS}/lib/target.sh"
+trap target_cleanup EXIT
 
 # --- 1. Checks ----------------------------------------------------------------------------
 target_init
@@ -78,17 +77,5 @@ target_gateway
 log "Cluster ${KUBE_CONTEXT}, gateway ${BASE_URL} (profile ${PROFILE}, ${RATE} writes/s, run ${RUN_ID})."
 
 # --- 2. Load ---------------------------------------------------------------------------------
-REPORT_DIR="$WORK"
-command -v cygpath >/dev/null 2>&1 && REPORT_DIR="$(cygpath -m "$WORK")"
-export PROFILE RATE KUBE_CONTEXT RUN_ID REPORT_DIR COGNITO_REGION="$REGION"
-status=0
-(cd "${ROOT}/apps/e2e-tests" && npx tsx src/hpa/run.ts) || status=$?
-log "Reports in ${WORK}."
-case "$status" in
-  0) log "[OK] HPA test passed." ;;
-  2)
-    printf '[hpa-load] NOT VALID: the port-forward failed. Run it again.\n' >&2
-    exit 2
-    ;;
-  *) fail "HPA test failed." ;;
-esac
+export RATE
+target_run hpa "HPA test"

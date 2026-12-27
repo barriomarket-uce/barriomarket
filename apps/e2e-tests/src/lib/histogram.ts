@@ -83,3 +83,49 @@ export function histogramQuantile(q: number, histogram: Histogram): number {
   }
   return previousBound;
 }
+
+/** Adds up histograms with the same buckets. */
+export function addHistograms(histograms: readonly Histogram[]): Histogram {
+  const [first, ...rest] = histograms;
+  if (first === undefined) return { buckets: [], count: 0, sum: 0 };
+  return rest.reduce((total, next) => combine(total, next, 1), first);
+}
+
+/**
+ * What a histogram counted between two reads of the same pod. Returns undefined if a counter went back: the pod
+ * restarted, and what it had counted is lost.
+ */
+export function histogramSince(before: Histogram | undefined, after: Histogram): Histogram | undefined {
+  if (before === undefined) return after;
+  const since = combine(after, before, -1);
+  return since.count < 0 || since.buckets.some(({ count }) => count < 0) ? undefined : since;
+}
+
+function combine(a: Histogram, b: Histogram, sign: 1 | -1): Histogram {
+  if (a.buckets.length !== b.buckets.length || a.buckets.some(({ le }, i) => le !== b.buckets[i]?.le)) throw new Error('The histograms have different buckets');
+  return {
+    buckets: a.buckets.map(({ le, count }, i) => ({ le, count: count + sign * (b.buckets[i]?.count ?? 0) })),
+    count: a.count + sign * b.count,
+    sum: a.sum + sign * b.sum,
+  };
+}
+
+/** Counts events that were never observed as slower than any bucket, so that they are not left out of the quantiles. */
+export function withMissing(histogram: Histogram, missing: number): Histogram {
+  return {
+    ...histogram,
+    buckets: histogram.buckets.map(({ le, count }) => ({ le, count: Number.isFinite(le) ? count : count + missing })),
+    count: histogram.count + missing,
+  };
+}
+
+/** Value of a counter, added up over the series that have the given labels; 0 if it has none yet. */
+export function counterValue(exposition: string, metric: string, where: Record<string, string> = {}): number {
+  let total = 0;
+  for (const line of exposition.split(/\r?\n/)) {
+    const [, name, labels, value] = SAMPLE.exec(line.trim()) ?? [];
+    if (name !== metric || Object.entries(where).some(([label, wanted]) => labelValue(labels, label) !== wanted)) continue;
+    total += parseNumber(value ?? '0');
+  }
+  return total;
+}
