@@ -1,6 +1,7 @@
+import type { Page } from '@playwright/test';
 import { asStore, cancelButton, isPhone, NEXT_READ, placeOrder } from './customer';
 import { expect, signIn, test } from './fixtures';
-import { actionsSent, expectSoon, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
+import { actionsSent, expectSoon, listen, onlyPaid, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
 
 test('the store takes an order from the payment to the courier, and the customer sees each change', async ({ page, otherPage: store }) => {
   test.setTimeout(60_000);
@@ -11,8 +12,8 @@ test('the store takes an order from the payment to the courier, and the customer
 
   await card.getByRole('button', { name: 'Confirmar pago (demostración)' }).click();
   await expectSoon(page.getByRole('heading', { name: 'Esperando que la tienda acepte' }));
-  // It is new for the store although the payment was confirmed here
-  await expect(card.getByText(/^Pedido nuevo · /)).toBeVisible(NEXT_READ);
+  // The alert is about it although the payment was confirmed here
+  await expect(store.getByText(/^(Pedido|\d+ pedidos) por aceptar/)).toBeVisible(NEXT_READ);
   await expect(store).toHaveTitle(/^\(\d+\) Pedidos del comercio/);
   await expect(card.getByText('Total con envío')).toBeVisible();
 
@@ -163,10 +164,9 @@ test('the panel is in the address: a reload keeps it and Back closes it', async 
   await expect(page).toHaveURL('/comercio');
 });
 
-test('the sound says that it waits for a gesture, and the switch is remembered', async ({ page }) => {
-  await openBoard(page);
-  // Playwright counts as a gesture, so the browser never blocks its pages: the sound starts as in a page that it does
-  await page.addInitScript(() => {
+/** Playwright counts as a gesture, so the browser never blocks its pages: the sound starts as in a page that it does. */
+const blockSound = (page: Page) =>
+  page.addInitScript(() => {
     const Real = window.AudioContext;
     window.AudioContext = class extends Real {
       constructor() {
@@ -175,8 +175,52 @@ test('the sound says that it waits for a gesture, and the switch is remembered',
       }
     };
   });
+const blockedNote = (page: Page) => page.getByText('El navegador no deja sonar la alerta hasta que hagas clic en esta página.');
+
+test('an order that is paid in its panel is silent there, and rings every 10 s once the panel closes', async ({ page }) => {
+  test.setTimeout(60_000);
+  const id = await placeWithoutCouriers();
+  await untilRead([id], 'CREATED');
+  await onlyPaid(page, id);
+  const sounds = await listen(page);
+  const panel = await openPanel(page, id);
+  await panel.getByRole('button', { name: 'Confirmar pago (demostración)' }).click();
+  await expectSoon(panel.getByRole('button', { name: 'Aceptar' }));
+  // Two whole reads of the board with the order paid
+  for (let read = 0; read < 2; read++) await page.waitForResponse(/status=ASSIGNED/);
+  expect(await sounds()).toEqual([]);
+
+  await panel.getByRole('button', { name: 'Cerrar' }).click();
+  await expect(page.getByText(`Pedido por aceptar ${shortNumber(id)}`)).toBeVisible();
+  await expect.poll(async () => (await sounds()).length, { timeout: 3_000 }).toBe(1);
+  await expect.poll(async () => (await sounds()).length, { timeout: 12_000 }).toBe(2);
+  const [first = 0, second = 0] = await sounds();
+  expect(second - first).toBeGreaterThan(9_500);
+});
+
+test('an order that was already paid rings after a reload, as soon as the browser allows it', async ({ page }) => {
+  test.setTimeout(60_000);
+  const id = await placeWithoutCouriers();
+  await asStore(id, 'pay');
+  await untilRead([id], 'PAID');
+  await openBoard(page);
+  await onlyPaid(page, id);
+  const sounds = await listen(page);
+  await blockSound(page);
   await page.reload();
-  const blocked = page.getByText('El navegador no deja sonar la alerta hasta que hagas clic en esta página.');
+  await expect(page.getByText(`Pedido por aceptar ${shortNumber(id)}`)).toBeVisible();
+  await expect(blockedNote(page)).toBeVisible();
+  expect(await sounds()).toEqual([]);
+  await page.getByRole('heading', { level: 1, name: 'Pedidos' }).click();
+  await expect(blockedNote(page)).toHaveCount(0);
+  await expect.poll(async () => (await sounds()).length, { timeout: 11_000 }).toBe(1);
+});
+
+test('the sound says that it waits for a gesture, and the switch is remembered', async ({ page }) => {
+  await openBoard(page);
+  await blockSound(page);
+  await page.reload();
+  const blocked = blockedNote(page);
   await expect(blocked).toBeVisible();
   await page.getByRole('heading', { level: 1, name: 'Pedidos' }).click();
   await expect(blocked).toHaveCount(0);

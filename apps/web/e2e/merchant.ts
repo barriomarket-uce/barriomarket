@@ -51,6 +51,33 @@ export async function untilRead(ids: string[], status: string): Promise<void> {
   }
 }
 
+/**
+ * Leaves this order alone among the paid ones that the page reads: the orders of the other tests would ring too.
+ * The rest of the answer is the real one.
+ */
+export async function onlyPaid(page: Page, id: string): Promise<void> {
+  await page.route(/\/api\/v1\/orders\?status=PAID&/, async (route) => {
+    const response = await route.fetch();
+    const { items } = (await response.json()) as { items: { orderId: string }[] };
+    await route.fulfill({ response, json: { items: items.filter(({ orderId }) => orderId === id), nextCursor: null } });
+  });
+}
+
+/** Counts what the browser really plays, from the next load of the page. Gives when each sound started, in ms. */
+export async function listen(page: Page): Promise<() => Promise<number[]>> {
+  await page.addInitScript(() => {
+    const starts: number[] = [];
+    Object.assign(window, { soundStarts: starts });
+    const { start } = OscillatorNode.prototype;
+    OscillatorNode.prototype.start = function (when) {
+      starts.push(performance.now());
+      start.call(this, when);
+    };
+  });
+  // Each sound has two notes, that start together
+  return async () => (await page.evaluate(() => (window as unknown as { soundStarts: number[] }).soundStarts)).filter((_, index) => index % 2 === 0);
+}
+
 /** The requests for an action on an order, as they leave the page. */
 export function actionsSent(page: Page, action: string): Request[] {
   const requests: Request[] = [];

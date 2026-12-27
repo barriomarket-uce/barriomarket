@@ -30,7 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await asStore(failed, 'pay', 'accept', 'ready');
       await openBoard(page);
       await asStore(fresh, 'pay');
-      await expectSoon(orderIn(page, fresh).getByText(/^Pedido nuevo · /));
+      await expectSoon(orderIn(page, fresh).getByRole('button', { name: 'Aceptar' }));
       expect(await seriousProblems(page)).toEqual([]);
       await showColumn(page, 'Listos');
       await expectSoon(orderIn(page, failed).getByText('Sin repartidor disponible'));
