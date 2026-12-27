@@ -22,6 +22,9 @@
 // (infra/helm/values/academy/kong.yaml):
 // Server and Via must be absent from every kind of response, and the latency headers present.
 //
+// The API has its security headers in every kind of response, once. The upstream of auth-tenant-service sends
+// its own, and the one of the web only what nginx sends, which arrives unchanged.
+//
 // Requires Docker. Uses host port 18000 (Kong proxy) and one ephemeral port per echo
 // upstream, reached from the container through host.docker.internal.
 import { execFileSync } from 'node:child_process';
@@ -32,7 +35,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clusterKongEnv } from '../../infra/kong/cluster-env.mjs';
 import { declarativeConfig, DEV_ORIGINS } from '../../infra/kong/declarative-config.mjs';
-import { IDENTITY_HEADERS, PLUGIN_NAMES, RATE_LIMIT_PER_SECOND, WEB_RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
+import { IDENTITY_HEADERS, PLUGIN_NAMES, RATE_LIMIT_PER_SECOND, SECURITY_HEADERS, WEB_RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
 
 const KONG_IMAGE = 'kong:3.9.5';
 const CONTAINER = `bm-kong-test-${process.pid}`;
@@ -48,6 +51,9 @@ const IDLE_TIMEOUT_MS = 1500; // of the short routes; in the cluster it is the K
 const WS_PING_MS = 500; // the service pings every 20 s: the same 1 to 3
 const IDLE_PERIODS = 4;
 const WEB_BURST = 25 * 21; // people behind one IP, by files of the largest page with an empty cache
+// What the upstreams send by themselves
+const WEB_HEADERS = { 'X-Content-Type-Options': 'nosniff' }; // apps/web/nginx/nginx.conf
+const OWN_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' };
 const LIMIT_DEADLINE_MS = 30_000; // to receive a 429, however slow this computer is
 
 const accessKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -96,6 +102,16 @@ function checkNoServerHeaders(name, status, response) {
   );
 }
 
+// The exact value of each header: one that is sent twice reads "nosniff, nosniff".
+function checkSecurityHeaders(name, status, response, expected = SECURITY_HEADERS) {
+  const seen = Object.keys(SECURITY_HEADERS).map((header) => [header, response?.headers.get(header) ?? undefined]);
+  check(
+    `${name}: ${expected === SECURITY_HEADERS ? 'security headers, once' : 'headers unchanged'}`,
+    response?.status === status && seen.every(([header, value]) => value === expected[header]),
+    `status ${response?.status}, ${seen.map(([header, value]) => `${header}: ${value ?? 'absent'}`).join(', ')}`,
+  );
+}
+
 async function call(token, headers = {}) {
   const response = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}/acceptance`, {
     method: 'POST',
@@ -125,6 +141,8 @@ async function checkPublicConfig(spoofed) {
   check('public configuration without token -> 200 from auth-tenant-service', config.status === 200 && body.service === 'auth-tenant-service', `status ${config.status}, ${body.service}`);
   check('public configuration: the identity headers of the client are removed', IDENTITY_HEADERS.every((name) => body.headers[name.toLowerCase()] === undefined));
   checkNoServerHeaders('public configuration', 200, config);
+  // Its upstream sends them too, one with another value
+  checkSecurityHeaders('public configuration', 200, config);
   for (const origin of DEV_ORIGINS) {
     const cors = await fetch(url, { headers: { Origin: origin } });
     check(`public configuration from ${origin}`, cors.status === 200 && cors.headers.get('access-control-allow-origin') === origin);
@@ -133,6 +151,7 @@ async function checkPublicConfig(spoofed) {
   check('public configuration from another origin is not allowed', foreign.headers.get('access-control-allow-origin') !== 'https://any-site.example' && foreign.headers.get('access-control-allow-origin') !== '*');
   const preflight = await fetch(url, { method: 'OPTIONS', headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'GET' } });
   check('CORS preflight of the public configuration', preflight.status === 200 && preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+  checkSecurityHeaders('CORS preflight of the public configuration', 200, preflight);
 }
 
 async function checkWebRoute(token, spoofed) {
@@ -159,7 +178,9 @@ async function checkWebRoute(token, spoofed) {
     const service = await serviceOf('GET', path);
     check(`GET ${path} -> web, without token`, service === 'web', String(service));
   }
-  const page = await (await fetch(`${PROXY}/login`, { headers: spoofed })).json();
+  const login = await fetch(`${PROXY}/login`, { headers: spoofed });
+  checkSecurityHeaders('web page', 200, login, WEB_HEADERS);
+  const page = await login.json();
   check('web: the identity headers of the client are removed', IDENTITY_HEADERS.every((name) => page.headers[name.toLowerCase()] === undefined));
   check('web: Kong keeps the host of the browser', page.headers.host === `localhost:${PROXY_PORT}`, page.headers.host);
 }
@@ -219,25 +240,28 @@ async function checkRateLimits(token) {
     const refused = burst.filter(({ status }) => status !== 200).length;
     check(`25 page loads at once (${WEB_BURST} requests) -> no 429`, refused === 0, `${refused} refused`);
 
-    for (const [name, limit, send] of [
-      ['web', WEB_RATE_LIMIT_PER_SECOND, () => quick(agent, '/login')],
-      ['API', RATE_LIMIT_PER_SECOND, () => quick(agent, `${order}/acceptance`, headers, 'POST')],
+    // The 429 of the web comes from Kong and not from nginx, so it has none
+    for (const [name, limit, send, security] of [
+      ['web', WEB_RATE_LIMIT_PER_SECOND, () => quick(agent, '/login'), {}],
+      ['API', RATE_LIMIT_PER_SECOND, () => quick(agent, `${order}/acceptance`, headers, 'POST'), SECURITY_HEADERS],
     ]) {
       // What came before no longer counts
       await new Promise((r) => setTimeout(r, 1100));
       const { limited, sent } = await untilLimited(send);
       check(`${name}: above ${limit}/s -> 429`, limited !== undefined && sent > limit, limited ? `after ${sent} requests` : `none in ${LIMIT_DEADLINE_MS} ms, ${sent} requests`);
       checkNoServerHeaders(`429 of the ${name}`, 429, limited);
+      checkSecurityHeaders(`429 of the ${name}`, 429, limited, security);
     }
   } finally {
     agent.destroy();
   }
 }
 
-function startEcho(service) {
+function startEcho(service, ownHeaders = {}) {
   return new Promise((resolve) => {
     const server = createServer((request, response) => {
       response.setHeader('Content-Type', 'application/json');
+      for (const [name, value] of Object.entries(ownHeaders)) response.setHeader(name, value);
       response.end(JSON.stringify({ service, method: request.method, url: request.url, headers: request.headers }));
     });
     server.listen(0, '0.0.0.0', () => resolve(server));
@@ -378,8 +402,8 @@ async function run() {
   console.log(kongEnv.join('\n'));
   const echo = await startEcho('order-command-service');
   const queryEcho = await startEcho('order-query-service');
-  const tenantEcho = await startEcho('auth-tenant-service');
-  const webEcho = await startEcho('web');
+  const tenantEcho = await startEcho('auth-tenant-service', OWN_HEADERS);
+  const webEcho = await startEcho('web', WEB_HEADERS);
   const trackingEcho = await startTrackingEcho();
   const ports = {
     'order-command-service': echo.address().port,
@@ -418,6 +442,7 @@ async function run() {
     check('X-User-Scope comes from scope', seen['x-user-scope'] === 'aws.cognito.signin.user.admin');
     check('POST /api/v1/orders/... -> order-command-service', valid.body?.service === 'order-command-service', valid.body?.service);
     checkNoServerHeaders('proxied POST 200', 200, valid);
+    checkSecurityHeaders('proxied POST 200', 200, valid);
     for (const header of ['x-kong-proxy-latency', 'x-kong-upstream-latency']) {
       const value = valid.headers.get(header);
       check(`proxied POST 200: ${header} is kept`, /^\d+$/.test(value ?? ''), value ?? 'absent');
@@ -429,12 +454,16 @@ async function run() {
       const read = await fetch(`${PROXY}${path}`, { headers: { Authorization: `Bearer ${reader}` } });
       const body = await read.json().catch(() => undefined);
       checkNoServerHeaders(`proxied GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} 200`, 200, read);
+      checkSecurityHeaders(`proxied GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} 200`, 200, read);
       check(`GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} -> order-query-service`, read.status === 200 && body?.service === 'order-query-service', `status ${read.status}, ${body?.service}`);
       check(`GET ${path.replace(/[0-9a-f-]{36}/, '{id}')} carries the identity headers`, body?.headers?.['x-user-id'] === sub && body?.headers?.['x-tenant-id'] === TENANT);
     }
     const anonymousRead = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`);
     check('GET without token -> 401', anonymousRead.status === 401);
     checkNoServerHeaders('401', 401, anonymousRead);
+    checkSecurityHeaders('401 of bm-jwt', 401, anonymousRead);
+    const ownTenant = await fetch(`${PROXY}/api/v1/tenants/${TENANT}`, { headers: { Authorization: `Bearer ${reader}` } });
+    checkSecurityHeaders('service that already sends them', 200, ownTenant);
     const unknown = await fetch(`${PROXY}/no-such-route`);
     checkNoServerHeaders('path without an API route', 200, unknown);
     check('path without an API route -> web', (await unknown.json()).service === 'web');
@@ -455,6 +484,7 @@ async function run() {
     check('ID token (ID-token key) -> 401', (await call(idToken)).status === 401);
     const idUse = await call(sign(accessClaims({ token_use: 'id' })));
     check('token_use id with the access key -> 401', idUse.status === 401, JSON.stringify(idUse.body));
+    checkSecurityHeaders('401 of bm-claims', 401, idUse);
     const foreign = await call(sign(accessClaims({ client_id: 'someotherclient' })));
     check('unknown client_id -> 401', foreign.status === 401, JSON.stringify(foreign.body));
     const expired = await call(sign(accessClaims({ exp: Math.floor(Date.now() / 1000) - 60 })));
@@ -470,6 +500,7 @@ async function run() {
     });
     check('CORS preflight from the dev origin', preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
     checkNoServerHeaders('CORS preflight', 200, preflight);
+    checkSecurityHeaders('CORS preflight', 200, preflight);
     const readPreflight = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`, {
       method: 'OPTIONS',
       headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
@@ -530,6 +561,7 @@ async function run() {
     const leaked = IDENTITY_HEADERS.filter((name) => ws.message?.headers[name.toLowerCase()] !== undefined);
     check('WebSocket: the identity headers of the client are removed', ws.message !== undefined && leaked.length === 0, leaked.join(', ') || 'none left');
     checkNoServerHeaders('WebSocket 101', 101, ws);
+    checkSecurityHeaders('WebSocket 101', 101, ws);
     check('the public route is only that path', (await serviceOf('GET', '/ws/v1/tracking/other')) === 'web');
 
     await checkPublicConfig(spoofed);

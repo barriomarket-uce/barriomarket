@@ -206,7 +206,7 @@ bash scripts/academy/zap-scan.sh --profile integration
 
 **Esperado:** `[OK] No High alerts without justification`, con 4 APIs, y la línea `still DELIVERED` del pedido usado. Necesita un pedido entregado: los dejan los pasos 6 a 8. Si no hay ninguno, el script termina sin escanear y dice qué ejecutar.
 
-Avisos Low ya conocidos: 10021 y 90004 en `order-query-service` y `tracking-service`. El aviso 10036 (cabecera `Server`) ya no debe aparecer. El WebSocket de `tracking-service` queda fuera, y el script lo indica.
+No deben aparecer los avisos 10021 y 90004 (los corrige `bm-security-headers`) ni el 10036 (cabecera `Server`). El WebSocket de `tracking-service` queda fuera, y el script lo indica.
 
 ## 10. `pod-recovery.sh`
 

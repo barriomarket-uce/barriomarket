@@ -209,6 +209,6 @@ Helm values: [`infra/helm/values/academy/order-query-service.yaml`](../../infra/
 - **Resources:** requests 150m CPU and 384 MiB; memory limit 512 MiB. Same JVM flags as
   `order-command-service`.
 - **Route:** Ingress `/api/v1/orders` with `methods: [GET]` (annotation `konghq.com/methods`) and the
-  shared plugins `bm-jwt`, `bm-claims`, `bm-rate-limit` plus CORS.
+  shared plugins `bm-jwt`, `bm-claims`, `bm-rate-limit`, `bm-security-headers` plus CORS.
 - **Scaling:** HPA from 1 to 3 replicas. Replicas share the consumer group, so partitions are split
   between them; the row lock keeps concurrent updates of one order consistent.

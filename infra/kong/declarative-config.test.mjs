@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { clusterKongEnv } from './cluster-env.mjs';
 import { corsConfig, declarativeConfig, kongPaths, ROUTES } from './declarative-config.mjs';
+import { pluginConfigs } from './gateway-plugins.mjs';
 
 const VALUES = new URL('../helm/values/academy/', import.meta.url);
 const CORS_TEMPLATE = new URL('../helm/bm-service/templates/kongplugin-cors.yaml', import.meta.url);
@@ -36,6 +37,17 @@ test('the local routes are the ones of the Helm values', () => {
 
 test('a route that covers the paths of others has no methods', () => {
   for (const route of ROUTES.filter(({ path }) => path === '/')) assert.deepEqual(route.methods, []);
+});
+
+test('every route of the API has the security headers, and the web keeps the ones of nginx', () => {
+  for (const { service, path, plugins } of ROUTES) {
+    assert.equal(plugins.includes('bm-security-headers'), path !== '/', `${service} ${path}`);
+  }
+  // Both lists are the same: a header leaves once, whether the service sends it or not
+  const { plugin, config } = pluginConfigs('a', 'b')['bm-security-headers'];
+  const headers = ['X-Content-Type-Options:nosniff', 'Cross-Origin-Resource-Policy:same-origin'];
+  assert.equal(plugin, 'response-transformer');
+  assert.deepEqual(config, { replace: { headers }, add: { headers } });
 });
 
 test('only the web has the higher rate limit, and no route is without one', () => {

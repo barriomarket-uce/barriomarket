@@ -119,7 +119,9 @@ ingress:
   # Two services can share a path split by method: Kong prefers the route with more conditions.
   methods: []
   # KongPlugins in the release namespace, e.g. bm-jwt, bm-claims, bm-rate-limit
-  # (infra/kong/gateway-plugins.mjs, applied by up.sh).
+  # (infra/kong/gateway-plugins.mjs, applied by up.sh). The schema requires bm-security-headers, here and
+  # in the public routes. Only a public Ingress whose single path is "/" goes without it: the web, whose
+  # headers come from nginx.
   plugins: []
   # With origins set, the chart adds the KongPlugin <release>-cors to the route.
   cors:

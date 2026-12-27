@@ -84,7 +84,7 @@ Disabling or removing users is not implemented yet: no H2 use case needs it (rec
 It is the only operation without an access token or identity headers, because it is read before the
 sign-in. Every value is public: the client is `bm-api`, which has no secret, and the response holds
 nothing of `bm-admin` or of the AWS account. `Cache-Control: public, max-age=60`. Kong serves it on a
-route of its own (`bm-strip-identity`, `bm-rate-limit` and CORS for the development origins). Every
+route of its own (`bm-strip-identity`, `bm-rate-limit`, `bm-security-headers` and CORS for the development origins). Every
 other operation still fails with 403 without its `@AllowedGroups` check.
 
 The endpoint comes from the region. `COGNITO_PUBLIC_ENDPOINT` replaces it in local development only,
@@ -92,7 +92,7 @@ and the context refuses to start if it is set with the `academy` profile.
 
 ## REST API
 
-Behind Kong at `/api/v1/tenants` (plugins `bm-jwt`, `bm-claims`, `bm-rate-limit` and CORS). The
+Behind Kong at `/api/v1/tenants` (plugins `bm-jwt`, `bm-claims`, `bm-rate-limit`, `bm-security-headers` and CORS). The
 identity comes from the headers Kong sets: `X-User-Id` (claim `sub`, required), `X-User-Groups`
 (claim `cognito:groups`) and `X-Tenant-Id` (claim `tenant_id`). `GLOBAL_ADMIN` tokens have no
 `tenant_id`, so `X-Tenant-Id` is optional here (order-command-service requires it).
