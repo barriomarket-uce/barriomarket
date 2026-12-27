@@ -743,6 +743,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - E2E Tests en CI (`workflow_dispatch`, run 52037673513): servicios 10/10 y web 123/123. El paso de la web pasa de 2 min 29 s a 3 min 31 s.
     - Después cambiaron dos textos (el total de la tarjeta y el aviso al cliente sin repartidor), con una prueba más por tamaño: unitarias 360/360 y Playwright de la tienda, los pedidos, el seguimiento y la accesibilidad, 74/74.
     - Con el arreglo del aviso: 367 pruebas unitarias y Playwright por Kong 129/129 en 4,2 min, sin ningún 429. Dos casos nuevos cuentan los toques reales.
+    - En CI, la primera ejecución (run 52044185722) dio 128/129: una de esas pruebas filtraba una lectura del tablero cuando la página ya se cerraba. Se corrigió la prueba y la segunda (run 52045841536) dio servicios 10/10 y web 129/129. El paso de la web queda en 4 min 28 s.
   - **Capturas:** `docs/evidence/BM-43/`.
   - **Pendiente:** el ciclo de QA (BM-50).
   - **UX:** cambian las filas MER-02, MER-03, MER-04, MER-07 y CUS-12, sin cambio de estado. Total: 8 cubiertas, 65 incompletas y 11 en conflicto.
