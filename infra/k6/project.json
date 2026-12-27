@@ -1,0 +1,18 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "k6-scripts",
+  "projectType": "library",
+  "sourceRoot": "infra/k6",
+  "tags": ["scope:shared", "type:lib", "lang:ts"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default"],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "node --test \"infra/k6/lib/*.test.mjs\""
+      }
+    }
+  }
+}

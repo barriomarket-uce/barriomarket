@@ -2,6 +2,9 @@ openapi: 3.1.0
 info:
   title: tracking-service
   version: v1
+  contact:
+    name: BarrioMarket
+    url: https://github.com/barriomarket-uce/barriomarket
   description: >-
     Live position of the courier (HU-02). This API issues the ticket that opens the WebSocket
     GET /ws/v1/tracking and serves the route of an order, also after its delivery. The messages, the

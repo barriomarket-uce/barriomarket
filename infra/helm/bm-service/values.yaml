@@ -64,6 +64,14 @@ probes:
     timeoutSeconds: 2
     failureThreshold: 30
 
+# How a pod closes (ADR-013). Kong Ingress Controller takes a few seconds to stop using a pod that is closing: during
+# preStopSeconds the pod still answers, and only then gets the signal to stop. 0 = no wait. It is the sleep
+# action of Kubernetes (stable since 1.34), so the image needs no shell.
+shutdown:
+  preStopSeconds: 10
+  # The wait above plus what the process takes to stop: 20 s in Spring Boot, up to 25 s in tracking-service
+  gracePeriodSeconds: 45
+
 metrics:
   # Adds prometheus.io/* annotations to the pod.
   enabled: true

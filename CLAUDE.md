@@ -18,7 +18,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 |---|---|---|
 | Rama | `qa` | `main` (ver Flujo temporal de releases mientras esté vigente) |
 | Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
-| Nodos EKS | 2 × t3.medium, subredes públicas, sin NAT ni NLB (acceso por `kubectl port-forward`) | 3–4 × t3.medium, subredes privadas, 1 NAT, NLB público delante de Kong |
+| Nodos EKS | 3 × t3.medium, subredes públicas, sin NAT ni NLB (acceso por `kubectl port-forward`) | 3–4 × t3.medium, subredes privadas, 1 NAT, NLB público delante de Kong |
 | Servicios | Subconjunto del hito | Los 16 microservicios |
 
 - Ambos entornos son **efímeros**: `up.sh` → validar → grabar evidencia → `down.sh`. Nunca dejar el clúster encendido.

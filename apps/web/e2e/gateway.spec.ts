@@ -1,22 +1,4 @@
-import type { APIRequestContext } from '@playwright/test';
-import { expect, signIn, test } from './fixtures';
-
-/** An access token, asked for as the page does it. */
-async function accessToken(request: APIRequestContext): Promise<string> {
-  const { cognito } = await (await request.get('/api/v1/config')).json();
-  const response = await request.post(cognito.endpoint, {
-    headers: {
-      'Content-Type': 'application/x-amz-json-1.1',
-      'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
-    },
-    data: JSON.stringify({
-      AuthFlow: 'USER_PASSWORD_AUTH',
-      ClientId: cognito.clientId,
-      AuthParameters: { USERNAME: 'demo-customer', PASSWORD: process.env.DEMO_PASSWORD ?? 'barrio-local-1' },
-    }),
-  });
-  return (await response.json()).AuthenticationResult.AccessToken;
-}
+import { accessToken, expect, signIn, test } from './fixtures';
 
 test('the token of the session opens the API through Kong, and without it the answer is 401', async ({ request }) => {
   const token = await accessToken(request);

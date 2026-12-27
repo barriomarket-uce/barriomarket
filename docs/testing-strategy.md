@@ -181,3 +181,77 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 bash scripts/academy/zap-scan.sh --profile integration
 bash scripts/academy/zap-scan.sh --profile full
 ```
+
+## 10. Recuperación de pods (REQ-18, BM-49)
+
+`scripts/academy/pod-recovery.sh` borra pods y despliega de nuevo los servicios mientras hay tráfico constante por Kong. La lógica y los límites están en `apps/e2e-tests/src/recovery/`, con pruebas unitarias.
+
+**Antes de tocar nada,** comprueba que el contexto de `kubectl` y su clúster son los esperados, y que las réplicas corresponden al perfil. Si no, termina.
+
+**Tráfico, sin reintentos:** 30 solicitudes por segundo.
+
+| Sonda | Tasa | Respuesta correcta |
+|---|---|---|
+| `web` | 10/s | La página de `/login` |
+| `read` | 10/s | El pedido solicitado, de `order-query-service` |
+| `create` | 5/s | 201 con `orderId` y `Location`, de `order-command-service` |
+| `track` | 5/s | El recorrido del pedido solicitado, de `tracking-service` |
+
+Un 2xx con otro contenido, un 404 o un 405 cuenta como respuesta de otro servicio: todo lo que se pide existe.
+
+**Pasos:** 15 s de línea base; después, para cada servicio, borrar un pod y hacer un `rollout restart`; en PROD, al final, borrar un pod de Kong con el tráfico entrando por el NLB.
+
+**Límites, fijados antes de medir:**
+
+| Paso | QA (1 réplica) | PROD (2 réplicas) |
+|---|---|---|
+| Borrar un pod | Vuelve en ≤ 30 s (web y tracking) o ≤ 90 s (Java), y no falla otro servicio | Racha < 1 s en cada paso y ≤ 0,1 % de errores en la suma de los 4 |
+| Rollout | Racha < 1 s en cada paso y ≤ 0,1 % de errores en la suma de los 4 | Igual |
+| Pod de Kong | No se ejecuta | Racha < 1 s, ≤ 1 % de errores y ninguno después de 60 s |
+| Siempre | 0 respuestas de otro servicio, 0 pedidos perdidos y 0 duplicados | Igual |
+
+- **Pedidos:** cada uno lleva un `productId` único. Al final se comparan con los que lista la API. Uno sin respuesta es "ambiguo": el informe dice cuántos existen.
+- **En QA, borrar `order-query-service` corta también el recorrido,** porque `tracking-service` le consulta el pedido. El informe lo atribuye a ese paso.
+- **Un fallo del `port-forward` invalida la prueba** (código de salida 2): no dice nada de los servicios.
+- **Kong solo se borra en PROD.** En kind, HAProxy ocupa el lugar del NLB: prueba el paso, no el NLB.
+- `fleet-dispatch-engine` no recibe tráfico por Kong. Lo cubre el drenado de un nodo durante `prod-load.sh`, que exige un repartidor para cada pedido listo.
+
+## 11. HPA bajo carga (REQ-22, BM-49)
+
+`scripts/academy/hpa-load.sh` lleva `order-command-service` de 2 a 3 réplicas en PROD, y de 1 a 2 en QA, solo con escrituras: crear, pagar y aceptar (`infra/k6/hpa-load.js`). No cambia el umbral, la ventana ni los requests. Hace la misma comprobación previa que la sección 10 y, en QA, exige que algún nodo tenga sitio para otro pod.
+
+**Tasa:** el HPA necesita más del 66 % del request (60 % más su tolerancia del 10 %) durante 180 s, es decir, más de 99m por pod. Costo medido en kind con el contador de CPU del contenedor, en un pod ya usado:
+
+| Escrituras/s en un pod | CPU | Por escritura |
+|---|---|---|
+| 0 | 7,0m | — |
+| 10 | 64,3m | 5,7 ms |
+| 20 | 107,2m | 5,0 ms |
+| 40 | 142,8m | 3,4 ms |
+| 35, tras 4 min más de carga | 71m | 1,8 ms |
+
+El costo depende de lo caliente que esté la JVM: un pod recién creado gasta mucho más. Por eso `hpa-load.sh` va justo después de `pod-recovery.sh`, que renueva los pods.
+
+- **Tasas:** 60/s en PROD y 30/s en QA, 30/s por pod. El máximo es 70/s: con 80/s, y una sola dirección de origen, Kong devolvió 4 respuestas 429 en 20.829, porque cuenta por segundo y la carga no es perfectamente uniforme.
+- **Medido en kind,** con los requests de AWS y pods recién creados:
+
+  | Perfil | Tasa | Réplica pedida | Lista | CPU en la ventana | Errores | p95 |
+  |---|---|---|---|---|---|---|
+  | PROD (2 → 3) | 60/s | 213 s | 223 s | 82–192 % | 0 de 15.300 | 27,7 ms |
+  | QA (1 → 2) | 30/s | 196 s | 212 s | 75–182 % | 0 de 7.293 | 14,0 ms |
+
+- **Con una JVM muy usada puede no escalar.** En kind, tras varias cargas seguidas en el mismo pod, 35/s se quedaron en el 47 %. El script lo detecta e indica la tasa necesaria.
+- **En AWS falta medirlo.** Una t3.medium es más lenta que esta máquina, así que cada escritura debería costar más.
+
+**Duración:** 1 min de subida y hasta 7 min de carga. Termina 1 min después de que la réplica nueva esté lista.
+
+**Falla si** no escala, si hay algún 429, si los errores llegan al 0,1 % o si el p95 llega a 500 ms. Cuando falta CPU, indica qué tasa haría falta. Los reportes, con la línea de tiempo cada 5 s, quedan en `~/.bm-academy/hpa-load/<RUN_ID>/`.
+
+**Orden en un ciclo:** las dos pruebas dejan miles de pedidos en el tablero de la tienda. Van después de los videos, primero `pod-recovery.sh` y al final `hpa-load.sh`. Entre dos ejecuciones hay que esperar unos 5 min, hasta que el HPA vuelva a su mínimo.
+
+```powershell
+bash scripts/academy/pod-recovery.sh --profile integration   # QA; --profile full en PROD
+bash scripts/academy/hpa-load.sh --profile integration       # QA; --profile full en PROD
+```
+
+Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/README.md`).

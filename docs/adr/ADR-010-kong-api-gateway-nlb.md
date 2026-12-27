@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -45,6 +45,10 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   | `X-Kong-Request-Id` | Se conserva | Relaciona una respuesta con los logs de Kong |
 
   - **Verificación:** `scripts/academy/test-kong-gateway.mjs` lee el valor de `kong.yaml` y exige que `Server` y `Via` estén ausentes en respuestas reenviadas (GET y POST), 401, 404 sin ruta, 429 y *preflight*, y que se conserven las cabeceras de latencia. `infra/k6/smoke.js` lo repite contra el clúster en una respuesta reenviada y en un 401.
+- **Latencia que añade Kong (BM-49, REQ-14):** `infra/k6/prod-load.js` toma `X-Kong-Proxy-Latency` de cada respuesta de la carga e informa p50, p95, p99 y máximo. Falla si el p95 llega a 10 ms.
+  - **Qué mide,** según la [configuración de referencia de Kong 3.9](https://github.com/Kong/kong/blob/3.9.1/kong.conf.default) y el código de la imagen 3.9.5: los milisegundos entre que Kong empieza a procesar la petición y termina de elegir el destino. Incluye el router, todos los plugins de la fase de acceso (JWT, claims, límite y CORS) y los intentos fallidos si Kong reintenta.
+  - **Qué no mide:** la conexión con el servicio, la fase de respuesta (cabeceras, cuerpo y log), ni la red entre el cliente, el NLB y Kong. Es un número entero, así que un valor de 0 significa menos de 1 ms.
+  - **Las respuestas que genera Kong** (401, 429, 503) no la llevan: usan `X-Kong-Response-Latency`. Se cuentan aparte y nunca suman un 0. Si falta en una respuesta 2xx, o no hay ninguna muestra, la prueba falla.
 - **Rutas públicas (BM-46):** el chart `bm-service` admite `ingress.public`, que crea un segundo Ingress, `<release>-public`, para rutas sin access token. En ellas el servicio autoriza cada petición por su cuenta. La primera es `GET /ws/v1/tracking`, con el ticket de [ADR-006](ADR-006-mqtt-mosquitto-websockets.md#seguimiento-en-vivo-bm-46); BM-41 reutilizará el mecanismo.
 
   | Ingress | Path | Métodos | Plugins |
@@ -71,12 +75,16 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **CORS público:** `ingress.public.cors` es opcional y solo permite `GET`, sin `Authorization`. Lo usa `/api/v1/config` para los servidores de desarrollo. La web no necesita CORS, porque comparte dirección con la API.
   - **Lo que ninguna ruta toma llega a la web,** así que Kong ya no responde su propio 404. nginx devuelve 404 en JSON para `/api/*` y `/ws/*`, nunca una página.
   - **Una sola tabla de rutas fuera del clúster:** `infra/kong/declarative-config.mjs`, que usan la prueba local y el Kong de Compose. Una prueba unitaria la compara con los values de Helm y falla si difieren.
+- **Swagger UI sin ruta nueva (BM-49, REQ-21):** `/docs/api` es una página estática de la imagen de la web, así que la sirve la ruta `/` que ya existía, con su límite de 1000 solicitudes por segundo. Muestra los `openapi.yaml` de los cuatro servicios.
+  - **CSP sin excepciones.** Swagger UI 5.36.0 no necesita `unsafe-eval`. Solo chocaba el `<style>` de su logo, y la página lo quita.
+  - **Es pública, también en PROD.** El repositorio ya publica esos contratos, y "Try it out" sigue pasando por `bm-jwt`: sin token, 401.
+  - **No muestra las cabeceras de identidad:** los servicios las declaran obligatorias, pero las escribe `bm-claims`.
 - **Límite propio de la web (BM-48):** la ruta `/` usa `bm-rate-limit-web`, 1000 solicitudes por segundo por IP. El resto de rutas, incluidas `/api/v1/config` y el WebSocket, sigue en 100.
   - **Por qué:** con el límite de la API, una prueba de la web falló en `qa`. En un segundo llegaron 118 solicitudes a `/`, y 17 archivos estáticos recibieron 429. Sin sus scripts, la página se queda en la pantalla de arranque hasta que se recarga.
   - **Valor:** con la caché vacía, una página hace entre 16 y 21 solicitudes. 25 personas detrás de una misma IP que la abren en el mismo segundo necesitan 525; 1000 deja casi el doble, el mismo criterio que el de la API. Con 100, de 10 cargas simultáneas solo funcionaron 2.
   - **Se cuenta en cada pod de Kong** (política `local`). En PROD, con dos réplicas, el total real de una IP puede llegar a unas 2000 solicitudes por segundo en la web, y a 200 en cada ruta de la API.
   - **Verificación:** `test-kong-gateway.mjs` lee el límite de cada ruta en la cabecera `RateLimit-Limit`, comprueba que 525 solicitudes juntas pasan y envía más hasta recibir el 429, en la web y en la API. `infra/k6/smoke.js` lee la cabecera de `/login` en el clúster.
-- **Kong de Docker Compose (BM-48):** dos ajustes que solo existen en local. En el clúster, Kong Ingress Controller mantiene las direcciones y la configuración; su prueba, con pods borrados y versiones nuevas, es de BM-49.
+- **Kong de Docker Compose (BM-48):** dos ajustes que solo existen en local. En el clúster, Kong Ingress Controller mantiene las direcciones y la configuración; su prueba, con pods borrados y versiones nuevas, es `scripts/academy/pod-recovery.sh` (BM-49, ADR-013).
   - **Direcciones:** Docker entrega cada dirección con un TTL de 600 s y Kong la usa hasta 3600 s más mientras pregunta otra vez, así que una dirección vieja podía llevar a otro contenedor. `dns_valid_ttl=2` la renueva cada 2 s, `dns_stale_ttl=0` impide usar una vencida y `dns_not_found_ttl=1` olvida pronto un nombre que no existía mientras se recreaba su contenedor. Solo con `dns_valid_ttl=2`, la primera petición iba al contenedor equivocado y, si el servicio faltaba unos segundos, seguían 30 s de errores.
   - **Configuración:** `deploy/compose/kong/start.sh` recarga Kong cuando cambia el contenido de `kong.json` o `kong.env`, que cada `up` vuelve a escribir. Primero la valida; si no sirve, Kong sigue con la anterior y lo dice en el log.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
@@ -88,6 +96,17 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **Verificación en PROD (BM-25):** `aws elbv2 describe-target-health` sobre los target groups del NLB debe mostrar un destino `healthy` en `us-east-1a` y otro en `us-east-1b` (el resto `unhealthy` por diseño).
   - Con política `local`, cada réplica cuenta su propio límite, así que una IP puede llegar a ≈ 200 solicitudes/s si el NLB reparte sus conexiones entre los dos pods. La carga de REQ-08 (≈ 50 RPS) queda por debajo del límite de un solo pod y la ráfaga de `smoke.js` (300 en paralelo) lo supera en cualquier reparto.
   - QA sigue con una réplica, sin PDB y `ClusterIP`.
+- **Cierre de un pod de Kong en PROD (BM-49, REQ-18):** `kong-full.yaml` lo ajusta para que nadie se quede sin gateway.
+
+  | Momento | Qué pasa al borrar un pod de Kong |
+  |---|---|
+  | 0 s | Su nodo empieza a fallar el health check del NLB |
+  | 10–20 s | El NLB lo marca como caído: 2 fallos, uno cada 10 s |
+  | Hasta ≈ 80 s | Un cliente puede seguir usando la IP de esa zona, porque su registro DNS dura 60 s |
+
+  - **`kong quit --wait=30`** (el chart espera 15 s): el pod sigue atendiendo hasta que el NLB lo descarta. `terminationGracePeriodSeconds: 45` cubre la espera y 10 s de solicitudes en curso.
+  - **Balanceo entre zonas activado:** la IP de la zona sin Kong llega a la réplica de la otra. Sin él, esos clientes fallarían hasta renovar el DNS.
+  - Los tiempos salen de la documentación del NLB y del código del controlador, no de una medida. La primera será el último paso de `pod-recovery.sh --profile full` en BM-51.
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.
 - `down.sh` elimina primero el Service LoadBalancer y espera el borrado del NLB antes de `terraform destroy`.

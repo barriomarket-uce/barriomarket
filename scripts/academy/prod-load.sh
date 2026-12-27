@@ -7,6 +7,7 @@
 #      of the mosquitto-auth Secret and a courier id prefix of its own per run (at least
 #      one courier per flow, so no order waits for a delivery).
 #   3. k6 with Cognito tokens of demo-customer and demo-owner (passwords from SSM, never printed).
+#      It also fails when Kong adds 10 ms or more to a request (p95 of X-Kong-Proxy-Latency, REQ-14).
 #   4. One port-forward per pod of fleet-dispatch-engine and order-query-service, so the verifier
 #      adds the histograms of every replica (2 in PROD).
 #   5. The verifier: every completed flow with a courier, dispatch p99 < 1 s, projection lag p95 < 500 ms,
@@ -52,7 +53,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,18p' "$0"
+      sed -n '2,19p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -85,20 +86,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Starts a port-forward in the background and waits until the local port answers.
-NEXT_PORT=18100
-port_forward() {
-  local namespace="$1" target="$2" remote="$3" port="$NEXT_PORT"
-  NEXT_PORT=$((NEXT_PORT + 1))
-  kubectl -n "$namespace" port-forward "$target" "${port}:${remote}" >"${WORK}/pf-${port}.log" 2>&1 &
-  PIDS+=($!)
-  for _ in $(seq 1 30); do
-    grep -q 'Forwarding from' "${WORK}/pf-${port}.log" 2>/dev/null && break
-    sleep 1
-  done
-  grep -q 'Forwarding from' "${WORK}/pf-${port}.log" || fail "port-forward to ${namespace}/${target} did not start."
-  PF_PORT="$port"
-}
+# shellcheck source=scripts/academy/lib/port-forward.sh
+source "${SCRIPTS}/lib/port-forward.sh"
 
 # --- Identity -------------------------------------------------------------------------
 persistent_init

@@ -20,6 +20,7 @@ live map of the delivery (BM-48); and the zone of the store (BM-43).
 | `/comercio` | `TENANT_OWNER`, `TENANT_STAFF` | MER-02, the board. `?id=<uuid>` opens MER-03, the panel of an order, with MER-04 over it |
 | `/comercio/historial?rango=&estado=` | `TENANT_OWNER`, `TENANT_STAFF` | MER-07, with the same panel |
 | `/acceso-denegado` | any session | SHR-08. The only screen of `COURIER` and `GLOBAL_ADMIN` |
+| `/docs/api` | everyone | Swagger UI with the APIs of the services. Not a screen of the app: see below |
 
 The role comes from `cognito:groups` of the access token. It only decides what to show: every service
 checks the role again. After the sign-in, the user returns to the route that asked for it only if it is a
@@ -40,7 +41,8 @@ src/customer  screens of the customer
 src/merchant  board, alert, actions, history and screens of the store
 src/ui        shared screens and components; texts in Spanish
 src/app       routes
-scripts       design tokens, CSP hashes, check of the build and orders of the local stack
+api-docs      page of Swagger UI, outside Next.js
+scripts       design tokens, API docs, CSP hashes, check of the build and orders of the local stack
 nginx         configuration of the image
 e2e           Playwright
 ```
@@ -104,6 +106,24 @@ e2e           Playwright
   in sight and forbids loading images in advance.
 - Leaflet loads only with the page of the order. `scripts/check-build.mjs` fails if another page can load it.
 - Without the images, the store, the destination, the route and the courier stay on a plain background.
+
+## API docs
+
+`/docs/api` is Swagger UI with the `openapi.yaml` of every service that has one, for `Try it out` on the same address
+(REQ-21). It is public, also in PROD: the documents are in the repository, and the API still asks for a token.
+
+- `scripts/build-api-docs.mjs` adds it to `out/` after `next build`, with the files of `swagger-ui-dist` and of the
+  services. They have no copy in Git, and a change in one of them builds the web again (`inputs` of `web:build`).
+- **A new service** goes in `SERVICES` of that script, in the `inputs` and in the `Dockerfile`. A test fails otherwise.
+- Its addresses are absolute, because the page is `/docs/api` and not a folder. `/docs/api/` leads to it.
+- The CSP is the one of every page. Swagger UI only needed one change: its logo brings a `<style>`, so
+  `api-docs/init.js` leaves the logo out.
+- The headers that Kong writes are not shown: they are required in the documents, and `Try it out` would ask for them.
+  The published files keep them.
+- The token is pasted by hand and stays in memory: a reload, or another API, forgets it.
+- `scripts/check-build.mjs` fails if another page names Swagger UI.
+- `swagger-ui-dist` brings `@scarf/scarf`, which reports each installation. `scarfSettings` in the `package.json` of the
+  root turns it off.
 
 ## Session
 

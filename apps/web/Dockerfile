@@ -16,7 +16,12 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --ignore-scripts --no-audit --no-fund --workspace apps/web --include-workspace-root=false
 
 COPY apps/web/ apps/web/
-RUN cd apps/web && npx --no-install next build && node scripts/check-build.mjs \
+# For /docs/api
+COPY apps/auth-tenant-service/openapi.yaml apps/auth-tenant-service/
+COPY apps/order-command-service/openapi.yaml apps/order-command-service/
+COPY apps/order-query-service/openapi.yaml apps/order-query-service/
+COPY apps/tracking-service/openapi.yaml apps/tracking-service/
+RUN cd apps/web && npx --no-install next build && node scripts/build-api-docs.mjs && node scripts/check-build.mjs \
     && node scripts/csp-hashes.mjs out /csp-hashes.conf
 
 # Image of the NGINX maintainers, stable branch. User 101, no root.

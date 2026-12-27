@@ -18,57 +18,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listOrdersSince, required, signIn } from '../lib/gateway-session.js';
 import { parseHistogram } from '../lib/histogram.js';
 import { evaluateLoad, PROD_LIMITS, PROJECTED_TOPICS, readK6Summary, type LoadObservation } from './evaluate.js';
-import { classifyOrders, isSettled, joinExpositions, urlList, type ProjectedOrder, type RunOrders } from './prod-observation.js';
+import { classifyOrders, isSettled, joinExpositions, urlList, type RunOrders } from './prod-observation.js';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const PAGE_SIZE = 100;
-
-function required(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`${name} is not set`);
-  return value;
-}
-
-/** Access token of the owner (Cognito InitiateAuth, USER_PASSWORD_AUTH on the bm-api client). */
-async function signIn(region: string, clientId: string, username: string, password: string): Promise<string> {
-  const response = await fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-amz-json-1.1',
-      'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
-    },
-    body: JSON.stringify({
-      AuthFlow: 'USER_PASSWORD_AUTH',
-      ClientId: clientId,
-      AuthParameters: { USERNAME: username, PASSWORD: password },
-    }),
-  });
-  if (!response.ok) throw new Error(`InitiateAuth for ${username} returned ${response.status}`);
-  const body = (await response.json()) as { AuthenticationResult?: { AccessToken?: string } };
-  const token = body.AuthenticationResult?.AccessToken;
-  if (!token) throw new Error(`InitiateAuth for ${username} returned a challenge`);
-  return token;
-}
-
-/** Every order of the tenant created at or after from, page by page (keyset cursor). */
-async function listOrdersSince(baseUrl: string, token: string, from: string): Promise<ProjectedOrder[]> {
-  const orders: ProjectedOrder[] = [];
-  let cursor: string | null = null;
-  do {
-    const query = new URLSearchParams({ from, limit: String(PAGE_SIZE) });
-    if (cursor) query.set('cursor', cursor);
-    const response = await fetch(`${baseUrl}/api/v1/orders?${query.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) throw new Error(`GET /api/v1/orders returned ${response.status}`);
-    const page = (await response.json()) as { items: ProjectedOrder[]; nextCursor?: string | null };
-    orders.push(...page.items);
-    cursor = page.nextCursor ?? null;
-  } while (cursor);
-  return orders;
-}
 
 async function scrapeAll(urls: string[]): Promise<string> {
   const texts = await Promise.all(
@@ -92,12 +47,7 @@ async function main(): Promise<number> {
   const fleetUrls = urlList(process.env['FLEET_METRICS_URLS']);
   const queryUrls = urlList(process.env['ORDER_QUERY_METRICS_URLS']);
   if (fleetUrls.length === 0 || queryUrls.length === 0) throw new Error('FLEET_METRICS_URLS and ORDER_QUERY_METRICS_URLS are required');
-  const token = await signIn(
-    process.env['COGNITO_REGION'] ?? 'us-east-1',
-    required('COGNITO_CLIENT_ID'),
-    required('PROD_LOAD_OWNER_USERNAME'),
-    required('PROD_LOAD_OWNER_PASSWORD'),
-  );
+  const token = await signIn(required('PROD_LOAD_OWNER_USERNAME'), required('PROD_LOAD_OWNER_PASSWORD'));
 
   const deadline = Date.now() + timeoutMs;
   let run: RunOrders = classifyOrders(await listOrdersSince(baseUrl, token, summary.startedAt));

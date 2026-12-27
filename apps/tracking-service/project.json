@@ -63,7 +63,7 @@
     "lint": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["default", "goShared"],
+      "inputs": ["default", "goShared", "{workspaceRoot}/.spectral.yaml", { "externalDependencies": ["@stoplight/spectral-cli"] }],
       "options": {
         "cwd": "{projectRoot}",
         "parallel": false,
@@ -71,7 +71,8 @@
           "go vet ./...",
           "go vet -tags=integration ./...",
           "go tool -modfile=tools.mod go-arch-lint check --project-path .",
-          "node scripts/check-adapter-imports.mjs"
+          "node scripts/check-adapter-imports.mjs",
+          "spectral lint openapi.yaml --ruleset ../../.spectral.yaml --fail-severity hint"
         ],
         "env": { "GOWORK": "off" }
       }

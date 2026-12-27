@@ -20,16 +20,24 @@
       "executor": "nx:run-commands",
       "cache": true,
       "dependsOn": ["typecheck"],
-      "inputs": ["default", "{workspaceRoot}/docs/ux/propuesta/tokens.json", "{workspaceRoot}/apps/e2e-tests/dispatch-area.json"],
+      "inputs": ["default", "{workspaceRoot}/docs/ux/propuesta/tokens.json", "{workspaceRoot}/apps/e2e-tests/dispatch-area.json", "{workspaceRoot}/apps/*/openapi.yaml"],
       "options": { "cwd": "{projectRoot}", "command": "vitest run" }
     },
     "build": {
       "executor": "nx:run-commands",
       "cache": true,
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/apps/auth-tenant-service/openapi.yaml",
+        "{workspaceRoot}/apps/order-command-service/openapi.yaml",
+        "{workspaceRoot}/apps/order-query-service/openapi.yaml",
+        "{workspaceRoot}/apps/tracking-service/openapi.yaml"
+      ],
       "outputs": ["{projectRoot}/out"],
       "options": {
         "cwd": "{projectRoot}",
-        "commands": ["next build", "node scripts/check-build.mjs"],
+        "commands": ["next build", "node scripts/build-api-docs.mjs", "node scripts/check-build.mjs"],
         "parallel": false,
         "env": { "NEXT_TELEMETRY_DISABLED": "1" }
       }

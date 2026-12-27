@@ -6,6 +6,7 @@ import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.IdentityHeaders;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.info.Contact;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
@@ -35,6 +36,7 @@ public class OpenApiConfiguration {
                 .info(new Info()
                         .title("order-command-service")
                         .version("v1")
+                        .contact(new Contact().name("BarrioMarket").url("https://github.com/barriomarket-uce/barriomarket"))
                         .description("""
                                 Write side of Core Order (CQRS): checkout and order state changes. Every change \
                                 stores the order and its domain event atomically (transactional outbox); the events \

@@ -18,23 +18,24 @@
 //     cross-tenant 404 is not checked: every seed user belongs to the demo tenant, so there is no
 //     owner of another tenant to sign in with (covered by the IT and E2E tests instead);
 //   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page, its CSP and the
-//     limit of bm-rate-limit-web, and a path under /api/ that no service has -> 404 and not the page;
+//     limit of bm-rate-limit-web, a path under /api/ that no service has -> 404 and not the page, and
+//     /docs/api -> 200 with the openapi.yaml of its four services (REQ-21);
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
 //   BASE_URL (Kong proxy, e.g. http://localhost:18080), COGNITO_REGION (us-east-1),
-//   COGNITO_CLIENT_ID (bm-api), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
+//   COGNITO_CLIENT_ID (bm-api), COGNITO_ENDPOINT (only for a local gateway), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
 //   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0),
 //   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10), SMOKE_WEB (0).
 //   up.sh passes BURST_SIZE=150 in QA: kubectl port-forward on Windows refuses part of 300
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
-import { check, fail, sleep } from 'k6';
+import { check, sleep } from 'k6';
 import encoding from 'k6/encoding';
 import { Counter, Gauge } from 'k6/metrics';
+import { env, signIn } from './lib/gateway.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
-const REGION = __ENV.COGNITO_REGION || 'us-east-1';
 const RATE_LIMIT_PER_SECOND = 100; // infra/kong/gateway-plugins.mjs
 const WEB_RATE_LIMIT_PER_SECOND = 1000; // same file
 const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
@@ -51,34 +52,6 @@ export const options = {
   batchPerHost: BURST_SIZE,
   thresholds: { checks: ['rate==1'] },
 };
-
-function env(name) {
-  const value = __ENV[name];
-  if (!value) fail(`${name} is not set`);
-  return value;
-}
-
-function signIn(usernameVar, passwordVar) {
-  const response = http.post(
-    `https://cognito-idp.${REGION}.amazonaws.com/`,
-    JSON.stringify({
-      AuthFlow: 'USER_PASSWORD_AUTH',
-      ClientId: env('COGNITO_CLIENT_ID'),
-      AuthParameters: { USERNAME: env(usernameVar), PASSWORD: env(passwordVar) },
-    }),
-    {
-      headers: {
-        'Content-Type': 'application/x-amz-json-1.1',
-        'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
-      },
-      tags: { name: 'cognito-initiate-auth' },
-    },
-  );
-  if (response.status !== 200) fail(`InitiateAuth for ${__ENV[usernameVar]} returned ${response.status}`);
-  const result = response.json('AuthenticationResult');
-  if (!result) fail(`InitiateAuth for ${__ENV[usernameVar]} returned a challenge`);
-  return { access: result.AccessToken, id: result.IdToken };
-}
 
 function claims(token) {
   return JSON.parse(encoding.b64decode(token.split('.')[1], 'rawurl', 's'));
@@ -142,6 +115,7 @@ const STEPS = {
   public_config: 'GET public configuration without token',
   web_page: 'GET /login (web)',
   web_unknown_api: 'GET unknown API path (web)',
+  web_api_docs: 'GET /docs/api (web)',
 };
 const statusGauges = Object.fromEntries(
   Object.keys(STEPS).map((key) => [key, new Gauge(`smoke_status_${key.replace(/-/g, '_')}`)]),
@@ -223,6 +197,19 @@ export default function smoke({ customer, owner, tenantId }) {
     record('web_unknown_api', unknown);
     check(unknown, {
       'web: an unknown API path -> 404 without a page': (r) => r.status === 404 && !r.body.includes('<html'),
+    });
+    const docs = get('/docs/api', null, 'web-api-docs');
+    record('web_api_docs', docs);
+    const list = get('/docs/api/specs.json', null, 'web-api-docs');
+    const specs = list.status === 200 ? list.json() : [];
+    check(docs, {
+      'web: /docs/api -> 200 with Swagger UI': (r) => r.status === 200 && r.body.includes('/docs/api/swagger-ui-bundle.js'),
+      'web: /docs/api has the four APIs': () =>
+        specs.length === 4 &&
+        specs.every(({ name, url }) => {
+          const spec = get(url, null, 'web-api-docs');
+          return spec.status === 200 && spec.body.startsWith('openapi: 3.1') && spec.body.includes(`title: ${name}`);
+        }),
     });
   }
 

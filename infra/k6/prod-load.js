@@ -27,27 +27,30 @@
 //     bm-rate-limit (policy local, counted per Kong pod).
 //   - Any other 4xx or 5xx is an error.
 //
+// Latency that Kong adds (REQ-14, ADR-010): p95 of X-Kong-Proxy-Latency below 10 ms, only in the
+// requests of the scenarios. A response without the header has its own counter and never counts as
+// 0 ms; a 2xx without it, or a run without samples, fails.
+//
 // Environment (credentials only through the environment, never -e, never printed):
-//   BASE_URL (Kong proxy), COGNITO_REGION (us-east-1), COGNITO_CLIENT_ID (bm-api),
+//   BASE_URL (Kong proxy), COGNITO_REGION (us-east-1), COGNITO_CLIENT_ID (bm-api), COGNITO_ENDPOINT
+//   (only for a local gateway),
 //   PROD_LOAD_CUSTOMER_USERNAME / PROD_LOAD_CUSTOMER_PASSWORD, PROD_LOAD_OWNER_USERNAME /
 //   PROD_LOAD_OWNER_PASSWORD, SCALE (1; 0.2 in QA), DURATION (2m), POOL_SIZE (20), RUN_ID (random),
 //   K6_SUMMARY_PATH (prod-load-summary.json, relative to the working directory).
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
-import { Counter } from 'k6/metrics';
-
-// Same dispatch area as courier-sim (single source: apps/e2e-tests/dispatch-area.json)
-const AREA = JSON.parse(open('../../apps/e2e-tests/dispatch-area.json'));
+import { Counter, Trend } from 'k6/metrics';
+import { headers, metricValue, orderBody, signIn, thresholdsPassed } from './lib/gateway.js';
+import { isUnmeasured, proxyLatencyMs } from './lib/kong-latency.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
-const REGION = __ENV.COGNITO_REGION || 'us-east-1';
 const SCALE = Number(__ENV.SCALE || 1);
 const DURATION = __ENV.DURATION || '2m';
 const POOL_SIZE = Number(__ENV.POOL_SIZE || 20);
 const POOL_WAIT_S = 30;
 const RUN_ID = __ENV.RUN_ID || Math.random().toString(36).slice(2, 10);
+const REFERENCE = `k6 prod-load ${RUN_ID}`;
 const SUMMARY_PATH = __ENV.K6_SUMMARY_PATH || 'prod-load-summary.json';
-const EARTH_KM_PER_DEGREE = 111.32;
 
 if (!(SCALE > 0 && SCALE <= 2)) throw new Error(`SCALE must be in (0, 2]: ${__ENV.SCALE}`);
 if (!Number.isInteger(POOL_SIZE) || POOL_SIZE < 1) throw new Error(`POOL_SIZE must be a positive integer: ${POOL_SIZE}`);
@@ -74,6 +77,10 @@ function scenario(exec, rate, vus) {
 }
 
 const rateLimited = new Counter('rate_limited');
+const kongLatency = new Trend('kong_proxy_latency');
+const kongLatencySamples = new Counter('kong_proxy_latency_samples');
+const kongLatencyMissing = new Counter('kong_proxy_latency_missing');
+const kongLatencyUnmeasured = new Counter('kong_proxy_latency_unmeasured');
 const flowsCompleted = new Counter('flows_completed');
 const flowsFailed = new Counter('flows_failed');
 
@@ -90,82 +97,40 @@ export const options = {
     // Declared so that the summary carries the tagged count (read by prod-load-verify)
     'http_reqs{phase:load}': ['count>0'],
     rate_limited: ['count==0'],
+    kong_proxy_latency: ['p(95)<10'],
+    // Without samples, the p95 is 0 and would pass
+    kong_proxy_latency_samples: ['count>0'],
+    kong_proxy_latency_unmeasured: ['count==0'],
   },
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   setupTimeout: '120s',
 };
 
-function env(name) {
-  const value = __ENV[name];
-  if (!value) fail(`${name} is not set`);
-  return value;
-}
-
-function signIn(usernameVar, passwordVar) {
-  const response = http.post(
-    `https://cognito-idp.${REGION}.amazonaws.com/`,
-    JSON.stringify({
-      AuthFlow: 'USER_PASSWORD_AUTH',
-      ClientId: env('COGNITO_CLIENT_ID'),
-      AuthParameters: { USERNAME: env(usernameVar), PASSWORD: env(passwordVar) },
-    }),
-    {
-      headers: {
-        'Content-Type': 'application/x-amz-json-1.1',
-        'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
-      },
-      tags: { name: 'cognito-initiate-auth', phase: 'setup' },
-    },
-  );
-  if (response.status !== 200) fail(`InitiateAuth for ${__ENV[usernameVar]} returned ${response.status}`);
-  const token = response.json('AuthenticationResult.AccessToken');
-  if (!token) fail(`InitiateAuth for ${__ENV[usernameVar]} returned a challenge`);
-  return token;
-}
-
-/** Uniform random point within radiusKm of the center (same placement as courier-sim). */
-function randomPoint() {
-  const distanceKm = AREA.radiusKm * Math.sqrt(Math.random());
-  const bearing = 2 * Math.PI * Math.random();
-  return {
-    lat: AREA.centerLat + (distanceKm * Math.cos(bearing)) / EARTH_KM_PER_DEGREE,
-    lon:
-      AREA.centerLon +
-      (distanceKm * Math.sin(bearing)) / (EARTH_KM_PER_DEGREE * Math.cos((AREA.centerLat * Math.PI) / 180)),
-  };
-}
-
-function orderBody() {
-  const dropOff = randomPoint();
-  return JSON.stringify({
-    lines: [{ productId: 'SKU-LOAD-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
-    deliveryFee: 1.5,
-    discount: 0,
-    pickup: randomPoint(),
-    deliveryAddress: { street: 'Av. Amazonas N24-03', reference: `k6 prod-load ${RUN_ID}`, lat: dropOff.lat, lon: dropOff.lon },
-  });
-}
-
-function headers(token, json) {
-  const result = { Authorization: `Bearer ${token}` };
-  if (json) result['Content-Type'] = 'application/json';
-  return result;
-}
-
-/** Counts a 429 on top of http_req_failed, so a rate-limited run is visible on its own. */
+/**
+ * Every response of the scenarios goes through here, and none of the setup: counts a 429 on top of
+ * http_req_failed, so a rate-limited run is visible on its own, and takes the latency of Kong.
+ */
 function observe(response) {
   if (response.status === 429) rateLimited.add(1);
+  const latency = proxyLatencyMs(response);
+  if (latency === undefined) {
+    kongLatencyMissing.add(1);
+  } else {
+    kongLatency.add(latency);
+    kongLatencySamples.add(1);
+  }
+  if (isUnmeasured(response)) kongLatencyUnmeasured.add(1);
   return response;
 }
 
 export function setup() {
-  const customer = signIn('PROD_LOAD_CUSTOMER_USERNAME', 'PROD_LOAD_CUSTOMER_PASSWORD');
-  const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD');
+  const customer = signIn('PROD_LOAD_CUSTOMER_USERNAME', 'PROD_LOAD_CUSTOMER_PASSWORD').access;
+  const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access;
   const setupTags = (name) => ({ name, phase: 'setup' });
 
   const pool = [];
   for (let i = 0; i < POOL_SIZE; i += 1) {
-    const created = http.post(`${BASE_URL}/api/v1/orders`, orderBody(), {
+    const created = http.post(`${BASE_URL}/api/v1/orders`, orderBody(REFERENCE), {
       headers: headers(customer, true),
       tags: setupTags('pool-create'),
     });
@@ -215,14 +180,14 @@ export function list({ customer, owner }) {
 
 export function create({ customer }) {
   const response = observe(
-    http.post(`${BASE_URL}/api/v1/orders`, orderBody(), { headers: headers(customer, true), tags: { name: 'create' } }),
+    http.post(`${BASE_URL}/api/v1/orders`, orderBody(REFERENCE), { headers: headers(customer, true), tags: { name: 'create' } }),
   );
   check(response, { 'create -> 201': (r) => r.status === 201 });
 }
 
 export function flow({ customer, owner }) {
   const created = observe(
-    http.post(`${BASE_URL}/api/v1/orders`, orderBody(), { headers: headers(customer, true), tags: { name: 'flow-create' } }),
+    http.post(`${BASE_URL}/api/v1/orders`, orderBody(REFERENCE), { headers: headers(customer, true), tags: { name: 'flow-create' } }),
   );
   if (!check(created, { 'flow create -> 201': (r) => r.status === 201 })) {
     flowsFailed.add(1);
@@ -241,25 +206,22 @@ export function flow({ customer, owner }) {
   flowsCompleted.add(1);
 }
 
-function metricValue(data, metric, stat) {
-  const entry = data.metrics[metric];
-  return entry && entry.values[stat] !== undefined ? entry.values[stat] : 0;
-}
-
 export function handleSummary(data) {
+  const samples = metricValue(data, 'kong_proxy_latency_samples', 'count');
+  const kong = ['med', 'p(95)', 'p(99)', 'max'].map((stat) => `${stat === 'med' ? 'p50' : stat} ${metricValue(data, 'kong_proxy_latency', stat)} ms`);
   const startedAt = data.setup_data ? data.setup_data.startedAt : undefined;
   // setup_data holds the access tokens: it never goes to the summary file.
-  const { setup_data: _tokens, ...results } = data;
-  const thresholdsOk = Object.values(data.metrics).every(
-    (metric) => !metric.thresholds || Object.values(metric.thresholds).every((t) => t.ok),
-  );
+  const results = { ...data };
+  delete results.setup_data;
+  const thresholdsOk = thresholdsPassed(data);
   const report = [
     `prod-load run ${RUN_ID} against ${BASE_URL}: SCALE ${SCALE}, ${DURATION}`,
     `  rates per minute: read_by_id ${PER_MINUTE.read_by_id}, list ${PER_MINUTE.list}, create ${PER_MINUTE.create}, flow ${PER_MINUTE.flow}`,
     `  load requests: ${metricValue(data, 'http_reqs{phase:load}', 'count')} (${metricValue(data, 'http_reqs{phase:load}', 'rate').toFixed(2)}/s), failed ${(metricValue(data, 'http_req_failed{phase:load}', 'rate') * 100).toFixed(3)}%, 429: ${metricValue(data, 'rate_limited', 'count')}`,
     `  http_req_duration p95 ${metricValue(data, 'http_req_duration{phase:load}', 'p(95)').toFixed(1)} ms, p99 ${metricValue(data, 'http_req_duration{phase:load}', 'p(99)').toFixed(1)} ms`,
+    `  Kong latency (X-Kong-Proxy-Latency): ${samples > 0 ? kong.join(', ') : 'not measured'}; ${samples} responses with the header, ${metricValue(data, 'kong_proxy_latency_missing', 'count')} without it`,
     `  flows completed: ${metricValue(data, 'flows_completed', 'count')}, failed: ${metricValue(data, 'flows_failed', 'count')}`,
-    `  thresholds (errors < 0.1 %, p95 < 500 ms, no 429): ${thresholdsOk ? 'passed' : 'FAILED'}`,
+    `  thresholds (errors < 0.1 %, p95 < 500 ms, no 429, Kong p95 < 10 ms): ${thresholdsOk ? 'passed' : 'FAILED'}`,
     '',
   ].join('\n');
   return {

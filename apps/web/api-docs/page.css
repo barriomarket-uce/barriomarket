@@ -1,0 +1,11 @@
+body {
+  margin: 0;
+}
+
+.note {
+  margin: 0;
+  padding: 12px 20px;
+  background: #fff7e0;
+  color: #3b2f13;
+  font: 14px/1.5 sans-serif;
+}

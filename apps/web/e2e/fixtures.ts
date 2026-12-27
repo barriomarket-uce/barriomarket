@@ -1,4 +1,4 @@
-import { type Page, type Request, test as base } from '@playwright/test';
+import { type APIRequestContext, type Page, type Request, test as base } from '@playwright/test';
 
 /** Password of the development issuer (deploy/compose/docker-compose.yml). */
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'barrio-local-1';
@@ -12,6 +12,23 @@ export async function fillSignIn(page: Page, username: string, password = PASSWO
 export async function signIn(page: Page, username: string, path = '/login'): Promise<void> {
   await page.goto(path);
   await fillSignIn(page, username);
+}
+
+/** An access token, asked for as the page does it. */
+export async function accessToken(request: APIRequestContext): Promise<string> {
+  const { cognito } = await (await request.get('/api/v1/config')).json();
+  const response = await request.post(cognito.endpoint, {
+    headers: {
+      'Content-Type': 'application/x-amz-json-1.1',
+      'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
+    },
+    data: JSON.stringify({
+      AuthFlow: 'USER_PASSWORD_AUTH',
+      ClientId: cognito.clientId,
+      AuthParameters: { USERNAME: 'demo-customer', PASSWORD: PASSWORD },
+    }),
+  });
+  return (await response.json()).AuthenticationResult.AccessToken;
 }
 
 /** One pixel, that Leaflet stretches: enough for the page to have its map */
