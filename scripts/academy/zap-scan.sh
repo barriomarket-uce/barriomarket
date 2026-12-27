@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the three Java services
-# behind Kong (order-command-service, order-query-service, auth-tenant-service), scanned with the
-# official ZAP image pinned by version and digest.
+# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the four services with an
+# API behind Kong (order-command-service, order-query-service, auth-tenant-service and
+# tracking-service), scanned with the official ZAP image pinned by version and digest.
+#   - Left out: the WebSocket of tracking-service (/ws/v1/tracking). OpenAPI does not describe it and
+#     zap-api-scan.py does not test the messages of a WebSocket. The report says so.
 #   - Target: the NLB with --profile full, a kubectl port-forward to Kong with --profile
 #     integration. From the container, a local port-forward is reached as host.docker.internal.
 #   - Authentication: an access token of a seed user (demo-owner by default, --user) from Cognito,
@@ -22,7 +24,7 @@ RULES="${ROOT}/infra/zap/rules.tsv"
 
 PROFILE="integration"
 SEED_USER="demo-owner"
-APIS="order-command-service,order-query-service,auth-tenant-service"
+APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service"
 
 log() { printf '[zap] %s\n' "$*"; }
 fail() {
@@ -45,7 +47,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,15p' "$0"
+      sed -n '2,17p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -129,14 +131,7 @@ for api in "${SELECTED[@]}"; do
   spec="${ROOT}/apps/${api}/openapi.yaml"
   [[ -f "$spec" ]] || fail "OpenAPI not found: apps/${api}/openapi.yaml"
   # The specs declare the relative server "/" (behind Kong): the copy points it at the target.
-  # shellcheck disable=SC2016 # JavaScript template literal and regex, expanded by node
-  node -e '
-    const fs = require("fs");
-    const [src, dst, target] = process.argv.slice(1);
-    const text = fs.readFileSync(src, "utf8");
-    const out = text.replace(/^(servers:\n- description: [^\n]*\n  url: )\/$/m, `$1${target}/`);
-    if (out === text) { console.error(`no relative server url in ${src}`); process.exit(1); }
-    fs.writeFileSync(dst, out);' "$spec" "${WORK}/${api}.yaml" "$TARGET"
+  node "${ROOT}/infra/zap/server-url.mjs" "$spec" "${WORK}/${api}.yaml" "$TARGET"
   log "Scanning ${api} ..."
   status=0
   # -I: warnings do not change the exit code (zap-report.mjs decides); 2 threads per host stay
@@ -154,4 +149,6 @@ for api in "${SELECTED[@]}"; do
 done
 
 node "${SCRIPTS}/zap-report.mjs" "$RULES" "${reports[@]}"
+[[ ",${APIS}," != *",tracking-service,"* ]] ||
+  log "Not scanned: the WebSocket of tracking-service (/ws/v1/tracking), which is not in its OpenAPI."
 log "[OK] No High alerts without justification. Reports: ${WORK}"
