@@ -33,3 +33,6 @@ topologySpreadConstraints:
         app.kubernetes.io/name: kong
         app.kubernetes.io/component: app
         app.kubernetes.io/instance: kong
+    # Without it, a rollout also counts the pods that it is about to delete, and the two replicas can end in the
+    # same zone (ADR-013)
+    matchLabelKeys: [pod-template-hash]
