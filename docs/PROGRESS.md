@@ -732,7 +732,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Roles:** los dos aceptan, rechazan y marcan listo; solo el dueño confirma el pago de demostración y cancela (decisión 11 de `docs/ux/README.md`).
   - **Tablero:** consulta periódica cada 5 s, 15 s con la pestaña oculta. Límites en ADR-015.
   - **Aviso de pedido nuevo:** visual, en el título de la pestaña y con sonido cada 10 s hasta que alguien atienda el pedido.
-  - **Hallazgo:** un pedido sin repartidor queda parado, porque `FAILED_NO_COURIER` es final y nadie repite la búsqueda. La pantalla lo dice y el dueño puede cancelarlo. Falta en el backend volver a buscar.
+  - **Hallazgo:** un pedido sin repartidor queda parado, porque `FAILED_NO_COURIER` es final y nadie repite la búsqueda. La tienda y el cliente lo leen, y el dueño puede cancelarlo. Falta en el backend volver a buscar.
   - **Código compartido:** la consulta periódica, las acciones sobre un pedido y las piezas del pedido son ahora las mismas para el cliente y la tienda.
   - **Ubicaciones de demostración:** la tienda y las tres direcciones están ahora en esquinas reales, comprobadas en el mapa a zoom 17. Antes, dos caían en el Parque Metropolitano y otra estaba a 210 m de su calle.
   - **Validación local:**
@@ -740,6 +740,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - E2E de los servicios: 10/10. Playwright por Kong: 123/123 en 3,9 min, sin ningún 429.
     - En la primera pasada completa falló la prueba del historial: abría la lista antes de que el modelo de lectura tuviera los pedidos recién creados. Se corrigió solo la prueba, que ahora espera.
     - E2E Tests en CI (`workflow_dispatch`, run 52037673513): servicios 10/10 y web 123/123. El paso de la web pasa de 2 min 29 s a 3 min 31 s.
+    - Después cambiaron dos textos (el total de la tarjeta y el aviso al cliente sin repartidor), con una prueba más por tamaño: unitarias 360/360 y Playwright de la tienda, los pedidos, el seguimiento y la accesibilidad, 74/74.
   - **Capturas:** `docs/evidence/BM-43/`.
   - **Pendiente:** el ciclo de QA (BM-50).
   - **UX:** cambian las filas MER-02, MER-03, MER-04, MER-07 y CUS-12, sin cambio de estado. Total: 8 cubiertas, 65 incompletas y 11 en conflicto.
