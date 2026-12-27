@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { anOrder } from '../orders/testing';
 import { Chime } from './chime';
-import { NewOrderAlert } from './new-order-alert';
+import { NewOrderAlert, ordersToAttend } from './new-order-alert';
+import { FakeAudioContext } from './testing';
 
-const paid = (id: string) => anOrder({ id, status: 'PAID', version: 1 });
-const unpaid = (id: string) => anOrder({ id });
+test('the orders to attend: paid, the oldest first, without the ones that somebody is on', () => {
+  const paid = (id: string, minute: number) =>
+    anOrder({ id, status: 'PAID', dates: { paidAt: new Date(Date.UTC(2026, 11, 26, 17, minute)) } });
+  const orders = [paid('new', 9), anOrder({ id: 'unpaid' }), paid('old', 2), paid('open', 1), anOrder({ id: 'accepted', status: 'ACCEPTED' })];
+  expect(ordersToAttend(orders, ({ id }) => id === 'open').map(({ id }) => id)).toEqual(['old', 'new']);
+});
 
-describe('new orders', () => {
+describe('the timer', () => {
   const ring = vi.fn();
   let alert: NewOrderAlert;
 
@@ -20,80 +25,52 @@ describe('new orders', () => {
     vi.useRealTimers();
   });
 
-  test('the ones that were there when the app opened do not ring', () => {
-    alert.see([paid('a')]);
-    alert.see([paid('a')]);
-    vi.advanceTimersByTime(60_000);
-    expect(ring).not.toHaveBeenCalled();
-    expect(alert.getState()).toEqual([]);
+  test('it rings when an order enters and every 10 s, and the reads of the board do not move the next sound', () => {
+    alert.update(['a']);
+    expect(ring).toHaveBeenCalledTimes(1);
+    for (const second of [4, 8]) {
+      vi.advanceTimersByTime(4_000);
+      alert.update(['a']);
+      expect(ring, `at ${second} s`).toHaveBeenCalledTimes(1);
+    }
+    vi.advanceTimersByTime(1_999);
+    expect(ring).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(ring).toHaveBeenCalledTimes(2);
   });
 
-  test('an order rings when it is paid, not when it is created, and then every 10 s', () => {
-    alert.see([unpaid('a')]);
-    alert.see([unpaid('a'), unpaid('b')]);
-    expect(ring).not.toHaveBeenCalled();
-    alert.see([paid('a'), unpaid('b')]);
+  test('several orders have one timer: one that enters starts the 10 s again, and one that leaves does not', () => {
+    alert.update(['a', 'b']);
     expect(ring).toHaveBeenCalledTimes(1);
-    // The reads of the board do not move the next sound
-    vi.advanceTimersByTime(5_000);
-    alert.see([paid('a')]);
-    vi.advanceTimersByTime(5_000);
+    vi.advanceTimersByTime(6_000);
+    alert.update(['a', 'b', 'c']);
     expect(ring).toHaveBeenCalledTimes(2);
-    expect(alert.getState()).toEqual(['a']);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(6_000);
+    alert.update(['c']);
+    expect(ring).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(4_000);
+    expect(ring).toHaveBeenCalledTimes(3);
   });
 
-  test('it stops when somebody else attends it, when the user acts on it, and when it is opened', () => {
-    alert.see([]);
-    alert.see([paid('a'), paid('b'), paid('c')]);
-    expect(ring).toHaveBeenCalledTimes(1);
-    alert.see([paid('b'), paid('c')]);
-    expect(alert.getState()).toEqual(['b', 'c']);
-    alert.attend('b');
-    vi.advanceTimersByTime(10_000);
+  test('without orders there is no timer, and one that comes back rings at once', () => {
+    alert.update([]);
+    expect(vi.getTimerCount()).toBe(0);
+    alert.update(['a']);
+    alert.update([]);
+    expect(vi.getTimerCount()).toBe(0);
+    alert.update(['a']);
     expect(ring).toHaveBeenCalledTimes(2);
-    alert.look('c');
-    vi.advanceTimersByTime(60_000);
-    alert.see([paid('b'), paid('c')]);
-    expect(ring).toHaveBeenCalledTimes(2);
-    expect(alert.getState()).toEqual([]);
-  });
-
-  test('having opened an order before its payment does not silence it, unless it is still open', () => {
-    alert.see([unpaid('a'), unpaid('b')]);
-    alert.look('a');
-    alert.look('b');
-    alert.see([paid('a'), paid('b')]);
-    expect(alert.getState()).toEqual(['a']);
-    expect(ring).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('sound', () => {
-  class FakeContext extends EventTarget {
-    state = 'suspended';
-    currentTime = 0;
-    destination = {};
-    notes = 0;
-    close = vi.fn(async () => undefined);
-    resume = vi.fn(async () => {
-      this.state = 'running';
-      this.dispatchEvent(new Event('statechange'));
-    });
-    createOscillator() {
-      this.notes++;
-      return { frequency: {}, connect: (next: unknown) => next, start: vi.fn(), stop: vi.fn() };
-    }
-    createGain() {
-      return { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn() };
-    }
-  }
-  const context = () => new FakeContext();
-  const chimeWith = (fake: FakeContext | undefined) => new Chime(localStorage, () => fake as unknown as AudioContext | undefined);
+  const chimeWith = (fake: FakeAudioContext | undefined) => new Chime(localStorage, () => fake as unknown as AudioContext | undefined);
 
   beforeEach(() => localStorage.clear());
 
   test('it says that the browser blocks it, until the first gesture', async () => {
-    const fake = context();
+    const fake = new FakeAudioContext();
     const chime = chimeWith(fake);
     const stop = chime.start();
     chime.play();
@@ -111,7 +88,7 @@ describe('sound', () => {
   });
 
   test('the switch is remembered, and turning it on is a sample', async () => {
-    const fake = context();
+    const fake = new FakeAudioContext();
     const chime = chimeWith(fake);
     chime.start();
     chime.turn(false);

@@ -34,16 +34,13 @@ function OpenButton({ order, children }: { order: Order; children: ReactNode }) 
 }
 
 /** PAID: the store has to answer, so it has everything that is needed to decide. */
-export function NewOrderCard({ order, now, isNew }: CardProps & { isNew: boolean }) {
+export function NewOrderCard({ order, now }: CardProps) {
   const { act, actions } = useMerchant();
   const { working, mustReview, can, isDisabled } = useStoreOrder(order);
   const rest = order.lines.length - MAX_LINES;
   return (
     <li className={`${styles.card} ${styles.highlight}`} data-order={order.id}>
-      <p className={styles.overline}>
-        {isNew ? 'Pedido nuevo · ' : ''}
-        {ageOf(order, now)}
-      </p>
+      <p className={styles.overline}>{ageOf(order, now)}</p>
       <OpenButton order={order}>
         <span className={styles.number}>{shortNumber(order.id)}</span>
       </OpenButton>

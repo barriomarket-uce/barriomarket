@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { ROLE_NAMES } from '../session/access';
 import { useSession } from '../session/app-session';
 import { STORE } from '../shop/catalog';
-import { useObservable } from '../state/use-observable';
 import { Icon } from '../ui/icon';
 import Link from '../ui/link';
 import { storeBrand, StoreLogo } from '../ui/store-brand';
@@ -17,8 +16,7 @@ import styles from './shell.module.css';
 export function MerchantShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { session } = useSession();
-  const { user, alert } = useMerchant();
-  const arrived = useObservable(alert).length;
+  const { user, waiting } = useMerchant();
   const inHistory = pathname.startsWith(HISTORY_PATH);
   return (
     <div className={`${storeBrand} ${styles.shell}`}>
@@ -38,10 +36,10 @@ export function MerchantShell({ children }: { children: ReactNode }) {
           <Link href={BOARD_PATH} className={styles.item} aria-current={inHistory ? undefined : 'page'}>
             <Icon name="list" size={20} />
             Pedidos
-            {arrived > 0 && (
+            {waiting.length > 0 && (
               <span className={styles.count}>
-                {arrived}
-                <span className="visually-hidden"> {arrived === 1 ? 'nuevo' : 'nuevos'}</span>
+                {waiting.length}
+                <span className="visually-hidden"> por aceptar</span>
               </span>
             )}
           </Link>

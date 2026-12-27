@@ -12,12 +12,12 @@ import { Observable } from '../state/observable';
 import { useObservable } from '../state/use-observable';
 import { storeBrand } from '../ui/store-brand';
 import { Chime } from './chime';
-import { NewOrderAlert } from './new-order-alert';
+import { NewOrderAlert, ordersToAttend } from './new-order-alert';
 import { OrderBoard } from './order-board';
 import { OrderPanel } from './order-panel';
 import { openOrderOf, withQuery } from './paths';
 import { ReasonDialog } from './reason-dialog';
-import { StoreActions } from './store-actions';
+import { isWorking, StoreActions } from './store-actions';
 import { useAlertInTitle } from './use-alert-in-title';
 
 /** The last order that was read alone, for every list that shows it. */
@@ -72,6 +72,8 @@ interface Merchant extends ReturnType<typeof createServices> {
   act: (action: StoreAction, order: Order) => void;
   /** The order whose reason is being asked */
   askingId?: string;
+  /** The orders that the alert is about, the oldest first */
+  waiting: readonly Order[];
 }
 
 const MerchantContext = createContext<Merchant | undefined>(undefined);
@@ -89,25 +91,26 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   const { seen, board, alert, chime, actions } = services;
   const openId = openOrderOf(useSearchParams());
   const [asking, setAsking] = useState<{ action: 'reject' | 'cancel'; order: Order }>();
-  const waiting = useObservable(alert);
+  const { orders } = useObservable(board);
+  const records = useObservable(actions);
+  // Worked out each time: an order comes back to the alert when it is still paid and nobody is on it any more
+  const waiting = ordersToAttend(orders, (order) => {
+    const record = records.get(order.id);
+    return order.id === openId || order.id === asking?.order.id || (record !== undefined && isWorking(record, order));
+  });
   useAlertInTitle(waiting.length);
+  useEffect(() => alert.update(waiting.map(({ id }) => id)));
 
   useEffect(() => {
     const stopSound = chime.start();
-    const stopListening = [
-      seen.subscribe(() => {
-        const order = seen.getState();
-        if (order) board.apply(order);
-      }),
-      board.subscribe(() => {
-        const { status, orders } = board.getState();
-        if (status === 'ready') alert.see(orders);
-      }),
-    ];
+    const stopListening = seen.subscribe(() => {
+      const order = seen.getState();
+      if (order) board.apply(order);
+    });
     board.start();
     return () => {
       board.stop();
-      stopListening.forEach((stop) => stop());
+      stopListening();
       alert.stop();
       stopSound();
     };
@@ -117,11 +120,9 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   const isClosing = useRef(false);
   useEffect(() => {
     isClosing.current = false;
-    alert.look(openId);
-  }, [alert, openId]);
+  }, [openId]);
 
   const act = (action: StoreAction, order: Order) => {
-    alert.attend(order.id);
     if (action === 'reject' || action === 'cancel') setAsking({ action, order });
     else void actions.run(action, order);
   };
@@ -136,7 +137,7 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <MerchantContext value={{ ...services, user, roles: user.roles, openId, openOrder, closeOrder, act, askingId: asking?.order.id }}>
+    <MerchantContext value={{ ...services, user, roles: user.roles, openId, openOrder, closeOrder, act, askingId: asking?.order.id, waiting }}>
       {children}
       <div className={storeBrand}>
         {openId && <OrderPanel key={openId} id={openId} />}

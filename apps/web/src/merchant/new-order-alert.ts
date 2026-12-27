@@ -1,62 +1,33 @@
 import type { Order } from '../orders/order';
-import { Observable } from '../state/observable';
+import { columnsOf } from './order-board';
 
 const REPEAT_MS = 10_000;
 
-/**
- * The orders that were paid while the app is open and nobody has attended yet. It rings when one arrives and
- * then every 10 s, until the order is opened, acted on or attended by another person.
- */
-export class NewOrderAlert extends Observable<readonly string[]> {
-  /** The ones that no longer ring, or never did because they were there when the app opened */
-  private readonly known = new Set<string>();
-  private hasStarted = false;
-  /** The order whose panel is open */
-  private looking: string | undefined;
+/** The paid orders that nobody is attending right now, the oldest first. */
+export const ordersToAttend = (orders: readonly Order[], isAttended: (order: Order) => boolean): Order[] =>
+  columnsOf(orders).toAccept.filter((order) => !isAttended(order));
+
+/** Rings when an order enters the list and then every 10 s, with one timer for all, until the list is empty. */
+export class NewOrderAlert {
+  private waiting: readonly string[] = [];
   private timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(private readonly ring: () => void) {
-    super([]);
-  }
+  constructor(private readonly ring: () => void) {}
 
-  /** The orders of the board, after each complete read. */
-  see(orders: readonly Order[]): void {
-    const paid = orders.filter(({ status }) => status === 'PAID').map(({ id }) => id);
-    const arrived = paid.filter((id) => !this.known.has(id));
-    arrived.forEach((id) => this.known.add(id));
-    const waiting = this.getState().filter((id) => paid.includes(id));
-    const unseen = this.hasStarted ? arrived.filter((id) => id !== this.looking) : [];
-    this.update([...waiting, ...unseen], unseen.length > 0);
-    this.hasStarted = true;
-  }
-
-  /** The panel of this order is open, or none is. */
-  look(id: string | undefined): void {
-    this.looking = id;
-    if (id) this.attend(id);
-  }
-
-  /** The user acts on the order. */
-  attend(id: string): void {
-    this.update(
-      this.getState().filter((other) => other !== id),
-      false,
-    );
+  /** The whole list, each time that it may have changed. The same list does not move the next sound. */
+  update(ids: readonly string[]): void {
+    const hasEntered = ids.some((id) => !this.waiting.includes(id));
+    this.waiting = ids;
+    if (ids.length === 0) return this.stop();
+    if (!hasEntered) return;
+    clearInterval(this.timer);
+    this.timer = setInterval(this.ring, REPEAT_MS);
+    this.ring();
   }
 
   stop(): void {
     clearInterval(this.timer);
     this.timer = undefined;
-  }
-
-  private update(ids: readonly string[], hasArrived: boolean): void {
-    const before = this.getState();
-    if (ids.length !== before.length || ids.some((id, index) => id !== before[index])) this.change(ids);
-    if (ids.length === 0) return this.stop();
-    if (hasArrived) {
-      this.stop();
-      this.ring();
-    }
-    this.timer ??= setInterval(this.ring, REPEAT_MS);
+    this.waiting = [];
   }
 }

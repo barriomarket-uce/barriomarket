@@ -22,9 +22,8 @@ const COLUMNS = Object.keys(TITLES) as Column[];
 
 /** MER-02: what the store has to attend, in three columns; on a phone, one at a time. */
 export function BoardScreen() {
-  const { board, alert } = useMerchant();
+  const { board } = useMerchant();
   const { status, orders, incomplete, readAt, stale } = useObservable(board);
-  const arrived = useObservable(alert);
   const [shown, setShown] = useState<Column>('new');
   const now = useNow();
   const { toAccept, unpaid, preparing, ready } = columnsOf(orders);
@@ -40,7 +39,7 @@ export function BoardScreen() {
       <>
         <Group title="Por aceptar" empty="No hay pedidos por aceptar.">
           {toAccept.map((order) => (
-            <NewOrderCard key={order.id} order={order} now={now} isNew={arrived.includes(order.id)} />
+            <NewOrderCard key={order.id} order={order} now={now} />
           ))}
         </Group>
         <Group title="Esperando el pago" empty="Ninguno espera el pago.">
