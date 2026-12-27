@@ -135,7 +135,7 @@ every 2 s. The credentials are the ones of the Mosquitto of Docker Compose:
 ```powershell
 $env:MQTT_USERNAME = 'bm-dev'; $env:MQTT_PASSWORD = 'dev_mqtt'
 go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 3 -mode accept -prefix dev-courier `
-  -center "-0.1822,-78.4702" -radius-km 0.5 -leg-duration 60s -telemetry-interval 2s
+  -center "-0.18229,-78.47344" -radius-km 0.5 -leg-duration 60s -telemetry-interval 2s
 ```
 
 Wait for `connected=3`. Then buy as `demo-customer` and take the order to `ready` with the script above:

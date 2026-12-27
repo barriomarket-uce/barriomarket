@@ -35,8 +35,9 @@ export const STORE = {
   shortName: 'La Espiga',
   initial: 'E',
   neighbourhood: 'Batán Alto, Quito',
-  // Inside the dispatch area of the demonstration (apps/e2e-tests/dispatch-area.json)
-  location: { lat: -0.1822, lon: -78.4702 },
+  // Guanguiltagua y Alberto Guerrero Martínez, inside the dispatch area of the demonstration
+  // (apps/e2e-tests/dispatch-area.json)
+  location: { lat: -0.18229, lon: -78.47344 },
   deliveryFee: 90,
 } as const;
 
@@ -79,11 +80,11 @@ export const SECTIONS: readonly Section[] = [
   },
 ];
 
-/** The browser gives no location over HTTP, so the delivery goes to one of these. Approximate coordinates. */
+/** The browser gives no location over HTTP, so the delivery goes to one of these. They are street corners, not homes. */
 export const DEMO_ADDRESSES: readonly DemoAddress[] = [
-  { id: 'casa', label: 'Casa', street: 'Guanguiltagua y José Bosmediano, Batán Alto', location: { lat: -0.1815, lon: -78.4655 } },
-  { id: 'oficina', label: 'Oficina', street: 'Av. 6 de Diciembre y Portugal, La Carolina', location: { lat: -0.1818, lon: -78.4768 } },
-  { id: 'familia', label: 'Familia', street: 'Av. Eloy Alfaro y José Correa, El Batán', location: { lat: -0.1775, lon: -78.4735 } },
+  { id: 'casa', label: 'Casa', street: 'Guanguiltagua y Arosemena Tola, Batán Alto', location: { lat: -0.17765, lon: -78.47215 } },
+  { id: 'oficina', label: 'Oficina', street: 'Av. 6 de Diciembre y Av. Portugal, Iñaquito', location: { lat: -0.18213, lon: -78.47866 } },
+  { id: 'familia', label: 'Familia', street: 'Av. Eloy Alfaro y José Correa, Iñaquito', location: { lat: -0.17732, lon: -78.47355 } },
 ];
 
 const PRODUCTS = new Map(SECTIONS.flatMap(({ products }) => products).map((product) => [product.id, product]));

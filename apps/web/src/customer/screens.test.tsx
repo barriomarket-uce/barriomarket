@@ -153,7 +153,7 @@ test('an order follows its delivery on the map, and each change is announced onc
     sockets[0]?.onopen?.();
     sockets[0]?.onmessage?.({ data: position(ts, STORE_POINT) });
   });
-  expect(screen.getByText('A 530 m en línea recta')).toBeVisible();
+  expect(screen.getByText('A 540 m en línea recta')).toBeVisible();
   expect(screen.getByText('12:43:05')).toBeVisible();
   // It is not a live region, and nothing else changed
   expect(live()).toBe('Tu pedido cambió: En camino');
