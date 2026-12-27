@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida el 2026-12-27, BM-49)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -75,6 +75,10 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - **CORS público:** `ingress.public.cors` es opcional y solo permite `GET`, sin `Authorization`. Lo usa `/api/v1/config` para los servidores de desarrollo. La web no necesita CORS, porque comparte dirección con la API.
   - **Lo que ninguna ruta toma llega a la web,** así que Kong ya no responde su propio 404. nginx devuelve 404 en JSON para `/api/*` y `/ws/*`, nunca una página.
   - **Una sola tabla de rutas fuera del clúster:** `infra/kong/declarative-config.mjs`, que usan la prueba local y el Kong de Compose. Una prueba unitaria la compara con los values de Helm y falla si difieren.
+- **Swagger UI sin ruta nueva (BM-49, REQ-21):** `/docs/api` es una página estática de la imagen de la web, así que la sirve la ruta `/` que ya existía, con su límite de 1000 solicitudes por segundo. Muestra los `openapi.yaml` de los cuatro servicios.
+  - **CSP sin excepciones.** Swagger UI 5.36.0 no necesita `unsafe-eval`. Solo chocaba el `<style>` de su logo, y la página lo quita.
+  - **Es pública, también en PROD.** El repositorio ya publica esos contratos, y "Try it out" sigue pasando por `bm-jwt`: sin token, 401.
+  - **No muestra las cabeceras de identidad:** los servicios las declaran obligatorias, pero las escribe `bm-claims`.
 - **Límite propio de la web (BM-48):** la ruta `/` usa `bm-rate-limit-web`, 1000 solicitudes por segundo por IP. El resto de rutas, incluidas `/api/v1/config` y el WebSocket, sigue en 100.
   - **Por qué:** con el límite de la API, una prueba de la web falló en `qa`. En un segundo llegaron 118 solicitudes a `/`, y 17 archivos estáticos recibieron 429. Sin sus scripts, la página se queda en la pantalla de arranque hasta que se recarga.
   - **Valor:** con la caché vacía, una página hace entre 16 y 21 solicitudes. 25 personas detrás de una misma IP que la abren en el mismo segundo necesitan 525; 1000 deja casi el doble, el mismo criterio que el de la API. Con 100, de 10 cargas simultáneas solo funcionaron 2.

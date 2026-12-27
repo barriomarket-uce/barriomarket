@@ -1,4 +1,4 @@
-// What the load scripts of the academy environments share (prod-load.js and hpa-load.js): the sign-in
+// What the scripts of the academy environments share (smoke.js, prod-load.js and hpa-load.js): the sign-in
 // and the orders of the demo tenant.
 import http from 'k6/http';
 import { fail } from 'k6';
@@ -9,13 +9,13 @@ const EARTH_KM_PER_DEGREE = 111.32;
 // Another address only for a local gateway, where the token issuer of deploy/compose plays Cognito
 const COGNITO_ENDPOINT = __ENV.COGNITO_ENDPOINT || `https://cognito-idp.${__ENV.COGNITO_REGION || 'us-east-1'}.amazonaws.com/`;
 
-function env(name) {
+export function env(name) {
   const value = __ENV[name];
   if (!value) fail(`${name} is not set`);
   return value;
 }
 
-/** Access token of a seed user. The credentials come from the environment and are never printed. */
+/** Access and ID token of a seed user. The credentials come from the environment and are never printed. */
 export function signIn(usernameVar, passwordVar) {
   const response = http.post(
     COGNITO_ENDPOINT,
@@ -33,9 +33,9 @@ export function signIn(usernameVar, passwordVar) {
     },
   );
   if (response.status !== 200) fail(`InitiateAuth for ${__ENV[usernameVar]} returned ${response.status}`);
-  const token = response.json('AuthenticationResult.AccessToken');
-  if (!token) fail(`InitiateAuth for ${__ENV[usernameVar]} returned a challenge`);
-  return token;
+  const result = response.json('AuthenticationResult');
+  if (!result) fail(`InitiateAuth for ${__ENV[usernameVar]} returned a challenge`);
+  return { access: result.AccessToken, id: result.IdToken };
 }
 
 export function headers(token, json) {

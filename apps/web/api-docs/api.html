@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>API de BarrioMarket</title>
+    <!-- Absolute addresses: this page is /docs/api, not a folder -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/docs/api/favicon-32x32.png" />
+    <link rel="stylesheet" href="/docs/api/swagger-ui.css" />
+    <link rel="stylesheet" href="/docs/api/page.css" />
+  </head>
+  <body>
+    <p class="note">
+      Pega un access token en <strong>Authorize</strong> para usar <strong>Try it out</strong>: no se guarda, así
+      que se pierde al recargar o al cambiar de API. Kong agrega las cabeceras de identidad (<code>X-Tenant-Id</code>, <code>X-User-Id</code> y
+      <code>X-User-Groups</code>) a partir del token, por eso no aparecen aquí.
+    </p>
+    <div id="swagger-ui"></div>
+    <script src="/docs/api/swagger-ui-bundle.js" defer></script>
+    <script src="/docs/api/swagger-ui-standalone-preset.js" defer></script>
+    <script src="/docs/api/init.js" type="module"></script>
+  </body>
+</html>

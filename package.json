@@ -12,6 +12,9 @@
     "affected": "nx affected -t lint test build",
     "prepare": "husky"
   },
+  "scarfSettings": {
+    "enabled": false
+  },
   "workspaces": [
     "apps/*",
     "libs/*"

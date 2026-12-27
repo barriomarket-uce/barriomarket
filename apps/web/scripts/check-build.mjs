@@ -1,5 +1,6 @@
 // Fails the build when out/ has something of development (the server screen or the key of its address), or when a
-// page that has no map loads Leaflet, or when the address of the map is in more than one place.
+// page that has no map loads Leaflet, or when the address of the map is in more than one place, or when Swagger UI is
+// missing or reaches another page.
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +37,15 @@ for (const [path, text] of texts) {
   if (path !== PAGE_WITH_MAP && loaders.some((name) => text.includes(name))) problems.push(`${path}: it has no map and can load Leaflet`);
 }
 
+// Swagger UI is 2 MB: only /docs/api has it, and that page has nothing of the app
+const API_DOCS = 'docs/api.html';
+const inDocs = (path) => path === API_DOCS || path.startsWith('docs/api/');
+if (!texts.has(API_DOCS)) problems.push(`${API_DOCS} is missing: run build-api-docs.mjs before this check`);
+else if (texts.get(API_DOCS).includes('/_next/')) problems.push(`${API_DOCS}: loads files of the app`);
+for (const [path, text] of texts) {
+  if (!inDocs(path) && /swagger-ui|docs\/api/i.test(text)) problems.push(`${path}: names Swagger UI, which is only for ${API_DOCS}`);
+}
+
 const withTiles = filesOf(SRC).filter((path) => !/\.test\.tsx?$/.test(path) && readFileSync(join(SRC, path), 'utf8').includes(TILES));
 if (withTiles.join() !== 'map/tiles.ts') problems.push(`The address of the map must be only in src/map/tiles.ts, and it is in: ${withTiles.join(', ')}`);
 
@@ -43,4 +53,4 @@ if (problems.length > 0) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`Build checked: ${files.length} files, nothing of development, and Leaflet only for ${PAGE_WITH_MAP}`);
+console.log(`Build checked: ${files.length} files, nothing of development, Leaflet only for ${PAGE_WITH_MAP} and Swagger UI only for ${API_DOCS}`);
