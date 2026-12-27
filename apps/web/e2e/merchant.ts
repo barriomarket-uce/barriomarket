@@ -36,6 +36,21 @@ export async function placeWithoutCouriers(): Promise<string> {
   return placeIn(await tokenOf(SERVER, 'demo-customer'), WITHOUT_COURIERS, { lat: lat + 0.003, lon: lon + 0.0025 });
 }
 
+/**
+ * Waits until the read side has these orders. A list that is read once would miss the ones that come later.
+ * One request at a time: Kong allows 100 per second, and the other tests share them.
+ */
+export async function untilRead(ids: string[], status: string): Promise<void> {
+  const headers = { Authorization: `Bearer ${await tokenOf(SERVER, 'demo-owner')}` };
+  for (const id of ids) {
+    const read = async () => {
+      const response = await fetch(`${SERVER}/api/v1/orders/${id}`, { headers });
+      return response.ok ? ((await response.json()) as { status: string }).status : response.status;
+    };
+    await expect.poll(read, NEXT_READ).toBe(status);
+  }
+}
+
 /** The requests for an action on an order, as they leave the page. */
 export function actionsSent(page: Page, action: string): Request[] {
   const requests: Request[] = [];

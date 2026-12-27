@@ -1,6 +1,6 @@
 import { asStore, cancelButton, isPhone, NEXT_READ, placeOrder } from './customer';
 import { expect, signIn, test } from './fixtures';
-import { actionsSent, expectSoon, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber } from './merchant';
+import { actionsSent, expectSoon, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
 
 test('the store takes an order from the payment to the courier, and the customer sees each change', async ({ page, otherPage: store }) => {
   test.setTimeout(60_000);
@@ -185,8 +185,10 @@ test('history: "Ver más", filters and reload', async ({ page }) => {
   // More than a page. The first one is the oldest
   const oldest = await placeWithoutCouriers();
   const rejected = await placeWithoutCouriers();
-  await Promise.all(Array.from({ length: 20 }, placeWithoutCouriers));
+  const newer = await Promise.all(Array.from({ length: 20 }, placeWithoutCouriers));
   await asStore(rejected, 'pay', ['reject', 'Mucha demanda']);
+  await untilRead([oldest, ...newer], 'CREATED');
+  await untilRead([rejected], 'REJECTED');
 
   await signIn(page, 'demo-owner');
   await page.getByRole('link', { name: 'Historial' }).click();
