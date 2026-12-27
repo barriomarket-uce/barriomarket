@@ -38,4 +38,5 @@ ingress:
     paths:
       - path: /
         pathType: Prefix
-    plugins: [bm-strip-identity, bm-rate-limit]
+    # A page is up to 21 files, so the web has a higher limit than the API (infra/kong/gateway-plugins.mjs)
+    plugins: [bm-strip-identity, bm-rate-limit-web]

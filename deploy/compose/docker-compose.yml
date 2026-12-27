@@ -372,7 +372,7 @@ services:
 
   # DEVELOPMENT ONLY: signs tokens like the ones of Cognito for the demo users, with a key pair that it
   # creates on start. It has no image and no Helm values, and auth-tenant-service refuses to use it with the
-  # academy profile. No restart: a new key needs a new configuration of Kong, so run "up" again.
+  # academy profile. No restart: a new key needs a new configuration of Kong, and "up" writes it.
   token-issuer:
     image: node:22-alpine
     profiles: [web]
@@ -429,9 +429,18 @@ services:
       KONG_NGINX_WORKER_PROCESSES: "1"
       KONG_PROXY_ACCESS_LOG: /dev/stdout
       KONG_PROXY_ERROR_LOG: /dev/stderr
-    entrypoint: ["/bin/sh", "-c", ". /kong/kong.env && exec /docker-entrypoint.sh kong docker-start"]
+      # A recreated container has another address, and "up" does not recreate Kong. Docker says that an address
+      # is good for 600 s: here it is for 2 s, and an expired one is never used (by default, for another hour
+      # while Kong asks again). A name that did not exist while its container was changing is forgotten in 1 s,
+      # not in 30. Only here: in the cluster the Ingress Controller keeps the addresses (ADR-010)
+      KONG_DNS_VALID_TTL: "2"
+      KONG_DNS_STALE_TTL: "0"
+      KONG_DNS_NOT_FOUND_TTL: "1"
+    # Loads the configuration, also when it changes
+    entrypoint: ["/bin/sh", "/start/start.sh"]
     volumes:
       - kong-config:/kong:ro
+      - ./kong/start.sh:/start/start.sh:ro
     # No service of the apps profile here, or the web profile would not start alone
     depends_on:
       kong-config: { condition: service_completed_successfully }

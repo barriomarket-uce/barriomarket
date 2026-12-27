@@ -369,8 +369,8 @@ ACCESS_KEY_PEM="$(mktemp)"
 COGNITO_REGION="$REGION" COGNITO_ISSUER="$COGNITO_ISSUER" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID" \
   COGNITO_USERNAME=demo-customer COGNITO_PASSWORD="$SMOKE_CUSTOMER_PASSWORD" \
   node "${SCRIPTS}/cognito-access-key.mjs" >"$ACCESS_KEY_PEM"
-# KongPlugins bm-jwt, bm-claims, bm-rate-limit and bm-strip-identity, the jwt credential Secret and the
-# KongConsumer, rendered from infra/kong (single source of the claims Lua). Idempotent.
+# KongPlugins bm-jwt, bm-claims, bm-rate-limit, bm-rate-limit-web and bm-strip-identity, the jwt credential
+# Secret and the KongConsumer, rendered from infra/kong (single source of the claims Lua). Idempotent.
 (cd "$ROOT" && node infra/kong/gateway-plugins.mjs --namespace "$APP_NAMESPACE" --issuer "$COGNITO_ISSUER" \
   --pem "$ACCESS_KEY_PEM" --api-client "$BM_API_CLIENT_ID" --admin-client "$BM_ADMIN_CLIENT_ID") |
   kubectl apply -f -

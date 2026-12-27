@@ -27,12 +27,12 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, request as httpRequest } from 'node:http';
+import { Agent, createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clusterKongEnv } from '../../infra/kong/cluster-env.mjs';
 import { declarativeConfig, DEV_ORIGINS } from '../../infra/kong/declarative-config.mjs';
-import { IDENTITY_HEADERS, PLUGIN_NAMES, RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
+import { IDENTITY_HEADERS, PLUGIN_NAMES, RATE_LIMIT_PER_SECOND, WEB_RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
 
 const KONG_IMAGE = 'kong:3.9.5';
 const CONTAINER = `bm-kong-test-${process.pid}`;
@@ -47,7 +47,8 @@ const WS_SUBPROTOCOL = 'bm.tracking.v1';
 const IDLE_TIMEOUT_MS = 1500; // of the short routes; in the cluster it is the Kong default, 60 s
 const WS_PING_MS = 500; // the service pings every 20 s: the same 1 to 3
 const IDLE_PERIODS = 4;
-const BURST = RATE_LIMIT_PER_SECOND * 3;
+const WEB_BURST = 25 * 21; // people behind one IP, by files of the largest page with an empty cache
+const LIMIT_DEADLINE_MS = 30_000; // to receive a 429, however slow this computer is
 
 const accessKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const idKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -161,6 +162,76 @@ async function checkWebRoute(token, spoofed) {
   const page = await (await fetch(`${PROXY}/login`, { headers: spoofed })).json();
   check('web: the identity headers of the client are removed', IDENTITY_HEADERS.every((name) => page.headers[name.toLowerCase()] === undefined));
   check('web: Kong keeps the host of the browser', page.headers.host === `localhost:${PROXY_PORT}`, page.headers.host);
+}
+
+// Status and headers of a request, over connections that are used again: opening one for each request would
+// measure this computer and not the limit.
+function quick(agent, path, headers = {}, method = 'GET') {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(`${PROXY}${path}`, { agent, headers, method }, (response) => {
+      response.resume();
+      response.on('end', () => resolve({ status: response.statusCode, headers: new Headers(response.headers) }));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+// Sends without a pause until Kong answers 429. The count starts again every second, so a fixed number of
+// requests could fall in several seconds on a slow computer and never reach the limit.
+async function untilLimited(send) {
+  const deadline = Date.now() + LIMIT_DEADLINE_MS;
+  let sent = 0;
+  let limited;
+  const sender = async () => {
+    while (!limited && Date.now() < deadline) {
+      sent += 1;
+      const response = await send();
+      if (response.status === 429) limited ??= response;
+    }
+  };
+  await Promise.all(Array.from({ length: 100 }, sender));
+  return { limited, sent };
+}
+
+// The web has its own limit (BM-48): with the one of the API, a few people behind one IP got pages without scripts.
+async function checkRateLimits(token) {
+  const agent = new Agent({ keepAlive: true, maxSockets: 100 });
+  const headers = { Authorization: `Bearer ${token}` };
+  const order = `/api/v1/orders/${randomUUID()}`;
+  try {
+    for (const [name, limit, method, path] of [
+      ['web page', WEB_RATE_LIMIT_PER_SECOND, 'GET', '/login'],
+      ['file of the web', WEB_RATE_LIMIT_PER_SECOND, 'GET', '/_next/static/chunks/app.js'],
+      ['GET order', RATE_LIMIT_PER_SECOND, 'GET', order],
+      ['POST order', RATE_LIMIT_PER_SECOND, 'POST', `${order}/acceptance`],
+      ['tenant', RATE_LIMIT_PER_SECOND, 'GET', `/api/v1/tenants/${TENANT}`],
+      ['tracking', RATE_LIMIT_PER_SECOND, 'GET', `/api/v1/tracking/orders/${randomUUID()}/track`],
+      ['public configuration', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/config'],
+    ]) {
+      const announced = (await quick(agent, path, headers, method)).headers.get('ratelimit-limit');
+      check(`${name}: limit of ${limit}/s`, announced === String(limit), `RateLimit-Limit: ${announced}`);
+    }
+
+    // At most the burst falls in one second, and it is below the limit: the speed does not matter
+    await new Promise((r) => setTimeout(r, 1100));
+    const burst = await Promise.all(Array.from({ length: WEB_BURST }, () => quick(agent, '/_next/static/chunks/app.js')));
+    const refused = burst.filter(({ status }) => status !== 200).length;
+    check(`25 page loads at once (${WEB_BURST} requests) -> no 429`, refused === 0, `${refused} refused`);
+
+    for (const [name, limit, send] of [
+      ['web', WEB_RATE_LIMIT_PER_SECOND, () => quick(agent, '/login')],
+      ['API', RATE_LIMIT_PER_SECOND, () => quick(agent, `${order}/acceptance`, headers, 'POST')],
+    ]) {
+      // What came before no longer counts
+      await new Promise((r) => setTimeout(r, 1100));
+      const { limited, sent } = await untilLimited(send);
+      check(`${name}: above ${limit}/s -> 429`, limited !== undefined && sent > limit, limited ? `after ${sent} requests` : `none in ${LIMIT_DEADLINE_MS} ms, ${sent} requests`);
+      checkNoServerHeaders(`429 of the ${name}`, 429, limited);
+    }
+  } finally {
+    agent.destroy();
+  }
 }
 
 function startEcho(service) {
@@ -469,12 +540,7 @@ async function run() {
     check(`idle WebSocket with pings is open after ${IDLE_PERIODS} timeouts`, pinged === undefined, pinged === undefined ? `${limitMs} ms` : `closed after ${pinged} ms`);
     check(`idle WebSocket without pings is closed at the ${IDLE_TIMEOUT_MS} ms timeout`, quiet >= IDLE_TIMEOUT_MS - 200 && quiet < IDLE_TIMEOUT_MS * 2, `closed after ${quiet} ms`);
 
-    await new Promise((r) => setTimeout(r, 1100));
-    const token = sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER'] }));
-    const burst = await Promise.all(Array.from({ length: BURST }, () => call(token)));
-    const limited = burst.filter((r) => r.status === 429).length;
-    check(`burst of ${BURST} requests -> 429 above ${RATE_LIMIT_PER_SECOND}/s`, limited > 0, `${limited} x 429`);
-    checkNoServerHeaders('429', 429, burst.find((r) => r.status === 429));
+    await checkRateLimits(sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER'] })));
   } finally {
     try {
       const logs = execFileSync('docker', ['logs', CONTAINER], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

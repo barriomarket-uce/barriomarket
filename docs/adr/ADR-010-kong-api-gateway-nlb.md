@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -19,7 +19,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   |---|---|
   | `bm-jwt` (`jwt`) | RS256 con la clave pública fija del access token de Cognito; `key_claim_name: iss`, verifica `exp`; el token solo se acepta en `Authorization` (nunca en query ni cookie) |
   | `bm-claims` (`post-function`) | Lua de `infra/kong/claims-to-headers.lua`: 401 si `token_use` no es `access` o el `client_id` no es `bm-api` ni `bm-admin`; borra las cabeceras de identidad que envía el cliente y fija `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope` desde las claims |
-  | `bm-rate-limit` (`rate-limiting`) | `second: 100`, `policy: local`, `limit_by: ip` |
+  | `bm-rate-limit` (`rate-limiting`) | `second: 100`, `policy: local`, `limit_by: ip`. La ruta `/` de la web usa `bm-rate-limit-web`, con `second: 1000` (BM-48) |
   | `<release>-cors` (`cors`) | Orígenes desde los values del servicio (`ingress.cors.origins`) |
 
   El sandbox de Lua de Kong necesita `untrusted_lua_sandbox_requires: cjson.safe` (en `kong.yaml`) para decodificar el payload del JWT. El plugin `jwt` (prioridad 1450) corre antes que `rate-limiting` (910): una petición sin token recibe 401 y no consume cupo.
@@ -64,13 +64,21 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   | Ingress | Path | Métodos | Plugins |
   |---|---|---|---|
   | `auth-tenant-service-public` | `/api/v1/config` (Exact) | `GET`, `OPTIONS` | `bm-strip-identity`, `bm-rate-limit` y CORS |
-  | `web-public` | `/` (Prefix) | todos (sin anotación) | `bm-strip-identity`, `bm-rate-limit` |
+  | `web-public` | `/` (Prefix) | todos (sin anotación) | `bm-strip-identity`, `bm-rate-limit-web` (BM-48) |
 
   - **`/` no lleva métodos.** Kong prefiere la ruta con más condiciones antes que la más larga. Con `methods: [GET]`, `/` se quedaría con `GET /api/v1/tenants/{id}`, cuya ruta no declara métodos. `test-kong-gateway.mjs` falla si alguien los agrega.
   - **Router explícito:** `kong.yaml` fija `env.router_flavor: "traditional"`, que el clúster ya usaba por ser el valor por defecto del chart. La prueba local y el Kong de Compose lo leen de ahí; antes, la prueba corría con el valor por defecto de la imagen (`traditional_compatible`). Ninguna de sus 51 comprobaciones cambió de resultado.
   - **CORS público:** `ingress.public.cors` es opcional y solo permite `GET`, sin `Authorization`. Lo usa `/api/v1/config` para los servidores de desarrollo. La web no necesita CORS, porque comparte dirección con la API.
   - **Lo que ninguna ruta toma llega a la web,** así que Kong ya no responde su propio 404. nginx devuelve 404 en JSON para `/api/*` y `/ws/*`, nunca una página.
   - **Una sola tabla de rutas fuera del clúster:** `infra/kong/declarative-config.mjs`, que usan la prueba local y el Kong de Compose. Una prueba unitaria la compara con los values de Helm y falla si difieren.
+- **Límite propio de la web (BM-48):** la ruta `/` usa `bm-rate-limit-web`, 1000 solicitudes por segundo por IP. El resto de rutas, incluidas `/api/v1/config` y el WebSocket, sigue en 100.
+  - **Por qué:** con el límite de la API, una prueba de la web falló en `qa`. En un segundo llegaron 118 solicitudes a `/`, y 17 archivos estáticos recibieron 429. Sin sus scripts, la página se queda en la pantalla de arranque hasta que se recarga.
+  - **Valor:** con la caché vacía, una página hace entre 16 y 21 solicitudes. 25 personas detrás de una misma IP que la abren en el mismo segundo necesitan 525; 1000 deja casi el doble, el mismo criterio que el de la API. Con 100, de 10 cargas simultáneas solo funcionaron 2.
+  - **Se cuenta en cada pod de Kong** (política `local`). En PROD, con dos réplicas, el total real de una IP puede llegar a unas 2000 solicitudes por segundo en la web, y a 200 en cada ruta de la API.
+  - **Verificación:** `test-kong-gateway.mjs` lee el límite de cada ruta en la cabecera `RateLimit-Limit`, comprueba que 525 solicitudes juntas pasan y envía más hasta recibir el 429, en la web y en la API. `infra/k6/smoke.js` lee la cabecera de `/login` en el clúster.
+- **Kong de Docker Compose (BM-48):** dos ajustes que solo existen en local. En el clúster, Kong Ingress Controller mantiene las direcciones y la configuración; su prueba, con pods borrados y versiones nuevas, es de BM-49.
+  - **Direcciones:** Docker entrega cada dirección con un TTL de 600 s y Kong la usa hasta 3600 s más mientras pregunta otra vez, así que una dirección vieja podía llevar a otro contenedor. `dns_valid_ttl=2` la renueva cada 2 s, `dns_stale_ttl=0` impide usar una vencida y `dns_not_found_ttl=1` olvida pronto un nombre que no existía mientras se recreaba su contenedor. Solo con `dns_valid_ttl=2`, la primera petición iba al contenedor equivocado y, si el servicio faltaba unos segundos, seguían 30 s de errores.
+  - **Configuración:** `deploy/compose/kong/start.sh` recarga Kong cuando cambia el contenido de `kong.json` o `kong.env`, que cada `up` vuelve a escribir. Primero la valida; si no sirve, Kong sigue con la anterior y lo dice en el log.
 - **NetworkPolicy de entrada (BM-32):** `infra/k8s/academy/netpol-bm-apps-ingress.yaml` solo admite tráfico hacia `bm-apps` desde los namespaces `bm-edge` (Kong), `bm-apps` y `bm-observability` (Prometheus), de modo que Kong no se puede saltar desde otro namespace.
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:
