@@ -76,6 +76,9 @@ export async function placeIn(token: string, pickup: Place, dropoff: Place): Pro
   return ((await created.json()) as { orderId: string }).orderId;
 }
 
+/** Far from every simulated courier (dispatch-area, reuse-area and tracking-area of apps/e2e-tests). */
+export const WITHOUT_COURIERS = { lat: -0.1, lon: -78.55 };
+
 /** Waits until the store can read it, so a 404 for the customer is not only a late projection. */
 export async function orderOfAnotherCustomer(page: Page): Promise<string> {
   const point = { lat: -0.1807, lon: -78.4678 };

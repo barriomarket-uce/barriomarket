@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { asStore, cancelButton, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
 import { expect, signIn, test } from './fixtures';
+import { expectSoon, openBoard, orderIn, panelOf, placeWithoutCouriers, showColumn } from './merchant';
 
 async function seriousProblems(page: Page) {
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -23,9 +24,31 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await seriousProblems(page)).toEqual([]);
     });
 
-    test('the zone of the store and /acceso-denegado', async ({ page }) => {
-      await signIn(page, 'demo-owner');
-      await expect(page.getByRole('heading', { name: 'Tu sesión' })).toBeVisible();
+    test('board, panel, dialog and history of the store, and /acceso-denegado', async ({ page }) => {
+      test.setTimeout(60_000);
+      const [failed, fresh] = [await placeWithoutCouriers(), await placeWithoutCouriers()];
+      await asStore(failed, 'pay', 'accept', 'ready');
+      await openBoard(page);
+      await asStore(fresh, 'pay');
+      await expectSoon(orderIn(page, fresh).getByText(/^Pedido nuevo · /));
+      expect(await seriousProblems(page)).toEqual([]);
+      await showColumn(page, 'Listos');
+      await expectSoon(orderIn(page, failed).getByText('Sin repartidor disponible'));
+      expect(await seriousProblems(page)).toEqual([]);
+      await showColumn(page, 'Nuevos');
+      await orderIn(page, fresh).getByRole('button', { name: /^Ver pedido/ }).click();
+      await expect(panelOf(page, fresh)).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await panelOf(page, fresh).getByRole('button', { name: 'Rechazar' }).click();
+      for (const reason of ['Sin stock de un producto', 'Otro']) {
+        await page.getByRole('radio', { name: reason }).check();
+        expect(await seriousProblems(page)).toEqual([]);
+      }
+      await page.goto(`/comercio?id=${failed}`);
+      await expect(panelOf(page, failed).getByText(/La búsqueda terminó/)).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.goto('/comercio/historial');
+      await expect(orderIn(page, fresh)).toBeVisible();
       expect(await seriousProblems(page)).toEqual([]);
       await page.goto('/cliente');
       await expect(page.getByText('Acceso denegado', { exact: true })).toBeVisible();
