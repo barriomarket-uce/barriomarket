@@ -85,6 +85,17 @@
 - **Con la pestaña oculta se cierra la conexión.** Al volver se pide otro ticket y el tramo que faltó del recorrido.
 - **Sin hora de llegada:** nadie la calcula. Se muestra la distancia en línea recta, que no es la de las calles, y la hora de la última posición.
 
+## Implementación (BM-43)
+
+- **El tablero del comercio usa consulta periódica.** Lee los cinco estados que atiende la tienda uno tras otro, en el orden del flujo, cada 5 s. Un pedido que avanza durante la lectura puede salir dos veces y se queda la versión mayor; nunca falta. Cada tienda abierta hace 5 solicitudes cada 5 s, o más si un estado pasa de 100 pedidos.
+- **Límites del tablero:**
+  - Muestra hasta 500 pedidos por estado. Si hay más, lo avisa: la API entrega primero los más recientes, así que los que faltan son los más antiguos.
+  - Un cambio tarda unos 5 s en verse, y 15 s con la pestaña oculta. El navegador puede retrasar más una pestaña oculta, hasta un minuto en Chrome, o descargarla; el aviso llega entonces tarde o no llega.
+  - Las notificaciones del sistema exigen HTTPS. Un WebSocket de pedidos resolvería la demora, pero hoy no hay servicio que lo ofrezca.
+- **El sonido puede estar bloqueado** hasta el primer clic en la página. La pantalla lo dice.
+- **Sin repartidor, el pedido queda parado.** `FAILED_NO_COURIER` es un estado final de `fleet-dispatch-engine` y nadie repite la búsqueda. El tablero lo distingue y el dueño puede cancelar el pedido. **Falta en el backend** volver a buscar repartidor.
+- **La API no dice quién canceló un pedido.** El mensaje a la tienda solo indica que se canceló y el motivo.
+
 ## Alternativas consideradas
 
 - **Google Maps o Mapbox:** descartados por ahora. Piden una cuenta con tarjeta y una clave visible en la app.

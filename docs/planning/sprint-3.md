@@ -25,7 +25,7 @@
 | BM-50 | Pruebas de HU-02 y ciclo de QA, con EV-H3-01 y EV-H3-02 | H3 | BM-45, BM-47 |
 | BM-51 | Ciclo de PROD de H3, corte de los `release/NN-*` y cierre del hito | H3 | BM-49, BM-50 |
 
-**Orden de lo que falta (2026-12-26):** BM-41, BM-42, BM-48, BM-43, BM-49, BM-50 y BM-51.
+**Orden de lo que falta (2026-12-26):** BM-43, BM-49, BM-50 y BM-51.
 
 La web se despliega en los ciclos de QA (BM-50) y de PROD (BM-51) de H3 y se corta en `release/05-h3-closing`. Entra lo que esté mergeado en ese momento: BM-41 y BM-42 son fijas. Si falta tiempo, pasan al Sprint 4 primero BM-43 y después BM-48. El tracking se demuestra también con las pruebas y el simulador.
 

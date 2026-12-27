@@ -13,9 +13,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `fix/BM-48-web-gateway` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-43-merchant-web` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente; BM-48: mapa en vivo), validada en local; sigue BM-43. `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
+- **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente; BM-48: mapa en vivo; BM-43: web del comercio), validada en local; sigue BM-49. `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-26
 
@@ -725,6 +725,23 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - 25 cargas simultáneas de `/login` en navegadores con la caché vacía: funcionan las 25, sin ningún 429.
   - **E2E Tests en CI** (`workflow_dispatch`, tres veces sobre el mismo commit): tres en verde (runs 52025609385, 52026780967 y 52027827711), con servicios 10/10, web 103/103 y ningún 429 en el log de Kong.
   - **Pendiente:** probar en el clúster los pods borrados y las versiones nuevas (BM-49).
+  - **Matriz:** ningún `[REQ-XX]` se marca.
+
+- 2026-12-26: REQ-03 (en curso, `feat/BM-43-merchant-web`) — **BM-43, web del comercio.** La tienda atiende desde la web un pedido real del cliente hasta que se asigna un repartidor; también rechaza, cancela y consulta el historial. No cambió ningún servicio.
+  - **Pantallas:** MER-02 (tablero de tres columnas), MER-03 (panel), MER-04 (rechazar y cancelar) y MER-07 (historial), en móvil y escritorio, claro y oscuro.
+  - **Roles:** los dos aceptan, rechazan y marcan listo; solo el dueño confirma el pago de demostración y cancela (decisión 11 de `docs/ux/README.md`).
+  - **Tablero:** consulta periódica cada 5 s, 15 s con la pestaña oculta. Límites en ADR-015.
+  - **Aviso de pedido nuevo:** visual, en el título de la pestaña y con sonido cada 10 s hasta que alguien atienda el pedido.
+  - **Hallazgo:** un pedido sin repartidor queda parado, porque `FAILED_NO_COURIER` es final y nadie repite la búsqueda. La pantalla lo dice y el dueño puede cancelarlo. Falta en el backend volver a buscar.
+  - **Código compartido:** la consulta periódica, las acciones sobre un pedido y las piezas del pedido son ahora las mismas para el cliente y la tienda.
+  - **Ubicaciones de demostración:** la tienda y las tres direcciones están ahora en esquinas reales, comprobadas en el mapa a zoom 17. Antes, dos caían en el Parque Metropolitano y otra estaba a 210 m de su calle.
+  - **Validación local:**
+    - `nx affected -t lint typecheck test integration-test build` en verde (solo `web`); 360 pruebas unitarias.
+    - E2E de los servicios: 10/10. Playwright por Kong: 123/123 en 3,9 min, sin ningún 429.
+    - En la primera pasada completa falló la prueba del historial: abría la lista antes de que el modelo de lectura tuviera los pedidos recién creados. Se corrigió solo la prueba, que ahora espera.
+  - **Capturas:** `docs/evidence/BM-43/`.
+  - **Pendiente:** el ciclo de QA (BM-50).
+  - **UX:** cambian las filas MER-02, MER-03, MER-04, MER-07 y CUS-12, sin cambio de estado. Total: 8 cubiertas, 65 incompletas y 11 en conflicto.
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---
