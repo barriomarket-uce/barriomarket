@@ -86,20 +86,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Starts a port-forward in the background and waits until the local port answers.
-NEXT_PORT=18100
-port_forward() {
-  local namespace="$1" target="$2" remote="$3" port="$NEXT_PORT"
-  NEXT_PORT=$((NEXT_PORT + 1))
-  kubectl -n "$namespace" port-forward "$target" "${port}:${remote}" >"${WORK}/pf-${port}.log" 2>&1 &
-  PIDS+=($!)
-  for _ in $(seq 1 30); do
-    grep -q 'Forwarding from' "${WORK}/pf-${port}.log" 2>/dev/null && break
-    sleep 1
-  done
-  grep -q 'Forwarding from' "${WORK}/pf-${port}.log" || fail "port-forward to ${namespace}/${target} did not start."
-  PF_PORT="$port"
-}
+# shellcheck source=scripts/academy/lib/port-forward.sh
+source "${SCRIPTS}/lib/port-forward.sh"
 
 # --- Identity -------------------------------------------------------------------------
 persistent_init

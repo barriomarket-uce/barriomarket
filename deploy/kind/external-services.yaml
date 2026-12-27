@@ -1,0 +1,40 @@
+# The brokers and the stores run in Docker Compose. These Services give them the names of the cluster, so the
+# Helm values do not change. The nodes are in the network of Compose, whose DNS answers the short names.
+apiVersion: v1
+kind: Service
+metadata: { name: bm-kafka-kafka-bootstrap, namespace: bm-messaging }
+spec: { type: ExternalName, externalName: kafka }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: apicurio-registry, namespace: bm-messaging }
+spec: { type: ExternalName, externalName: apicurio }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: bm-data }
+spec: { type: ExternalName, externalName: redis }
+---
+# Plays Cognito at /dev/cognito/, as in the web profile of Compose
+apiVersion: v1
+kind: Service
+metadata: { name: token-issuer, namespace: bm-edge }
+spec:
+  type: ExternalName
+  externalName: token-issuer
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: token-issuer
+  namespace: bm-edge
+  annotations: { konghq.com/strip-path: "true" }
+spec:
+  ingressClassName: kong
+  rules:
+    - http:
+        paths:
+          - path: /dev/cognito/
+            pathType: Prefix
+            backend: { service: { name: token-issuer, port: { number: 8080 } } }
