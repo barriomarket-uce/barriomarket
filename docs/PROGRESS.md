@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `feat/BM-48-live-map` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-48-web-gateway` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22. Ningún `[REQ-XX]` principal se marca.
 - **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente; BM-48: mapa en vivo), validada en local; sigue BM-43. `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -712,6 +712,19 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Capturas:** `docs/evidence/BM-48/`.
   - **Pendiente:** el ciclo de QA y la medición de HU-02 (BM-50).
   - **UX:** cambian las filas CUS-11, CUS-12, CUS-13 y CUS-15, sin cambio de estado. Total: 8 cubiertas, 65 incompletas y 11 en conflicto.
+  - **Matriz:** ningún `[REQ-XX]` se marca.
+
+- 2026-12-26: REQ-03 y REQ-05 (en curso, `fix/BM-48-web-gateway`) — **BM-48, límite propio de la web y Kong de Compose.** Corrige una prueba de la web que falló en `qa` (run 52021631851) y evita reiniciar Kong en local.
+  - **Causa del fallo:** `bm-rate-limit` (100/s por IP) contaba también los archivos estáticos. En un segundo llegaron 118 solicitudes a `/`; 17 archivos recibieron 429 y la página se quedó en la pantalla de arranque. No era un problema de la prueba: a un usuario le pasaría lo mismo.
+  - **Límite de la web:** `bm-rate-limit-web`, 1000/s por IP, solo en `/`. Con la caché vacía, una página hace entre 16 y 21 solicitudes. La API, `/api/v1/config` y el WebSocket siguen en 100/s (ADR-010).
+  - **Direcciones en Compose:** Kong las renueva cada 2 s y nunca usa una vencida. Con `web`, `order-query-service` y `auth-tenant-service` recreados en otra dirección, y sus direcciones anteriores ocupadas por otros contenedores, la web respondió bien por Kong 3,1 s después de estar lista y la API, 0,1 s. Con los valores por defecto, Kong seguía enviando todo al contenedor equivocado más de 48 s después.
+  - **Configuración en Compose:** Kong se recarga cuando cambia el contenido de su configuración, y conserva la anterior si la nueva no es válida. Antes, tras reiniciar el emisor de tokens, repetir `up` no bastaba y la API seguía en 401. Ahora acepta el token nuevo unos 8 s después de lanzar `up`.
+  - **Validación local:**
+    - `nx affected -t lint typecheck test integration-test build` en verde (3 proyectos). `test-kong-gateway.mjs`: 86/86.
+    - E2E de los servicios: 10/10. Playwright por Kong: 103/103, sin ningún 429 y con un máximo de 157 solicitudes en un segundo.
+    - 25 cargas simultáneas de `/login` en navegadores con la caché vacía: funcionan las 25, sin ningún 429.
+  - **E2E Tests en CI** (`workflow_dispatch`, tres veces sobre el mismo commit): tres en verde (runs 52025609385, 52026780967 y 52027827711), con servicios 10/10, web 103/103 y ningún 429 en el log de Kong.
+  - **Pendiente:** probar en el clúster los pods borrados y las versiones nuevas (BM-49).
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---

@@ -108,8 +108,10 @@ Kong serves the web app, the API and a development token issuer at `/dev/cognito
 (answers the MFA challenge, so it cannot sign in). From a phone of the same network, open
 `http://<address of this computer>:8088`.
 
-The issuer creates its key on start. If it restarts, run the `up` command again so that Kong gets the new
-one.
+Kong finds a recreated container by itself, in a few seconds. The issuer creates its key on start: if it
+restarts, run the `up` command again. It writes the configuration of Kong, which loads it in a few seconds
+without a restart; a configuration that is not valid is refused, and `docker logs barriomarket-kong-1` says so.
+Sign in again after that.
 
 ### Move an order as its store
 
