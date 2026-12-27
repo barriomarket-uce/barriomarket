@@ -1,7 +1,7 @@
 # Local cluster (kind)
 
-A temporary Kubernetes cluster to try the scripts that act on a cluster (`scripts/academy/pod-recovery.sh` and
-`scripts/academy/hpa-load.sh`) before they run on AWS Academy. It is not part of the CI, and it is not an environment
+A temporary Kubernetes cluster to try the scripts of `scripts/academy` that act on a cluster (the ones with
+`--target kind`) before they run on AWS Academy. It is not part of the CI, and it is not an environment
 of the project: those are QA and PROD, on AWS Academy.
 
 ## Requirements
@@ -16,6 +16,9 @@ of the project: those are QA and PROD, on AWS Academy.
 bash deploy/kind/up.sh --profile integration        # one replica, as QA; --profile full: two, as PROD
 bash scripts/academy/pod-recovery.sh --target kind --profile integration
 bash scripts/academy/hpa-load.sh --target kind --profile integration
+bash scripts/academy/tracking-latency.sh --target kind
+bash scripts/academy/assignment-burst.sh --target kind
+bash scripts/academy/gateway-balancer.sh --target kind   # Kong as in PROD; up.sh --profile integration undoes it
 bash deploy/kind/down.sh
 ```
 

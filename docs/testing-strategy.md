@@ -170,7 +170,12 @@ bash scripts/academy/prod-load.sh --profile integration --scale 0.2 --duration 1
 Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 
 - **Imagen:** `ghcr.io/zaproxy/zaproxy:2.17.1`, fijada por digest en `scripts/academy/zap-scan.sh`.
-- **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los tres servicios Java publicados por Kong: `order-command-service`, `order-query-service` y `auth-tenant-service`. Los specs declaran el servidor relativo `/`; el script escribe una copia apuntando al objetivo.
+- **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los cuatro servicios publicados por Kong: `order-command-service`, `order-query-service`, `auth-tenant-service` y `tracking-service` (BM-50). Los specs declaran el servidor relativo `/`; `infra/zap/openapi-copy.mjs` escribe una copia apuntando al objetivo.
+- **Fuera del alcance:** el WebSocket de `tracking-service` (`/ws/v1/tracking`). No está en su OpenAPI, y `zap-api-scan.py` no prueba mensajes de WebSocket. Su ticket de un solo uso y el acceso a pedidos ajenos los cubren las pruebas del servicio y la E2E (j).
+- **Pedido real:** antes de escanear, el script pide por la API el pedido `DELIVERED` más reciente de la tienda y lo pone como ejemplo de `orderId` en la copia (`infra/zap/delivered-order.mjs`). Sin él, ZAP envía el texto `orderId` y el servicio responde 404 sin leer nada, como pasó en los ciclos de H2.
+  - `DELIVERED` es un estado final: los cinco comandos de `order-command-service` responden 409. Al terminar, el script comprueba que el estado y `orderVersion` son los mismos; si cambiaron, falla.
+  - Si la tienda no tiene ningún pedido `DELIVERED`, termina antes de escanear y pide ejecutar `tracking-latency.sh`.
+- **Límites del escaneo:** `auth-tenant-service` se escanea sin un `tenantId` real, porque ZAP podría crear usuarios en Cognito. Los filtros de fecha y el cursor del listado de pedidos llevan valores que no son válidos y responden 400.
 - **Objetivo:** en QA, Kong por `port-forward` (el contenedor lo alcanza como `host.docker.internal`); en PROD, el NLB.
 - **Autenticación:** access token de `demo-owner` (`--user` para otro usuario semilla), obtenido de Cognito con la contraseña guardada en SSM. Viaja solo en el entorno del contenedor (`ZAP_AUTH_HEADER_VALUE`) y nunca se imprime. ZAP usa 2 hilos por host para no chocar con el límite de 100 solicitudes/s.
 - **Reglas:** `infra/zap/rules.tsv` (formato de configuración de ZAP). Un falso positivo se marca `IGNORE` con una justificación en la cuarta columna; `zap-report.mjs` rechaza un `IGNORE` sin justificación.
@@ -213,7 +218,7 @@ Un 2xx con otro contenido, un 404 o un 405 cuenta como respuesta de otro servici
 - **Pedidos:** cada uno lleva un `productId` único. Al final se comparan con los que lista la API. Uno sin respuesta es "ambiguo": el informe dice cuántos existen.
 - **En QA, borrar `order-query-service` corta también el recorrido,** porque `tracking-service` le consulta el pedido. El informe lo atribuye a ese paso.
 - **Un fallo del `port-forward` invalida la prueba** (código de salida 2): no dice nada de los servicios.
-- **Kong solo se borra en PROD.** En kind, HAProxy ocupa el lugar del NLB: prueba el paso, no el NLB.
+- **Kong solo se borra detrás de un balanceador:** en PROD, o al final del ciclo de QA con `--only gateway` (§14). En kind, HAProxy ocupa el lugar del NLB: prueba el paso, no el NLB.
 - `fleet-dispatch-engine` no recibe tráfico por Kong. Lo cubre el drenado de un nodo durante `prod-load.sh`, que exige un repartidor para cada pedido listo.
 
 ## 11. HPA bajo carga (REQ-22, BM-49)
@@ -255,3 +260,64 @@ bash scripts/academy/hpa-load.sh --profile integration       # QA; --profile ful
 ```
 
 Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/README.md`).
+
+## 12. Latencia del seguimiento (HU-02, BM-50)
+
+`scripts/academy/tracking-latency.sh` mide desde que el repartidor escribe el `ts` de su posición hasta que la recibe el cliente por WebSocket. La lógica y los límites están en `apps/e2e-tests/src/tracking/`.
+
+**Un solo reloj:** `courier-sim` y el cliente están en el mismo equipo. La medida incluye Internet, el `port-forward` al broker y el `port-forward` (QA) o el NLB (PROD) hasta Kong. Por eso el límite se aplica aquí.
+
+**Pasos:** 20 pedidos con 20 repartidores, tramos de 30 s y una posición por segundo. Cada pedido en camino abre su WebSocket por Kong con su ticket, como la web. Al terminar se lee el recorrido completo con `GET …/track`, que viene de DynamoDB.
+
+| Medida | Límite, fijado antes de medir |
+|---|---|
+| p95 | < 300 ms |
+| Muestras | ≥ 400 posiciones, en 20 conexiones y con ≥ 15 en cada una |
+| Posiciones esperadas que llegaron | ≥ 95 % |
+| Conexiones cortadas | 0 (solo se admite el cierre 1000, fin del viaje) |
+| Recorrido en DynamoDB | ≥ 27 puntos por pedido y ningún hueco > 3 s |
+
+- **La posición que se envía al conectar no cuenta:** puede ser antigua. Las esperadas son los puntos del recorrido posteriores a ella.
+- **`tracking_e2e_latency_ms` no es válida aquí:** compara el reloj de este equipo con el del nodo. Se podría obtener ejecutando `courier-sim` dentro del clúster, pero añade un pod temporal y unos 3 min al ciclo, y no decide el requisito. El informe la marca como no válida.
+- **Contexto:** el informe incluye lo que tarda una respuesta de Kong por la misma vía. No se resta.
+- **Un corte sin mensaje de cierre detrás del `port-forward`** invalida la prueba (código 2).
+- **`--gateway balancer`** mide por el NLB de la §14. Se usa si en QA el p95 llega a 300 ms por el `port-forward`.
+
+## 13. Asignación concurrente (HU-01, BM-50)
+
+`scripts/academy/assignment-burst.sh` marca como listos muchos pedidos de un comercio a la vez. La lógica y los límites están en `apps/e2e-tests/src/burst/`.
+
+**Pasos:** 75 repartidores que aceptan y 15 que rechazan todo. Tres rondas de 30 pedidos y una de 60, cada una después de las entregas de la anterior. Los pedidos se preparan a 40 solicitudes/s y la ráfaga es de una solicitud por pedido, siempre por debajo del límite de 100/s de Kong.
+
+| Medida | 3 rondas de 30, juntas | Ronda de 60 |
+|---|---|---|
+| p99 de `dispatch_assignment_seconds` | < 1 s | Sin límite: informa la capacidad con un comercio |
+| Pedidos con repartidor en 60 s | Todos | Todos |
+| Repartidores con dos viajes a la vez | 0 | 0 |
+| Respuestas 429 | 0 | 0 |
+| Ofertas rechazadas | ≥ 1 | Se informa |
+
+**Qué mide `dispatch_assignment_seconds`:** desde el registro en `order-ready-topic` hasta que el broker MQTT confirma la **primera oferta**. No incluye la petición HTTP, la espera en el outbox (hasta 500 ms), la respuesta del repartidor ni las ofertas siguientes a un rechazo.
+
+- **Pedidos sin observación:** el motor no observa los que aplaza para su siguiente pasada, 5 s después. Serían justo los más lentos, así que el informe los cuenta como lentos. Con 90 pedidos, uno solo hace fallar el p99.
+- **Solo la ráfaga:** se restan los histogramas de antes y después de cada ronda, pod por pod. Si un pod se reinicia, la prueba no es válida (código 2).
+- **De `readyAt` a `assignedAt`:** se informa sin límite. Incluye todo hasta que un repartidor acepta.
+- **Por qué la ronda de 60 no tiene límite:** los pedidos de un comercio comparten partición y se procesan en orden ([ADR-004](adr/ADR-004-go-fleet-dispatch-tracking.md#ráfagas-de-un-mismo-comercio-bm-50)).
+- **Nada más puede asignar pedidos mientras tanto,** ni quedar otro `courier-sim` en marcha.
+
+## 14. Balanceador de PROD, probado en QA (REQ-18, BM-50)
+
+`scripts/academy/gateway-balancer.sh` es un paso opcional para el final del ciclo de QA. Pone Kong como en PROD (`kong-full.yaml`: 2 réplicas, una por zona, NLB con balanceo entre zonas y 30 s de espera al cerrar) y borra uno de sus pods con tráfico entrando por el NLB. El resto de servicios sigue con 1 réplica.
+
+1. **Antes de cambiar nada,** exige una réplica de todo y sitio para otro pod de Kong **en cada zona**.
+2. Aplica los valores y espera la dirección del NLB, sus 2 destinos sanos y su DNS.
+3. Lee `load_balancing.cross_zone.enabled` en AWS. Si no es `true`, falla.
+4. Ejecuta `pod-recovery.sh --only gateway`, con los límites del pod de Kong de la §10. La comprobación previa sigue siendo estricta: exige 2 réplicas a Kong y 1 al resto.
+
+**No se deshace:** Kong queda público por HTTP hasta `down.sh`, que borra el NLB también si el paso falló a medias.
+
+**Qué queda sin probar en local:** la creación del NLB en las subredes de QA, la lectura del atributo, los destinos sanos, su DNS y su borrado. En kind, HAProxy ocupa el lugar del NLB.
+
+## Orden en un ciclo de QA
+
+Los comandos, los tiempos y el resultado esperado de cada paso están en [`docs/runbooks/qa-cycle-h3.md`](runbooks/qa-cycle-h3.md).

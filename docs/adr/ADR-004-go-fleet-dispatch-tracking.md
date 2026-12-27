@@ -110,6 +110,32 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 - La app del repartidor no recibe aviso de la cancelación. Puede seguir hacia la tienda, y sus avisos de ese viaje se ignoran. El motor ya lo considera libre y puede ofrecerle otro viaje mientras conduce.
 - Si Redis falla justo después de `MarkAssigned` y se agotan los 3 intentos, el repartidor queda ocupado hasta que envíe el siguiente aviso de ese viaje. Queda un WARN.
 
+## Ráfagas de un mismo comercio (BM-50)
+
+**La espera por un repartidor crece con la ráfaga de su comercio.** La clave de `order-ready-topic` es el comercio, así que todos sus pedidos van a la misma partición, y el motor procesa cada partición en orden, un pedido tras otro. Los pedidos de otros comercios avanzan en paralelo si caen en otra partición. Si comparten partición, también esperan.
+
+Añadir particiones o réplicas ayuda cuando hay muchos comercios, pero no a uno solo.
+
+**Medido en kind** con `assignment-burst.sh`, todos los pedidos de un comercio marcados como listos a la vez, en 4 ejecuciones:
+
+| Ráfaga | p99 de `dispatch_assignment_seconds` | Pedidos con repartidor |
+|---|---|---|
+| 3 × 30 pedidos | 0,29–0,46 s | 360 de 360 |
+| 60 pedidos | 0,73–1,45 s | 240 de 240 |
+
+El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa la capacidad con un solo comercio. Falta medirlo en QA, donde una t3.medium es más lenta.
+
+**Opciones para mejorarlo, sin implementar:**
+
+| Opción | A favor | En contra |
+|---|---|---|
+| Usar `orderId` como clave | Reparte la ráfaga entre todas las particiones | Los eventos de un comercio dejan de llegar en orden al tópico; hay que revisar a todos sus consumidores |
+| Usar el comercio y un número de grupo, por ejemplo de 0 a 3 | Reparte la ráfaga y limita el desorden | Divide la espera como mucho por el número de grupos |
+| Procesar en paralelo los pedidos de una partición | No cambia el tópico ni la clave | El offset solo se confirma hasta el último pedido seguido ya terminado, y complica el cierre y los reintentos |
+| Reducir el tiempo por pedido | Mejora todos los casos | La búsqueda, la oferta y su confirmación por MQTT van en la misma transacción, que evita ofertas sin guardar |
+
+Ninguna hace falta hoy: 30 pedidos listos en el mismo instante es mucho para un comercio local.
+
 ## tracking-service (BM-46)
 
 `apps/tracking-service` es un módulo propio, con las mismas reglas que el motor. El detalle está en su README; el ticket y el WebSocket, en [ADR-006](ADR-006-mqtt-mosquitto-websockets.md#seguimiento-en-vivo-bm-46).

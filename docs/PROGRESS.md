@@ -13,9 +13,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `feat/BM-49-h2-pending-checks` (PR hacia `qa`)
+- **Rama activa:** `test/BM-50-h3-measurements` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22, con su comando listo (BM-49). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente; BM-48: mapa en vivo; BM-43: web del comercio), validada en local; sigue el ciclo de QA (BM-50). `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
+- **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente; BM-48: mapa en vivo; BM-43: web del comercio), validada en local; sigue el ciclo de QA (BM-50), con su guía en [`docs/runbooks/qa-cycle-h3.md`](runbooks/qa-cycle-h3.md). `tracking-service` (BM-46 y BM-47) también está validado en local. A los dos les falta su ciclo de QA. Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.28 (5 ciclos QA y 1 de PROD, 8.71 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-27
 
@@ -798,6 +798,36 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - `test-kong-gateway.mjs`: 86/86. `helm lint` y `helm template` de todos los values y escenarios; kubeconform estricto con Kubernetes 1.37: 113 recursos válidos. shellcheck sin hallazgos.
     - En kind, los dos scripts con los perfiles de QA y PROD, y también sus fallos: sin la espera al cerrar y con carga insuficiente.
   - **Pendiente:** los ciclos de QA (BM-50) y PROD (BM-51).
+- 2026-12-27: REQ-05, REQ-15 y REQ-18 (en curso, `test/BM-50-h3-measurements`) — **BM-50, preparación del ciclo de QA de H3.** Quedan listos y probados en local las medidas de HU-01 y HU-02, el balanceador de PROD en QA, ZAP sobre `tracking-service` y la guía del ciclo. No se levantó AWS y no se marca ningún checkpoint.
+  - **HU-02 (`tracking-latency.sh`):** desde el `ts` de la telemetría hasta el cliente, con un solo reloj, y comprobando el recorrido en DynamoDB. Límites en `docs/testing-strategy.md` §12.
+    - En kind: p95 de 8 ms por el port-forward y de 7 ms por el balanceador, con 628 de 628 y 623 de 623 posiciones, 20 conexiones y ninguna cortada. Ahí no hay Internet: el valor real es el de QA.
+    - `tracking_e2e_latency_ms` se informa como no válida, porque compara dos relojes. Ejecutar el simulador en el clúster lo evitaría, pero no compensa: el requisito se decide en el cliente.
+  - **HU-01 (`assignment-burst.sh`):** 3 rondas de 30 pedidos listos a la vez, con p99 < 1 s, y una de 60 sin límite de tiempo. 75 repartidores aceptan y 15 rechazan (§13).
+    - En kind, 4 ejecuciones: p99 de 0,29 a 0,46 s con 30 pedidos y de 0,73 a 1,45 s con 60. Los 600 pedidos tuvieron repartidor, ninguno con dos viajes a la vez, y no hubo 429.
+    - **Causa de la espera:** los pedidos de un comercio comparten partición y se procesan en orden. Causa y opciones en ADR-004.
+    - **La métrica no observa los pedidos que el motor aplaza.** El informe los cuenta como lentos. No hubo ninguno.
+  - **Balanceador de PROD en QA (`gateway-balancer.sh`, §14):** Kong con 2 réplicas y NLB al final del ciclo, y solo el paso de Kong de `pod-recovery.sh`. En kind, con HAProxy: 0 errores en 2.570 y 2.564 solicitudes al borrar un pod de Kong, y ningún pedido perdido.
+    - `lib/target.sh` separa la vía de entrada del perfil. La comprobación previa sigue siendo estricta: 2 réplicas a Kong y 1 al resto.
+    - **Cambio en Kong de PROD:** `matchLabelKeys` en `kong-full.yaml`. Sin él, un despliegue nuevo podía dejar las dos réplicas en la misma zona (ADR-010). El script lo comprueba.
+  - **OWASP ZAP:** `tracking-service` se suma al escaneo; su WebSocket queda fuera. La copia del OpenAPI la escribe `infra/zap/openapi-copy.mjs`.
+    - **Pedido real:** los tres servicios con pedidos se escanean con uno `DELIVERED` de la tienda. Antes ZAP enviaba el texto `orderId` y todo respondía 404 sin leer un pedido, también en los ciclos de H2. Al terminar se comprueba que su estado y su versión no cambiaron (`docs/testing-strategy.md` §9).
+    - En local, contra el Kong de kind y sin su límite de solicitudes: 0 High y 0 Medium en los tres, en 129 s. Los comandos respondieron 409 y las lecturas, 200 o 400. El pedido no cambió.
+    - **Hallazgos nuevos, sin corregir:** dos Low en las respuestas 200 de `order-query-service` y `tracking-service`. Faltan `X-Content-Type-Options` (10021) y `Cross-Origin-Resource-Policy` (90004). No se veían porque el escaneo no llegaba a una respuesta 200. Falta decidir qué hacer.
+  - **Guía:** [`docs/runbooks/qa-cycle-h3.md`](runbooks/qa-cycle-h3.md), con los comandos en orden, la comprobación manual de la web y los guiones de `EV-H3-01` y `EV-H3-02`.
+
+    **Tiempo añadido al ciclo.** Los de HU-01 y HU-02 están medidos en kind; el resto es una estimación:
+
+    | Paso | Tiempo |
+    |---|---|
+    | `tracking-latency.sh` | ≈ 1,5 min |
+    | `assignment-burst.sh` | ≈ 1,5 min |
+    | ZAP de `tracking-service` | ≈ 3 min |
+    | `gateway-balancer.sh` | ≈ 8 min |
+    | Borrado del NLB en `down.sh` | ≈ 2 min |
+
+  - **Sin probar hasta el ciclo:** la creación del NLB en las subredes públicas de QA, sus destinos sanos y su DNS, la lectura del balanceo entre zonas, su borrado con `down.sh` y las latencias reales.
+  - **Validación local:** `nx affected -t lint typecheck test integration-test build` en verde (tres proyectos afectados, sin `integration-test` ni `build` propios); shellcheck sin hallazgos y `test-kong-gateway.mjs` 86/86. En kind, además, `pod-recovery.sh` y `hpa-load.sh` del perfil de QA, porque usan las piezas compartidas: 0 errores en 3.345 solicitudes de los rollouts y HPA de 1 a 2 réplicas a los 221 s.
+  - **Pendiente:** el ciclo de QA y su evidencia, en una rama `docs/*`.
   - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---

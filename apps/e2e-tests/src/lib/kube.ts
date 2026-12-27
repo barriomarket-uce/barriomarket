@@ -11,6 +11,11 @@ export async function kubectl(...args: string[]): Promise<string> {
   return stdout;
 }
 
+/** kubectl get, as JSON. */
+export async function getJson<T>(...args: string[]): Promise<T> {
+  return JSON.parse(await kubectl('get', ...args, '-o', 'json')) as T;
+}
+
 export interface Pod {
   name: string;
   ready: boolean;
@@ -30,7 +35,7 @@ export function podsOf({ items }: PodList): Pod[] {
 }
 
 export async function listPods(namespace: string, selector: string): Promise<Pod[]> {
-  return podsOf(JSON.parse(await kubectl('-n', namespace, 'get', 'pods', '-l', selector, '-o', 'json')) as PodList);
+  return podsOf(await getJson<PodList>('-n', namespace, 'pods', '-l', selector));
 }
 
 /** Every replica is ready, and none of the pods of before is left, not even closing. */

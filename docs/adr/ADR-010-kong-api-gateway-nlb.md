@@ -91,11 +91,12 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - **PROD:** el Service `proxy` es `type: LoadBalancer` con las anotaciones `service.beta.kubernetes.io/aws-load-balancer-type: nlb` y `aws-load-balancer-scheme: internet-facing`; el controlador de servicios integrado de Kubernetes crea **un único NLB**, el único recurso público del clúster.
 - **Alta disponibilidad en PROD (BM-35, REQ-18):** `deploy-platform.sh --profile full` agrega `infra/helm/values/academy/kong-full.yaml` sobre `kong.yaml`:
   - `replicaCount: 2`, con `topologySpreadConstraints` por `topology.kubernetes.io/zone` (`maxSkew: 1`, `DoNotSchedule`): siempre hay un pod de Kong en cada AZ.
+  - `matchLabelKeys: [pod-template-hash]` en el reparto (BM-50), como en los servicios ([ADR-013](ADR-013-perfil-aws-academy.md)): sin él, un despliegue nuevo de Kong también cuenta los pods que va a borrar y puede dejar las dos réplicas en la misma zona.
   - `podDisruptionBudget` con `minAvailable: 1`: drenar un nodo nunca deja el gateway sin réplicas.
   - **Por qué el reparto importa con `externalTrafficPolicy: Local`:** el NLB usa el `healthCheckNodePort` del Service y marca como sanos solo los nodos que tienen un pod de Kong. Con una réplica por zona, el NLB conserva un destino sano en cada AZ, y la caída de un nodo o de una zona no deja al NLB sin destinos.
   - **Verificación en PROD (BM-25):** `aws elbv2 describe-target-health` sobre los target groups del NLB debe mostrar un destino `healthy` en `us-east-1a` y otro en `us-east-1b` (el resto `unhealthy` por diseño).
   - Con política `local`, cada réplica cuenta su propio límite, así que una IP puede llegar a ≈ 200 solicitudes/s si el NLB reparte sus conexiones entre los dos pods. La carga de REQ-08 (≈ 50 RPS) queda por debajo del límite de un solo pod y la ráfaga de `smoke.js` (300 en paralelo) lo supera en cualquier reparto.
-  - QA sigue con una réplica, sin PDB y `ClusterIP`.
+  - QA sigue con una réplica, sin PDB y `ClusterIP`. La excepción es el final del ciclo de QA: `gateway-balancer.sh` (BM-50) pone Kong como en PROD, con su NLB, para probar el paso antes de PROD. `down.sh` lo borra unos minutos después.
 - **Cierre de un pod de Kong en PROD (BM-49, REQ-18):** `kong-full.yaml` lo ajusta para que nadie se quede sin gateway.
 
   | Momento | Qué pasa al borrar un pod de Kong |

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Background port-forwards, sourced by prod-load.sh, pod-recovery.sh and hpa-load.sh.
+# Background port-forwards, sourced by the scripts that measure a cluster.
 # Requires WORK (folder of the logs), PIDS (array: the caller stops them on exit) and fail in the caller.
-# KUBE_CONTEXT is optional: without it, kubectl uses its current context.
+# pod_metrics_urls also needs APP_NAMESPACE. KUBE_CONTEXT is optional: without it, kubectl uses its current context.
 
 NEXT_PORT=18100
 
@@ -21,4 +21,17 @@ port_forward() {
   grep -q 'Forwarding from' "${WORK}/pf-${port}.log" || fail "port-forward to ${namespace}/${target} did not start."
   # shellcheck disable=SC2034 # read by the caller
   PF_PORT="$port"
+}
+
+# pod_metrics_urls <app> <path>: a port-forward to every running pod of a service, and METRICS_URLS with their
+# addresses, separated by commas.
+pod_metrics_urls() {
+  local app="$1" path="$2" pod
+  METRICS_URLS=""
+  for pod in $(kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} -n "$APP_NAMESPACE" get pods -l "app=${app}" \
+    --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}'); do
+    port_forward "$APP_NAMESPACE" "pod/${pod}" 8080
+    METRICS_URLS+="${METRICS_URLS:+,}http://localhost:${PF_PORT}${path}"
+  done
+  [[ -n "$METRICS_URLS" ]] || fail "No running pod of ${app}."
 }

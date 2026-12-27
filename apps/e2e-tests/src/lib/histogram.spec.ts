@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { histogramQuantile, parseHistogram } from './histogram.js';
+import { addHistograms, counterValue, histogramQuantile, histogramSince, parseHistogram, withMissing, type Histogram } from './histogram.js';
 
 const EXPOSITION = `# HELP dispatch_assignment_seconds Kafka record timestamp to PUBACK of the first offer
 # TYPE dispatch_assignment_seconds histogram
@@ -88,4 +88,37 @@ describe('histogramQuantile', () => {
     expect(histogramQuantile(0.99, { buckets: [{ le: Number.POSITIVE_INFINITY, count: 0 }], count: 0, sum: 0 })).toBeNaN();
     expect(() => histogramQuantile(1.5, histogram)).toThrow(RangeError);
   });
+});
+
+describe('histograms of a part of the run', () => {
+  const of = (fast: number, all: number): Histogram => ({
+    buckets: [{ le: 1, count: fast }, { le: Number.POSITIVE_INFINITY, count: all }],
+    count: all,
+    sum: all,
+  });
+
+  it('histogramSince takes away what was there before', () => {
+    expect(histogramSince(of(10, 12), of(15, 20))).toEqual(of(5, 8));
+    expect(histogramSince(undefined, of(5, 8))).toEqual(of(5, 8));
+  });
+
+  it('histogramSince refuses the counters of a pod that restarted', () => {
+    expect(histogramSince(of(10, 12), of(3, 3))).toBeUndefined();
+  });
+
+  it('addHistograms adds bucket by bucket, only with the same buckets', () => {
+    expect(addHistograms([of(1, 2), of(3, 4)])).toEqual(of(4, 6));
+    expect(addHistograms([]).count).toBe(0);
+    expect(() => addHistograms([of(1, 2), { buckets: [], count: 0, sum: 0 }])).toThrow('different buckets');
+  });
+
+  it('withMissing puts the events without an observation over every bucket', () => {
+    expect(withMissing(of(10, 10), 2)).toMatchObject({ buckets: [{ count: 10 }, { count: 12 }], count: 12 });
+  });
+});
+
+it('counterValue adds the series with the labels', () => {
+  const text = 'offers_total{outcome="accepted"} 7\noffers_total{outcome="rejected"} 2\noffers_total{outcome="rejected",pod="b"} 1\n';
+  expect(counterValue(text, 'offers_total', { outcome: 'rejected' })).toBe(3);
+  expect(counterValue(text, 'offers_total', { outcome: 'expired' })).toBe(0);
 });

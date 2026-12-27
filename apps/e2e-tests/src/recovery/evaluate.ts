@@ -131,7 +131,8 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const percent = (rate: number) => `${(rate * 100).toFixed(2)} %`;
 const nameOf = ({ kind, service }: Step) => (service === undefined ? kind : `${kind} ${service}`);
 
-export function evaluate(profile: Profile, steps: Step[], samples: Sample[], orders: Reconciliation): Verdict {
+/** With onlyGateway, the run deletes a pod of Kong and nothing else. Otherwise, every kind of step must be there. */
+export function evaluate(profile: Profile, steps: Step[], samples: Sample[], orders: Reconciliation, onlyGateway = false): Verdict {
   const reports = steps.map((step) => reportStep(step, samples));
   const problems: string[] = [];
   const oneReplica = profile === 'integration';
@@ -155,8 +156,9 @@ export function evaluate(profile: Profile, steps: Step[], samples: Sample[], ord
     }
   }
 
+  if ((onlyGateway || profile === 'full') && !steps.some(({ kind }) => kind === 'gateway')) problems.push('no gateway step');
   const totals: string[] = [];
-  for (const kind of ['delete', 'rollout'] as const) {
+  for (const kind of onlyGateway ? [] : (['delete', 'rollout'] as const)) {
     const same = reports.filter(({ step }) => step.kind === kind);
     const requests = same.reduce((sum, report) => sum + report.requests, 0);
     const errors = same.reduce((sum, report) => sum + report.errors, 0);
@@ -181,7 +183,7 @@ export function evaluate(profile: Profile, steps: Step[], samples: Sample[], ord
     return `| ${nameOf(step)} | ${requests} | ${errors} | ${types || '—'} | ${seconds(streakMs)} | ${seconds(recoveryMs)} | ${ready} |`;
   });
   const markdown = [
-    `### Pod recovery, profile ${profile} — ${{ passed: 'passed', failed: 'FAILED', invalid: 'NOT VALID' }[outcome]}`,
+    `### Pod recovery${onlyGateway ? ' of Kong' : ''}, profile ${profile} — ${{ passed: 'passed', failed: 'FAILED', invalid: 'NOT VALID' }[outcome]}`,
     '',
     '| Step | Requests | Errors | Types | Longest streak | Last error after | Replicas ready after |',
     '|---|---|---|---|---|---|---|',

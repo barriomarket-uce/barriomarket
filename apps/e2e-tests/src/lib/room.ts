@@ -13,13 +13,14 @@ export interface PodSpec {
   status?: { phase?: string };
 }
 export interface NodeItem {
-  metadata: { name: string };
+  metadata: { name: string; labels?: Record<string, string> };
   spec: { unschedulable?: boolean; taints?: { effect: string }[] };
   status: { allocatable: Required<Resources> };
 }
 
 export interface NodeRoom {
   node: string;
+  zone: string;
   cpuMillis: number;
   memoryMiB: number;
 }
@@ -60,6 +61,7 @@ export function freeRoom(nodes: NodeItem[], pods: PodSpec[]): NodeRoom[] {
         .map(requestOf);
       return {
         node: metadata.name,
+        zone: metadata.labels?.['topology.kubernetes.io/zone'] ?? '',
         cpuMillis: Math.floor(cpuMillis(status.allocatable.cpu) - used.reduce((sum, { cpu }) => sum + cpu, 0)),
         memoryMiB: Math.floor(memoryMiB(status.allocatable.memory) - used.reduce((sum, { memory }) => sum + memory, 0)),
       };
@@ -69,4 +71,10 @@ export function freeRoom(nodes: NodeItem[], pods: PodSpec[]): NodeRoom[] {
 
 export function fits(rooms: NodeRoom[], { cpu, memory }: { cpu: number; memory: number }): boolean {
   return rooms.some((room) => room.cpuMillis >= cpu && room.memoryMiB >= memory);
+}
+
+/** Zones of the nodes where the pod does not fit. With one replica per zone, each of them needs room for one more. */
+export function zonesWithoutRoom(rooms: NodeRoom[], request: { cpu: number; memory: number }): string[] {
+  const zones = [...new Set(rooms.map(({ zone }) => zone))].sort();
+  return zones.filter((zone) => !fits(rooms.filter((room) => room.zone === zone), request));
 }

@@ -4,17 +4,18 @@
 //   2. for web, order-query-service, order-command-service and tracking-service: deletes one pod, and then a
 //      rollout restart, which gives every pod another address;
 //   3. with PROFILE=full: deletes a pod of Kong, with the traffic coming through the NLB.
+// With ONLY=gateway, step 2 is left out and Kong has two replicas in any profile (gateway-balancer.sh, BM-50).
 // A step ends when its replicas are ready, the old pods are gone and SETTLE_MS passed without a failure. Then it
 // compares the orders that it sent with the ones that the API lists. LIMITS of evaluate.ts decide.
-// Environment: PROFILE, BASE_URL, GATEWAY (tunnel or balancer), KUBE_CONTEXT, COGNITO_ENDPOINT, COGNITO_CLIENT_ID,
+// Environment: PROFILE, ONLY (gateway or empty), BASE_URL, GATEWAY (tunnel or balancer), KUBE_CONTEXT, COGNITO_ENDPOINT, COGNITO_CLIENT_ID,
 // PROD_LOAD_CUSTOMER_* and PROD_LOAD_OWNER_* (never printed), RUN_ID and REPORT_DIR.
 // Exit code: 0 passed, 1 failed, 2 not valid (the port-forward failed: run it again).
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
+import { acceptedOrder, call, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
 import { listOrdersSince, required, signIn } from '../lib/gateway-session.js';
 import { isReplaced, kubectl, listPods } from '../lib/kube.js';
-import { newOrderRequest } from '../lib/order-client.js';
 import { pollUntil } from '../lib/order-query-client.js';
 import { evaluate, SERVICES, type Profile, type Step, type StepKind } from './evaluate.js';
 import { reconcile, Traffic } from './traffic.js';
@@ -26,10 +27,11 @@ const MAX_SETTLE_MS = 60_000;
 const READY_TIMEOUT_MS = 240_000;
 /** The clients may keep the address of a zone without Kong for the 60 s of the DNS record. */
 const GATEWAY_MIN_MS = 90_000;
+/** It is only deleted behind a balancer, where it always has two (kong-full.yaml). */
+const GATEWAY_REPLICAS = 2;
 const POOL_SIZE = 10;
 const CENTER = { lat: area.centerLat, lon: area.centerLon };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (text: string) => console.log(`[recovery] ${text}`);
 
 interface ListedOrder {
@@ -37,28 +39,13 @@ interface ListedOrder {
   lines: { productId: string }[];
 }
 
-function newOrder(productId: string): unknown {
-  const order = newOrderRequest(CENTER, CENTER);
-  return { ...order, lines: [{ productId, name: 'Seco de pollo', unitPrice: 4.5, quantity: 1 }] };
-}
-
-/** One request of the preparation: any answer other than the expected one ends the run before a change. */
-async function call(path: string, token: string, expected: number, body?: unknown): Promise<Record<string, unknown>> {
-  const response = await fetch(`${required('BASE_URL')}${path}`, {
-    method: expected === 200 ? 'GET' : 'POST',
-    headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  if (response.status !== expected) throw new Error(`${path} returned ${response.status}, expected ${expected}`);
-  return text === '' ? {} : (JSON.parse(text) as Record<string, unknown>);
-}
+const newOrder = (productId: string) => orderOf(productId, CENTER, CENTER);
 
 /** The orders that the traffic reads, and one that courier-sim delivered, for the route. */
-async function prepare(customer: string, owner: string) {
+async function prepare({ customer, owner }: Tokens) {
   const create = async () => String((await call('/api/v1/orders', customer, 201, newOrder('REC-SETUP')))['orderId']);
-  const trackedOrder = await create();
-  for (const step of ['payment-confirmation', 'acceptance', 'ready']) await call(`/api/v1/orders/${trackedOrder}/${step}`, owner, 204);
+  const trackedOrder = await acceptedOrder({ customer, owner }, newOrder('REC-SETUP'));
+  await call(`/api/v1/orders/${trackedOrder}/ready`, owner, 204);
   const pool: string[] = [];
   for (let i = 0; i < POOL_SIZE; i += 1) pool.push(await create());
   const read = (id: string) => call(`/api/v1/orders/${id}`, customer, 200).catch(() => ({}) as Record<string, unknown>);
@@ -96,11 +83,12 @@ async function change(kind: StepKind, service: string, traffic: Traffic, replica
 
 async function main(): Promise<number> {
   const profile = required('PROFILE') as Profile;
+  const onlyGateway = process.env['ONLY'] === 'gateway';
   const replicas = profile === 'full' ? 2 : 1;
   const baseUrl = required('BASE_URL');
   const customerToken = await signIn(required('PROD_LOAD_CUSTOMER_USERNAME'), required('PROD_LOAD_CUSTOMER_PASSWORD'));
   const owner = await signIn(required('PROD_LOAD_OWNER_USERNAME'), required('PROD_LOAD_OWNER_PASSWORD'));
-  const { pool, trackedOrder, createdAt } = await prepare(customerToken, owner);
+  const { pool, trackedOrder, createdAt } = await prepare({ customer: customerToken, owner });
   const traffic = new Traffic({
     baseUrl,
     customerToken,
@@ -117,11 +105,11 @@ async function main(): Promise<number> {
     log(`Baseline of ${BASELINE_MS / 1000} s against ${baseUrl}`);
     await sleep(BASELINE_MS);
     steps.push({ kind: 'baseline', startedAt: 0, readyAt: 0, endedAt: traffic.now() });
-    for (const service of SERVICES) {
+    for (const service of onlyGateway ? [] : SERVICES) {
       steps.push(await change('delete', service, traffic, replicas));
       steps.push(await change('rollout', service, traffic, replicas));
     }
-    if (profile === 'full') steps.push(await change('gateway', 'kong', traffic, replicas));
+    if (onlyGateway || profile === 'full') steps.push(await change('gateway', 'kong', traffic, GATEWAY_REPLICAS));
   } finally {
     await traffic.stop();
   }
@@ -133,7 +121,7 @@ async function main(): Promise<number> {
   };
   const orders = await pollUntil(compare, ({ lost }) => lost.length === 0, { timeoutMs: 60_000, intervalMs: 3000 });
 
-  const verdict = evaluate(profile, steps, traffic.samples, orders);
+  const verdict = evaluate(profile, steps, traffic.samples, orders, onlyGateway);
   console.log(`\n${verdict.markdown}`);
   const directory = required('REPORT_DIR');
   writeFileSync(join(directory, 'pod-recovery.md'), `${verdict.markdown}\n`);

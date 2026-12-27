@@ -1,0 +1,18 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "zap-config",
+  "projectType": "library",
+  "sourceRoot": "infra/zap",
+  "tags": ["scope:edge", "type:lib", "lang:ts"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "{workspaceRoot}/scripts/academy/zap-scan.sh", "{workspaceRoot}/apps/*/openapi.yaml"],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "node --test infra/zap/openapi-copy.test.mjs infra/zap/delivered-order.test.mjs"
+      }
+    }
+  }
+}
