@@ -4,12 +4,12 @@ import styles from './button.module.css';
 
 const names = (...classes: (string | false | undefined)[]) => classes.filter(Boolean).join(' ');
 
-type Tone = 'primary' | 'secondary' | 'neutral' | 'danger' | 'danger-outline';
+type Tone = 'primary' | 'secondary' | 'neutral' | 'danger' | 'danger-outline' | 'on-brand' | 'on-brand-outline';
 
-/** md is the size inside cards and dialogs; lg, the main action of a screen. */
+/** sm is the size inside rows; md, inside cards and dialogs; lg, the main action of a screen. */
 interface Look {
   tone?: Tone;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
 }
 
 const look = ({ tone = 'primary', size = 'lg' }: Look) => names(styles.button, styles[tone], styles[size]);

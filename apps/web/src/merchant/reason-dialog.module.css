@@ -1,0 +1,47 @@
+.options,
+.products {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.option,
+.product {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.option {
+  min-height: 52px;
+  border-bottom: 1px solid var(--border-default);
+  font-weight: 700;
+}
+
+.products {
+  max-height: 220px;
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: var(--bg-surface-alt);
+  overflow-y: auto;
+}
+
+.product {
+  min-height: var(--size-touch-min);
+}
+
+.mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--brand-primary);
+  cursor: inherit;
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

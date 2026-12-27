@@ -23,6 +23,14 @@
   font-size: 15px;
 }
 
+/* On a phone, at least 44 px to touch */
+.sm {
+  height: var(--size-touch-min);
+  padding: 0 14px;
+  border-radius: var(--radius-input);
+  font-size: 14px;
+}
+
 .primary {
   background: var(--brand-primary);
   color: var(--text-on-brand);
@@ -56,6 +64,18 @@
   color: var(--feedback-danger);
 }
 
+/* On a background with the colour of the brand */
+.on-brand {
+  background: var(--bg-surface);
+  color: var(--text-link);
+}
+
+.on-brand-outline {
+  border: 2px solid currentColor;
+  background: none;
+  color: var(--text-on-brand);
+}
+
 .button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -84,6 +104,12 @@
 
 .link:hover {
   text-decoration: underline;
+}
+
+@media (min-width: 1024px) {
+  .sm {
+    height: 36px;
+  }
 }
 
 .spinner {

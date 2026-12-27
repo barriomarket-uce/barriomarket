@@ -10,6 +10,10 @@ interface ModalProps {
   title: string;
   /** Something above the title, up to the edges */
   picture?: ReactNode;
+  /** Next to the title */
+  badge?: ReactNode;
+  /** Always visible, at the bottom */
+  footer?: ReactNode;
   children: ReactNode;
   onClose: () => void;
 }
@@ -18,7 +22,7 @@ interface ModalProps {
  * It is open while it is mounted. The browser keeps the focus inside, closes it with Escape and gives the
  * focus back to where it was.
  */
-export function Modal({ variant, title, picture, children, onClose }: ModalProps) {
+export function Modal({ variant, title, picture, badge, footer, children, onClose }: ModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const close = useEffectEvent(onClose);
@@ -47,9 +51,18 @@ export function Modal({ variant, title, picture, children, onClose }: ModalProps
       <div className={styles.box}>
         {picture}
         <div className={styles.content}>
-          <h2 id={titleId} className={styles.title}>
-            {title}
-          </h2>
+          {badge ? (
+            <div className={styles.head}>
+              <h2 id={titleId} className={styles.title}>
+                {title}
+              </h2>
+              {badge}
+            </div>
+          ) : (
+            <h2 id={titleId} className={styles.title}>
+              {title}
+            </h2>
+          )}
           {children}
         </div>
         {variant === 'sheet' && (
@@ -57,6 +70,7 @@ export function Modal({ variant, title, picture, children, onClose }: ModalProps
             <Icon name="close" size={22} />
           </button>
         )}
+        {footer && <div className={styles.footer}>{footer}</div>}
       </div>
     </dialog>
   );

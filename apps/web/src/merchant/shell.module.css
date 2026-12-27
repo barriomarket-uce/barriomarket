@@ -1,0 +1,168 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding-bottom: var(--size-bottomnav-mobile);
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-surface);
+}
+
+.store {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.names,
+.user {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.user {
+  align-items: flex-end;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.small {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.navigation {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  height: var(--size-bottomnav-mobile);
+  padding-bottom: 8px;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-surface);
+}
+
+.item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 64px;
+  min-height: 56px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.item[aria-current] {
+  color: var(--text-link);
+}
+
+.count {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--feedback-danger);
+  color: var(--bg-surface);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+@media (min-width: 1024px) {
+  .shell {
+    flex-direction: row;
+    padding-bottom: 0;
+  }
+
+  .side {
+    position: sticky;
+    top: 0;
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 18px;
+    width: var(--size-sidebar-desktop);
+    height: 100dvh;
+    padding: 22px 14px;
+    border-right: 1px solid var(--border-default);
+    border-bottom: 0;
+    overflow-y: auto;
+  }
+
+  .store {
+    padding: 0 8px;
+  }
+
+  .navigation {
+    position: static;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 4px;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  /* The user is after the routes on the screen, and before the way out */
+  .user {
+    position: absolute;
+    right: 14px;
+    bottom: 72px;
+    left: 14px;
+    align-items: flex-start;
+    padding: 12px;
+    border-radius: var(--radius-card);
+    background: var(--bg-surface-alt);
+  }
+
+  .item {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: var(--radius-input);
+    font-size: 14px;
+  }
+
+  .item[aria-current] {
+    background: var(--brand-soft);
+    color: var(--brand-soft-text);
+  }
+
+  .out {
+    margin-top: auto;
+  }
+
+  .count {
+    position: static;
+    margin-left: auto;
+  }
+}

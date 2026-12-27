@@ -4,7 +4,6 @@ import { describe, expect, test, vi } from 'vitest';
 import { NetworkError } from '../api/errors';
 import { CognitoError } from '../session/cognito';
 import { DeniedScreen } from './denied-screen';
-import { SessionScreen } from './session-screen';
 import { SignInScreen } from './sign-in-screen';
 import { SplashScreen } from './splash-screen';
 import { UnavailableScreen } from './unavailable-screen';
@@ -104,11 +103,4 @@ describe('SHR-08', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
     expect(onSignOut).toHaveBeenCalledOnce();
   });
-});
-
-test('the first screen of a zone has only the session and the way out', () => {
-  render(<SessionScreen user={{ username: 'demo-staff', roles: ['TENANT_STAFF'] }} onSignOut={vi.fn()} />);
-  expect(screen.getByRole('main')).toHaveTextContent('demo-staff');
-  expect(screen.getByRole('main')).toHaveTextContent('personal de comercio');
-  expect(screen.getAllByRole('button')).toHaveLength(1);
 });
