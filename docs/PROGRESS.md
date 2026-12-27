@@ -739,6 +739,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
     - `nx affected -t lint typecheck test integration-test build` en verde (solo `web`); 360 pruebas unitarias.
     - E2E de los servicios: 10/10. Playwright por Kong: 123/123 en 3,9 min, sin ningún 429.
     - En la primera pasada completa falló la prueba del historial: abría la lista antes de que el modelo de lectura tuviera los pedidos recién creados. Se corrigió solo la prueba, que ahora espera.
+    - E2E Tests en CI (`workflow_dispatch`, run 52037673513): servicios 10/10 y web 123/123. El paso de la web pasa de 2 min 29 s a 3 min 31 s.
   - **Capturas:** `docs/evidence/BM-43/`.
   - **Pendiente:** el ciclo de QA (BM-50).
   - **UX:** cambian las filas MER-02, MER-03, MER-04, MER-07 y CUS-12, sin cambio de estado. Total: 8 cubiertas, 65 incompletas y 11 en conflicto.
