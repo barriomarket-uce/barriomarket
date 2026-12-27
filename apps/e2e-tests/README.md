@@ -22,9 +22,17 @@ for `qa → main` (`.github/workflows/e2e-tests.yml` and `load-tests.yml`); see
 | `e2e` | E2E cases (`e2e/*.e2e.ts`); JUnit report in `reports/e2e-junit.xml` | yes |
 | `load-verify` | checks the dispatch and projection side of a k6 run (`src/load/verify-dispatch.ts`) | yes |
 
-`src/recovery` (pods deleted and rolled out with traffic) and `src/hpa` (the HPA under write load) have no target: they
-change a cluster, so only `scripts/academy/pod-recovery.sh` and `scripts/academy/hpa-load.sh` run them, after they check
-which cluster it is. Their limits are in the `evaluate.ts` of each folder. `deploy/kind` has a local cluster to try them.
+These folders have no target: they act on a cluster, so only their script of `scripts/academy` runs them, after it checks
+which cluster it is.
+
+| Folder | Script | What it measures |
+|---|---|---|
+| `src/recovery` | `pod-recovery.sh`, `gateway-balancer.sh` | Pods deleted and rolled out with traffic |
+| `src/hpa` | `hpa-load.sh` | The HPA under write load |
+| `src/tracking` | `tracking-latency.sh` | From the position of the courier to the client (HU-02) |
+| `src/burst` | `assignment-burst.sh` | Many orders ready at once (HU-01) |
+
+Their limits are in the `evaluate.ts` of each folder. `deploy/kind` has a local cluster to try them.
 
 `e2e` and `load-verify` are not part of the `affected` CI job (it runs `lint test integration-test
 build` only). Neither target starts the stack or the simulator: they expect them running.
