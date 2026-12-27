@@ -43,5 +43,4 @@ with the same health check (HTTP every 10 s, two answers to change the state).
   the step runs and how Kong closes.
 - The Cluster Autoscaler, RDS and Cognito.
 - The CPU of a t3.medium and the memory of its nodes: the nodes of kind see the whole computer. A rate that scales here
-  may not be the one that scales there. A write takes less CPU on a desktop, so `hpa-load.sh` needs a lower request to
-  scale here: `--chart-args "--set resources.requests.cpu=75m"`. Never change it in the values of AWS Academy.
+  may not be the one that scales there.
