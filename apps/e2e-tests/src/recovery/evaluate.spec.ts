@@ -59,6 +59,22 @@ describe('evaluate', () => {
     expect(evaluate(profile, steps, traffic(steps), ORDERS)).toMatchObject({ outcome: 'passed', problems: [] });
   });
 
+  it('with only the gateway, asks for that step and for no other', () => {
+    const steps = stepsOf('full').filter(({ kind }) => kind === 'baseline' || kind === 'gateway');
+    expect(evaluate('integration', steps, traffic(steps), ORDERS, true)).toMatchObject({ outcome: 'passed', problems: [] });
+    expect(evaluate('integration', steps, traffic(steps), ORDERS).problems).toEqual(['no delete step', 'no rollout step']);
+    const baseline = steps.slice(0, 1);
+    expect(evaluate('integration', baseline, traffic(baseline), ORDERS, true).problems).toEqual(['no gateway step']);
+  });
+
+  it('with only the gateway, keeps the limits of Kong', () => {
+    const steps = stepsOf('full').filter(({ kind }) => kind === 'baseline' || kind === 'gateway');
+    const from = stepAt(steps, 'gateway', 'kong');
+    const { outcome, problems } = evaluate('integration', steps, traffic(steps, failuresFrom('web', from, 30)), ORDERS, true);
+    expect(outcome).toBe('failed');
+    expect(problems).toEqual(['gateway kong: errors in a row for 3.0 s (limit < 1.0 s)', 'gateway kong: 1.25 % of errors (limit 1.00 %)']);
+  });
+
   it('takes the 0.1 % over the sum of the steps of a kind, not of each one', () => {
     const steps = stepsOf('full');
     // 9,600 requests in the four deletions: 9 errors pass, although they are 0.37 % of their step
@@ -119,6 +135,6 @@ describe('evaluate', () => {
   });
 
   it('fails without orders or without steps', () => {
-    expect(evaluate('full', [], [], { ...ORDERS, accepted: 0 }).problems).toEqual(['no delete step', 'no rollout step', 'no order was accepted']);
+    expect(evaluate('full', [], [], { ...ORDERS, accepted: 0 }).problems).toEqual(['no gateway step', 'no delete step', 'no rollout step', 'no order was accepted']);
   });
 });

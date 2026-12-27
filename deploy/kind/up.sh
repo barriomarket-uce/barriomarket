@@ -61,8 +61,9 @@ export KUBECONFIG="$KIND_KUBECONFIG"
 mkdir -p "$KIND_HOME"
 kube() { kubectl --context "$KIND_CONTEXT" "$@"; }
 helmk() { helm --kube-context "$KIND_CONTEXT" "$@"; }
-# The same versions as in AWS, read from their only source
-pinned() { sed -n "s/^$1=\"\([^\"]*\)\".*/\1/p" scripts/academy/deploy-platform.sh; }
+# The same versions as in AWS
+# shellcheck source=scripts/academy/lib/pinned.sh
+source "${ROOT}/scripts/academy/lib/pinned.sh"
 
 # --- 1. Docker Compose ---------------------------------------------------------------
 COMPOSE=(docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web)
@@ -165,24 +166,10 @@ done
 for service in "${SERVICES[@]}"; do kube -n bm-apps rollout status "deploy/${service}" --timeout=300s; done
 
 # --- 5. Balancer ------------------------------------------------------------------------
-docker rm -f "$KIND_BALANCER" >/dev/null 2>&1 || true
 if [[ "$PROFILE" == "full" ]]; then
-  service_port() { kube -n bm-edge get svc kong-kong-proxy -o "jsonpath=$1"; }
-  proxy_port="$(service_port '{.spec.ports[?(@.port==80)].nodePort}')"
-  health_port="$(service_port '{.spec.healthCheckNodePort}')"
-  # As the target groups of the NLB: HTTP to the health port every 10 s, 2 answers to change the state
-  {
-    printf 'defaults\n  mode tcp\n  timeout connect 5s\n  timeout client 350s\n  timeout server 350s\n'
-    printf 'listen kong\n  bind :8080\n  option httpchk GET /healthz\n  default-server inter 10s fall 2 rise 2\n'
-    for node in $("$KIND" get nodes --name "$KIND_CLUSTER" | grep worker | sort); do
-      printf '  server %s %s:%s check port %s\n' "$node" "$node" "$proxy_port" "$health_port"
-    done
-  } >"${KIND_HOME}/haproxy.cfg"
-  config="${KIND_HOME}/haproxy.cfg"
-  command -v cygpath >/dev/null 2>&1 && config="$(cygpath -m "$config")"
-  MSYS_NO_PATHCONV=1 docker run -d --name "$KIND_BALANCER" --network "$NETWORK" -p "${KIND_BALANCER_PORT}:8080" \
-    -v "${config}:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.4-alpine >/dev/null
-  log "Balancer on http://localhost:${KIND_BALANCER_PORT}."
+  bash "${HERE}/balancer.sh"
+else
+  docker rm -f "$KIND_BALANCER" >/dev/null 2>&1 || true
 fi
 kube -n bm-apps get pods -o wide
 log "[OK] Local cluster ready (profile ${PROFILE}). To look at it: export KUBECONFIG=${KIND_KUBECONFIG}"
