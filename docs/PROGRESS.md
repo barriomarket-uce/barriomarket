@@ -809,9 +809,10 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Balanceador de PROD en QA (`gateway-balancer.sh`, §14):** Kong con 2 réplicas y NLB al final del ciclo, y solo el paso de Kong de `pod-recovery.sh`. En kind, con HAProxy: 0 errores en 2.570 y 2.564 solicitudes al borrar un pod de Kong, y ningún pedido perdido.
     - `lib/target.sh` separa la vía de entrada del perfil. La comprobación previa sigue siendo estricta: 2 réplicas a Kong y 1 al resto.
     - **Cambio en Kong de PROD:** `matchLabelKeys` en `kong-full.yaml`. Sin él, un despliegue nuevo podía dejar las dos réplicas en la misma zona (ADR-010). El script lo comprueba.
-  - **OWASP ZAP:** `tracking-service` se suma al escaneo. Su OpenAPI escribe `servers` en otro orden y el script no lo reconocía; el cambio está en `infra/zap/server-url.mjs`, con pruebas para las 4 APIs. El WebSocket queda fuera.
-    - En local, contra el Kong de kind: 0 High, 0 Medium y 1 Low (tipo de contenido de las páginas de la web), en 32 s.
-    - **Límite del escaneo, también en los ciclos anteriores:** ZAP usa el texto `orderId` como identificador, así que las rutas con un pedido responden 404 sin leerlo (`docs/testing-strategy.md` §9).
+  - **OWASP ZAP:** `tracking-service` se suma al escaneo; su WebSocket queda fuera. La copia del OpenAPI la escribe `infra/zap/openapi-copy.mjs`.
+    - **Pedido real:** los tres servicios con pedidos se escanean con uno `DELIVERED` de la tienda. Antes ZAP enviaba el texto `orderId` y todo respondía 404 sin leer un pedido, también en los ciclos de H2. Al terminar se comprueba que su estado y su versión no cambiaron (`docs/testing-strategy.md` §9).
+    - En local, contra el Kong de kind y sin su límite de solicitudes: 0 High y 0 Medium en los tres, en 129 s. Los comandos respondieron 409 y las lecturas, 200 o 400. El pedido no cambió.
+    - **Hallazgos nuevos, sin corregir:** dos Low en las respuestas 200 de `order-query-service` y `tracking-service`. Faltan `X-Content-Type-Options` (10021) y `Cross-Origin-Resource-Policy` (90004). No se veían porque el escaneo no llegaba a una respuesta 200. Falta decidir qué hacer.
   - **Guía:** [`docs/runbooks/qa-cycle-h3.md`](runbooks/qa-cycle-h3.md), con los comandos en orden, la comprobación manual de la web y los guiones de `EV-H3-01` y `EV-H3-02`.
 
     **Tiempo añadido al ciclo.** Los de HU-01 y HU-02 están medidos en kind; el resto es una estimación:
