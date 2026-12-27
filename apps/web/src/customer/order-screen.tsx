@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Cancellation } from '../orders/cancellation';
+import { customerCancellation } from '../orders/customer-cancellation';
 import { isCancellableByCustomer, statusView } from '../orders/order-status';
 import { OrderWatcher } from '../orders/order-watcher';
 import { useObservable } from '../state/use-observable';
@@ -24,7 +24,7 @@ export function OrderScreen({ id, detail = false }: { id: string; detail?: boole
   const { orders } = useCustomer();
   const [{ watcher, cancellation }] = useState(() => {
     const watcher = new OrderWatcher((signal) => orders.get(id, signal));
-    const cancellation = new Cancellation(
+    const cancellation = customerCancellation(
       (reason) => orders.cancel(id, reason),
       () => watcher.refresh(),
     );

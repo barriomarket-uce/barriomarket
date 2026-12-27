@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { HttpError, NetworkError, SessionEndedError } from '../api/errors';
-import { Cancellation, DEFAULT_REASON } from './cancellation';
+import { customerCancellation, DEFAULT_REASON } from './customer-cancellation';
+import type { OrderAction } from './order-action';
 import type { Order } from './order';
 import { OrderWatcher, type WatchState } from './order-watcher';
 import { anOrder } from './testing';
@@ -181,12 +182,12 @@ describe('cancellation', () => {
   const cancelled = anOrder({ status: 'CANCELLED', version: 2 });
   let send: ReturnType<typeof vi.fn<(reason: string) => Promise<void>>>;
   let again: ReturnType<typeof vi.fn<() => Promise<Order | undefined>>>;
-  let cancellation: Cancellation;
+  let cancellation: OrderAction;
 
   beforeEach(() => {
     send = vi.fn(async () => undefined);
     again = vi.fn(async () => paid);
-    cancellation = new Cancellation(send, again);
+    cancellation = customerCancellation(send, again);
   });
 
   test('204: says that it is cancelling until the read side shows it', async () => {
@@ -207,7 +208,7 @@ describe('cancellation', () => {
     await wait(100);
     expect(cancellation.getState()).toEqual({ step: 'sending' });
     await wait(300);
-    expect(cancellation.getState()).toEqual({ step: 'failed', reason: 'accepted' });
+    expect(cancellation.getState()).toEqual({ step: 'failed', reason: 'changed' });
   });
 
   test('409 with an order that can still be cancelled lets the user try again', async () => {

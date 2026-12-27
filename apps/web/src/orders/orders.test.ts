@@ -61,7 +61,12 @@ describe('status map', () => {
     expect(preparationText({ status, dispatchFailed })).toBe(text);
   });
 
-  test.each(['PREPARING', 'SOMETHING_NEW', 'constructor'])('%s, which this version does not know', (status) => {
+  test('PREPARING, which the read side does not give yet', () => {
+    expect(statusView('PREPARING')).toMatchObject({ label: 'Preparando', phase: 'active' });
+    expect(deliveryStep('PREPARING')).toBeUndefined();
+  });
+
+  test.each(['SOMETHING_NEW', 'constructor'])('%s, which this version does not know', (status) => {
     expect(statusView(status)).toMatchObject({ label: 'En proceso', phase: 'active' });
     expect(deliveryStep(status)).toBeUndefined();
   });
@@ -95,9 +100,30 @@ describe('API', () => {
 
   test('gives the cursor back as it came', async () => {
     const { request, api } = answering(() => Response.json({ items: [orderJson()], nextCursor: null }));
-    expect(await api.list('a+b/=&c')).toEqual({ orders: [expect.objectContaining({ id: ORDER_ID })], nextCursor: undefined });
+    expect(await api.list({ cursor: 'a+b/=&c' })).toEqual({ orders: [expect.objectContaining({ id: ORDER_ID })], nextCursor: undefined });
     expect(new URL(request.mock.calls[0]?.[0] ?? '', 'http://x').searchParams.get('cursor')).toBe('a+b/=&c');
   });
+});
+
+test('the store: filters, and one address per action', async () => {
+  const request = vi.fn<(path: string, init?: { body?: string }) => Promise<Response>>(async () => Response.json({ items: [] }));
+  const api = new OrdersApi({ request });
+  await api.list({ status: 'PAID', from: new Date('2026-12-26T05:00:00Z'), limit: 100 });
+  await api.list();
+  request.mockImplementation(async () => new Response(null, { status: 204 }));
+  await api.confirmPayment(ORDER_ID);
+  await api.accept(ORDER_ID);
+  await api.markReady(ORDER_ID);
+  await api.reject(ORDER_ID, 'Mucha demanda');
+  const order = `/api/v1/orders/${ORDER_ID}`;
+  expect(request.mock.calls.map(([path, init]) => [path, init?.body])).toEqual([
+    ['/api/v1/orders?status=PAID&from=2026-12-26T05%3A00%3A00.000Z&limit=100', undefined],
+    ['/api/v1/orders', undefined],
+    [`${order}/payment-confirmation`, undefined],
+    [`${order}/acceptance`, undefined],
+    [`${order}/ready`, undefined],
+    [`${order}/rejection`, '{"reason":"Mucha demanda"}'],
+  ]);
 });
 
 describe('list', () => {
@@ -127,6 +153,22 @@ describe('list', () => {
     await list.refresh();
     expect(ids(list)).toEqual(['order-40', 'order-39']);
     expect(list.getState().nextCursor).toBe('c3');
+  });
+
+  test('starting again drops what no longer matches, and takes the orders read somewhere else', async () => {
+    const pages = vi.fn<(cursor?: string) => Promise<{ orders: Order[]; nextCursor?: string }>>();
+    const list = new OrderList(pages);
+    pages.mockResolvedValueOnce({ orders: [at(3), at(2)], nextCursor: 'c1' }).mockResolvedValueOnce({ orders: [at(1)] });
+    await list.refresh();
+    await list.more();
+    list.apply(at(2, { status: 'PAID', version: 1 }));
+    list.apply(at(9));
+    expect(list.getState().orders.map(({ status }) => status)).toEqual(['CREATED', 'PAID', 'CREATED']);
+    // The read side of this page is behind what was already read
+    pages.mockResolvedValueOnce({ orders: [at(4), at(2)], nextCursor: 'c2' });
+    await list.reload();
+    expect(ids(list)).toEqual(['order-4', 'order-2']);
+    expect(list.getState()).toMatchObject({ nextCursor: 'c2', orders: [{ status: 'CREATED' }, { status: 'PAID' }] });
   });
 
   test('a failure keeps what is shown', async () => {

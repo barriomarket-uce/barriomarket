@@ -1,23 +1,27 @@
 'use client';
 
 import { useState } from 'react';
-import { type Cancellation, CANCELLATION_REASONS, type CancellationFailure } from '../orders/cancellation';
+import { CANCELLATION_REASONS } from '../orders/customer-cancellation';
+import type { ActionFailure, OrderAction } from '../orders/order-action';
 import { useObservable } from '../state/use-observable';
 import { Banner } from '../ui/banner';
 import { Button } from '../ui/button';
+import styles from '../ui/dialog.module.css';
 import { Modal } from '../ui/modal';
-import styles from './dialog.module.css';
 
-export const CANCELLATION_MESSAGES: Record<CancellationFailure, string> = {
-  accepted: 'La tienda ya aceptó tu pedido y no se puede cancelar.',
+export const CANCELLATION_MESSAGES: Record<ActionFailure, string> = {
+  changed: 'La tienda ya aceptó tu pedido y no se puede cancelar.',
+  'trip-started': 'Tu pedido ya está en camino y no se puede cancelar.',
   conflict: 'Tu pedido cambió mientras lo cancelabas. Todavía puedes cancelarlo: vuelve a intentar.',
   unknown: 'No tuvimos respuesta y tu pedido sigue activo. Puedes volver a intentar.',
   unchecked: 'No sabemos si tu pedido se canceló. Vamos a revisarlo antes de volver a intentar.',
+  unavailable: 'No pudimos cancelar tu pedido y sigue activo. Vuelve a intentar en unos segundos.',
+  forbidden: 'Tu cuenta no puede cancelar este pedido.',
   refused: 'No pudimos cancelar tu pedido. Espera un momento y vuelve a intentar.',
 };
 
 interface CancelDialogProps {
-  cancellation: Cancellation;
+  cancellation: OrderAction;
   /** False when the store accepted while the dialog was open */
   cancellable: boolean;
   onClose: () => void;
@@ -28,11 +32,12 @@ export function CancelDialog({ cancellation, cancellable, onClose }: CancelDialo
   const state = useObservable(cancellation);
   const [reason, setReason] = useState<string>();
   const busy = state.step === 'sending';
-  const failure = !cancellable && !busy ? 'accepted' : state.step === 'failed' ? state.reason : undefined;
+  const failure = !cancellable && !busy ? 'changed' : state.step === 'failed' ? state.reason : undefined;
+  const isTooEarly = state.step === 'failed' && state.waiting;
 
   return (
     <Modal variant="dialog" title="¿Cancelar tu pedido?" onClose={onClose}>
-      {failure !== 'accepted' && (
+      {failure !== 'changed' && (
         <>
           <p className={styles.text}>Puedes cancelarlo mientras la tienda no lo acepte.</p>
           <fieldset className={styles.reasons} disabled={busy}>
@@ -60,8 +65,8 @@ export function CancelDialog({ cancellation, cancellable, onClose }: CancelDialo
         <Button size="md" tone="neutral" wide onClick={onClose}>
           Volver
         </Button>
-        {failure !== 'accepted' && (
-          <Button size="md" tone="danger" wide busy={busy} onClick={() => void cancellation.confirm(reason)}>
+        {failure !== 'changed' && (
+          <Button size="md" tone="danger" wide busy={busy} disabled={isTooEarly} onClick={() => void cancellation.confirm(reason)}>
             {failure === 'unchecked' ? 'Revisar' : 'Cancelar pedido'}
           </Button>
         )}

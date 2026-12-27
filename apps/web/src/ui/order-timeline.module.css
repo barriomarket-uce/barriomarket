@@ -1,0 +1,24 @@
+.moments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.time {
+  width: 44px;
+  font-weight: 700;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--feedback-success);
+}

@@ -1,20 +1,21 @@
 import Link from '../ui/link';
 import type { ReactNode } from 'react';
-import { MOMENTS, type Order, shortNumber } from '../orders/order';
-import { deliveryStep, MOMENT_NAMES, statusView } from '../orders/order-status';
+import { type Order, shortNumber } from '../orders/order';
+import { deliveryStep, statusView } from '../orders/order-status';
 import { STORE } from '../shop/catalog';
 import { Banner } from '../ui/banner';
 import { formatDay, formatTime } from '../ui/dates';
 import { Icon } from '../ui/icon';
+import { OrderAmounts } from '../ui/order-amounts';
+import { OrderTimeline } from '../ui/order-timeline';
 import { StatusChip } from '../ui/status-chip';
+import { StoreLogo } from '../ui/store-brand';
 import { TopBar } from '../ui/top-bar';
 import { DeliveredRoute } from './delivered-route';
-import { OrderAmounts } from './order-amounts';
 import styles from './order-detail.module.css';
 import page from './page.module.css';
 import { orderPath, ORDERS_PATH, SHOP_PATH } from './paths';
 import { RepeatButton } from './repeat-button';
-import { StoreLogo } from './store-brand';
 
 /** CUS-15: once the order is over, and before that when the user asks for it from the map. */
 export function OrderDetail({ order, notices }: { order: Order; notices: ReactNode }) {
@@ -54,21 +55,7 @@ export function OrderDetail({ order, notices }: { order: Order; notices: ReactNo
           <h2 id="historia" className={page.overline}>
             Qué pasó
           </h2>
-          <ol className={styles.moments}>
-            {MOMENTS.map((moment) => {
-              const date = order.dates[moment];
-              if (!date) return null;
-              return (
-                <li key={moment} className={styles.moment}>
-                  <time className={styles.time} dateTime={date.toISOString()}>
-                    {formatTime(date)}
-                  </time>
-                  <span className={styles.dot} aria-hidden="true" />
-                  {MOMENT_NAMES[moment]}
-                </li>
-              );
-            })}
-          </ol>
+          <OrderTimeline order={order} />
         </section>
         <div className={styles.action}>
           <RepeatButton order={order} />

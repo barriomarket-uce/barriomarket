@@ -22,6 +22,16 @@ export interface OrderPage {
   nextCursor?: string;
 }
 
+export interface OrderFilter {
+  /** Only one: the API takes no list */
+  status?: string;
+  /** Created at this moment or later */
+  from?: Date;
+  /** Orders per page, 100 at most */
+  limit?: number;
+  cursor?: string;
+}
+
 /** The orders of the user: writes in order-command-service, reads in order-query-service, both behind Kong. */
 export class OrdersApi {
   constructor(private readonly api: Pick<ApiClient, 'request'>) {}
@@ -43,13 +53,36 @@ export class OrdersApi {
     await this.post(`/api/v1/orders/${orderId}/cancellation`, { reason });
   }
 
+  /** The payment of the demonstration: payment-service does not exist. */
+  async confirmPayment(orderId: string): Promise<void> {
+    await this.post(`/api/v1/orders/${orderId}/payment-confirmation`);
+  }
+
+  async accept(orderId: string): Promise<void> {
+    await this.post(`/api/v1/orders/${orderId}/acceptance`);
+  }
+
+  async reject(orderId: string, reason: string): Promise<void> {
+    await this.post(`/api/v1/orders/${orderId}/rejection`, { reason });
+  }
+
+  async markReady(orderId: string): Promise<void> {
+    await this.post(`/api/v1/orders/${orderId}/ready`);
+  }
+
   async get(orderId: string, signal: AbortSignal): Promise<Order> {
     return parseOrder(await this.read(`/api/v1/orders/${orderId}`, signal));
   }
 
-  async list(cursor?: string, signal?: AbortSignal): Promise<OrderPage> {
-    const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`;
-    const body = (await this.read(`/api/v1/orders${query}`, signal)) as { items?: unknown; nextCursor?: unknown } | undefined;
+  /** Newest first. */
+  async list({ status, from, limit, cursor }: OrderFilter = {}, signal?: AbortSignal): Promise<OrderPage> {
+    const query = new URLSearchParams({
+      ...(status && { status }),
+      ...(from && { from: from.toISOString() }),
+      ...(limit && { limit: String(limit) }),
+      ...(cursor && { cursor }),
+    });
+    const body = (await this.read(`/api/v1/orders${query.size > 0 ? `?${query}` : ''}`, signal)) as { items?: unknown; nextCursor?: unknown } | undefined;
     if (!Array.isArray(body?.items)) throw new InvalidOrderError('Not a page of orders');
     return {
       orders: body.items.map(parseOrder),
@@ -57,11 +90,10 @@ export class OrdersApi {
     };
   }
 
-  private post(path: string, body: unknown): Promise<Response> {
+  private post(path: string, body?: unknown): Promise<Response> {
     return this.api.request(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
     });
   }

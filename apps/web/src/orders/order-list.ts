@@ -8,7 +8,7 @@ export interface OrderListState {
   status: 'loading' | 'failed' | 'ready';
   orders: readonly Order[];
   nextCursor?: string;
-  busy?: 'refresh' | 'more';
+  busy?: 'refresh' | 'more' | 'reload';
   /** The last request failed; the orders shown are the previous ones */
   stale: boolean;
 }
@@ -24,6 +24,7 @@ export function mergeOrders(shown: readonly Order[], page: readonly Order[]): Or
 }
 
 const createdAt = (order: Order) => order.dates.createdAt?.getTime() ?? 0;
+const newestFirst = (a: Order, b: Order) => createdAt(b) - createdAt(a);
 
 /** Orders of the user, newest first, by pages. */
 export class OrderList extends Observable<OrderListState> {
@@ -37,7 +38,7 @@ export class OrderList extends Observable<OrderListState> {
       const known = new Set(shown.orders.map(({ id }) => id));
       // Nothing in common: there may be orders in between, so it starts again from the newest page
       if (!page.orders.some(({ id }) => known.has(id))) return page;
-      const orders = mergeOrders(shown.orders, page.orders).sort((a, b) => createdAt(b) - createdAt(a));
+      const orders = mergeOrders(shown.orders, page.orders).sort(newestFirst);
       return { orders, nextCursor: shown.nextCursor };
     });
   }
@@ -48,8 +49,23 @@ export class OrderList extends Observable<OrderListState> {
     await this.run('more', nextCursor, (page, shown) => ({ orders: mergeOrders(shown.orders, page.orders), nextCursor: page.nextCursor }));
   }
 
+  /** Starts again from the first page: an order that no longer matches the filter leaves the list. */
+  async reload(): Promise<void> {
+    await this.run('reload', undefined, (page, shown) => {
+      const read = new Set(page.orders.map(({ id }) => id));
+      const known = shown.orders.filter(({ id }) => read.has(id));
+      return { orders: mergeOrders(known, page.orders).sort(newestFirst), nextCursor: page.nextCursor };
+    });
+  }
+
+  /** Takes an order that was read somewhere else, if it is in the list. */
+  apply(order: Order): void {
+    const state = this.getState();
+    if (state.orders.some(({ id }) => id === order.id)) this.change({ ...state, orders: mergeOrders(state.orders, [order]) });
+  }
+
   private async run(
-    busy: 'refresh' | 'more',
+    busy: 'refresh' | 'more' | 'reload',
     cursor: string | undefined,
     join: (page: OrderPage, shown: OrderListState) => OrderPage,
   ): Promise<void> {
@@ -57,11 +73,11 @@ export class OrderList extends Observable<OrderListState> {
     if (before.busy) return;
     this.change({ ...before, status: before.status === 'failed' ? 'loading' : before.status, busy });
     try {
-      this.change({ status: 'ready', stale: false, ...join(await this.list(cursor), before) });
+      this.change({ status: 'ready', stale: false, ...join(await this.list(cursor), this.getState()) });
     } catch (error) {
       // The sign-in screen is on its way
       if (error instanceof SessionEndedError) return;
-      this.change({ ...before, status: before.status === 'ready' ? 'ready' : 'failed', busy: undefined, stale: true });
+      this.change({ ...this.getState(), status: before.status === 'ready' ? 'ready' : 'failed', busy: undefined, stale: true });
     }
   }
 }

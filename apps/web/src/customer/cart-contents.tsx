@@ -11,7 +11,7 @@ import { Stepper } from '../ui/stepper';
 import styles from './cart-contents.module.css';
 import { useCustomer } from './customer';
 import { ProductSheet } from './product-sheet';
-import { StoreLogo } from './store-brand';
+import { StoreLogo } from '../ui/store-brand';
 import { Totals } from './totals';
 
 export function useCartSummary() {

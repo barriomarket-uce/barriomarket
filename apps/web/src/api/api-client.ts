@@ -13,6 +13,13 @@ function retryAfterMs(response: Response): number | undefined {
   return /^\d{1,4}$/.test(seconds) ? Number(seconds) * 1_000 : undefined;
 }
 
+/** The services answer an error with a ProblemDetail; the gateway, with something else. */
+async function titleOf(response: Response): Promise<string | undefined> {
+  if (!response.headers.get('Content-Type')?.startsWith('application/problem+json')) return undefined;
+  const problem = (await response.json().catch(() => undefined)) as { title?: unknown } | undefined;
+  return typeof problem?.title === 'string' ? problem.title : undefined;
+}
+
 /** The only way to call the API: it adds the access token and deals with 401 and 403. */
 export class ApiClient {
   constructor(
@@ -35,7 +42,7 @@ export class ApiClient {
       }
     }
     if (response.status === 403) throw new ForbiddenError();
-    if (!response.ok) throw new HttpError(response.status, retryAfterMs(response));
+    if (!response.ok) throw new HttpError(response.status, retryAfterMs(response), await titleOf(response));
     return response;
   }
 

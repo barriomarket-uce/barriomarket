@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { type Order, shortNumber, unitsOf } from '../orders/order';
 import { OrderList } from '../orders/order-list';
 import { statusView } from '../orders/order-status';
-import { documentVisibility } from '../orders/order-watcher';
+import { documentVisibility } from '../state/poller';
 import { STORE } from '../shop/catalog';
 import { formatMoney } from '../shop/money';
 import { useObservable } from '../state/use-observable';
@@ -15,20 +15,20 @@ import { formatDay } from '../ui/dates';
 import { EmptyState } from '../ui/empty-state';
 import { Skeleton } from '../ui/skeleton';
 import { StatusChip } from '../ui/status-chip';
+import { StoreLogo } from '../ui/store-brand';
 import { TopBar } from '../ui/top-bar';
 import { useCustomer } from './customer';
 import styles from './orders-screen.module.css';
 import page from './page.module.css';
 import { orderPath, SHOP_PATH } from './paths';
 import { RepeatButton } from './repeat-button';
-import { StoreLogo } from './store-brand';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'producto' : 'productos'}`;
 
 /** CUS-14. */
 export function OrdersScreen() {
   const { orders: api } = useCustomer();
-  const [list] = useState(() => new OrderList((cursor) => api.list(cursor)));
+  const [list] = useState(() => new OrderList((cursor) => api.list({ cursor })));
   const { status, orders, nextCursor, busy, stale } = useObservable(list);
 
   useEffect(() => {
