@@ -1,0 +1,7 @@
+# Lint/template scenario: a service that nobody calls, without the wait before it closes.
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/barriomarket/notification-service
+  tag: 6f706ef
+shutdown:
+  preStopSeconds: 0
+  gracePeriodSeconds: 30

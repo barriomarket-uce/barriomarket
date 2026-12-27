@@ -30,7 +30,7 @@ resources:
 
 # Chart defaults: readiness /health/ready (Redis and its Pub/Sub subscription), liveness /health/live.
 # DynamoDB is not part of the readiness. On SIGTERM the service has 20 s to close its connections and 5 s
-# more to save the history, inside the 30 s of the pod.
+# more to save the history: with the 10 s that the pod waits before it, 35 of the 45 s of the chart.
 probes:
   readiness:
     initialDelaySeconds: 2

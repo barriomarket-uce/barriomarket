@@ -29,11 +29,13 @@ spec:
         {{- end }}
       {{- end }}
     spec:
+      terminationGracePeriodSeconds: {{ .Values.shutdown.gracePeriodSeconds }}
       {{- with .Values.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      # Spread replicas across the two availability zones (REQ-18).
+      # Spread replicas across the two availability zones (REQ-18). Only the pods of the same version count: with the
+      # old ones, which a rollout removes later, both replicas could end in one zone.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
@@ -41,6 +43,7 @@ spec:
           labelSelector:
             matchLabels:
               {{- include "bm-service.selectorLabels" . | nindent 14 }}
+          matchLabelKeys: [pod-template-hash]
       containers:
         - name: app
           image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
@@ -77,6 +80,12 @@ spec:
           {{- if .Values.probes.liveness.enabled }}
           livenessProbe:
             {{- include "bm-service.probe" (dict "probe" .Values.probes.liveness) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.shutdown.preStopSeconds }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.shutdown.preStopSeconds }}
           {{- end }}
           {{- with .Values.securityContext }}
           securityContext:
