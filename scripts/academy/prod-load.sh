@@ -7,6 +7,7 @@
 #      of the mosquitto-auth Secret and a courier id prefix of its own per run (at least
 #      one courier per flow, so no order waits for a delivery).
 #   3. k6 with Cognito tokens of demo-customer and demo-owner (passwords from SSM, never printed).
+#      It also fails when Kong adds 10 ms or more to a request (p95 of X-Kong-Proxy-Latency, REQ-14).
 #   4. One port-forward per pod of fleet-dispatch-engine and order-query-service, so the verifier
 #      adds the histograms of every replica (2 in PROD).
 #   5. The verifier: every completed flow with a courier, dispatch p99 < 1 s, projection lag p95 < 500 ms,
@@ -52,7 +53,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,18p' "$0"
+      sed -n '2,19p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;

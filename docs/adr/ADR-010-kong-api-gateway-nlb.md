@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida el 2026-12-27, BM-49)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -45,6 +45,10 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   | `X-Kong-Request-Id` | Se conserva | Relaciona una respuesta con los logs de Kong |
 
   - **Verificación:** `scripts/academy/test-kong-gateway.mjs` lee el valor de `kong.yaml` y exige que `Server` y `Via` estén ausentes en respuestas reenviadas (GET y POST), 401, 404 sin ruta, 429 y *preflight*, y que se conserven las cabeceras de latencia. `infra/k6/smoke.js` lo repite contra el clúster en una respuesta reenviada y en un 401.
+- **Latencia que añade Kong (BM-49, REQ-14):** `infra/k6/prod-load.js` toma `X-Kong-Proxy-Latency` de cada respuesta de la carga e informa p50, p95, p99 y máximo. Falla si el p95 llega a 10 ms.
+  - **Qué mide,** según la [configuración de referencia de Kong 3.9](https://github.com/Kong/kong/blob/3.9.1/kong.conf.default) y el código de la imagen 3.9.5: los milisegundos entre que Kong empieza a procesar la petición y termina de elegir el destino. Incluye el router, todos los plugins de la fase de acceso (JWT, claims, límite y CORS) y los intentos fallidos si Kong reintenta.
+  - **Qué no mide:** la conexión con el servicio, la fase de respuesta (cabeceras, cuerpo y log), ni la red entre el cliente, el NLB y Kong. Es un número entero, así que un valor de 0 significa menos de 1 ms.
+  - **Las respuestas que genera Kong** (401, 429, 503) no la llevan: usan `X-Kong-Response-Latency`. Se cuentan aparte y nunca suman un 0. Si falta en una respuesta 2xx, o no hay ninguna muestra, la prueba falla.
 - **Rutas públicas (BM-46):** el chart `bm-service` admite `ingress.public`, que crea un segundo Ingress, `<release>-public`, para rutas sin access token. En ellas el servicio autoriza cada petición por su cuenta. La primera es `GET /ws/v1/tracking`, con el ticket de [ADR-006](ADR-006-mqtt-mosquitto-websockets.md#seguimiento-en-vivo-bm-46); BM-41 reutilizará el mecanismo.
 
   | Ingress | Path | Métodos | Plugins |
