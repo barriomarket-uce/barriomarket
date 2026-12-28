@@ -4,7 +4,14 @@ Propuesta de Arquitectura y Acta de Constitución Técnica (Architecture Proposa
 
 Oficina de Arquitectura Empresarial — CTO Office
 
-30 de noviembre de 2026 — Versión 1.2
+28 de diciembre de 2026 — Versión 1.3
+
+> **Aviso (v1.3, 2026-12-28).** El alcance vigente es de 13 servicios ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). La facturación SRI, `merchant-ops-service`, `bff-graphql`, las disputas y las incidencias **no se construyen**, aunque este documento todavía las describa.
+>
+> - Cada sección que describe algo retirado lleva un aviso al empezar. Su contenido no se reescribió: los Capítulos 1 a 12 son diseño de referencia.
+> - El flujo de compra vigente es [ADR-017](adr/ADR-017-flujo-de-compra.md): pedido calculado por el servidor, stock reservado 15 minutos y pasarela simulada, sin efectivo por ahora.
+> - El Anexo C copia los scripts actuales, que aún nombran lo retirado. Esos restos los quita BM-64.
+> - Si este documento contradice a CLAUDE.md, a un ADR, al plan del sprint activo o a docs/requirements.md, valen ellos.
 
 Tabla de Contenidos
 
@@ -13,11 +20,11 @@ Tabla de Contenidos
 | **Campo** | **Valor** |
 | --- | --- |
 | Código del documento | BM-ARCH-PROP-001 |
-| Versión | 1.2 (Alineación con AWS Academy Learner Lab) |
-| Fecha de emisión | 30/11/2026 |
+| Versión | 1.3 (Recorte a 13 servicios) |
+| Fecha de emisión | 28/12/2026 |
 | Clasificación | Interno — Ingeniería |
 | Autor | Enterprise Software Architect / CTO Office |
-| Fuentes de verdad | docs/BarrioMarket Vision And Architecture.pdf; docs/requirements.md (REQ-01 … REQ-25); docs/adr/ (ADR-001 … ADR-013) |
+| Fuentes de verdad | docs/BarrioMarket Vision And Architecture.pdf; docs/requirements.md (REQ-01 … REQ-25); docs/adr/ (ADR-001 … ADR-017) |
 | Documentos derivados | docs/PROGRESS.md, docs/evidence/EVIDENCE.md, contratos en libs/contracts/, artefactos del Anexo C |
 | Ciclo de revisión | Por hito de arquitectura o al cerrar cada épica [REQ-XX] |
 
@@ -30,6 +37,7 @@ Tabla de Contenidos
 | 1.0 | 17/11/2026 | Propuesta de arquitectura integral y Acta de Constitución Técnica | CTO Office |
 | 1.1 | 17/11/2026 | Perfil de Ejecución y Despliegue Efímero en AWS Academy (Capítulo 13, Anexo C), columna de equivalencias en la matriz REQ, ADR-013 | CTO Office / DevOps Lead |
 | 1.2 | 30/11/2026 | Alineación integral con AWS Academy Learner Lab: QA y PROD como únicos entornos; ADR-001 a ADR-013 | CTO Office / DevOps Lead |
+| 1.3 | 28/12/2026 | Recorte de 16 a 13 servicios (ADR-016) y flujo de compra (ADR-017): avisos en las secciones que describen lo retirado, hitos (§1.8), inventario (§3.3) y Capítulo 13 al día. Reemplaza a ADR-009 | CTO Office |
 
 ## Convenciones
 
@@ -40,7 +48,7 @@ Tabla de Contenidos
 * **Entornos.** El sistema tiene tres entornos y ninguno más:
   * **Local:** desarrollo diario con Docker Compose (deploy/compose/). No es un entorno de despliegue; en él se ejecutan además las pruebas de carga completas.
   * **QA:** rama qa, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile integration (2 nodos EKS, sin NAT ni balanceador, acceso por kubectl port-forward, servicios del hito en curso).
-  * **PROD:** rama main, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile full (3–4 nodos EKS, 1 NAT Gateway, NLB público delante de Kong, los 16 microservicios).
+  * **PROD:** rama main, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile full (3–4 nodos EKS, 1 NAT Gateway, NLB público delante de Kong, los 13 servicios).
 * QA y PROD son efímeros (apply → validar → grabar evidencia → destroy) y comparten la misma cuenta del laboratorio; nunca están encendidos a la vez.
 * Cuando el documento menciona una tecnología que no se usa (por ejemplo Karpenter, MSK o Transit Gateway), lo hace como **alternativa descartada** (con el ADR que la descarta) o como **fuera de alcance**.
 
@@ -55,6 +63,8 @@ Este documento constituye la línea base arquitectónica y el acta de constituci
 El mercado de delivery se encuentra concentrado en pocas plataformas transnacionales que aplican comisiones de entre el **20% y el 35% por transacción**. Para el sector de alimentos y bebidas, que opera con márgenes netos de un solo dígito, esta estructura de costos es extractiva: el comercio pierde rentabilidad, pierde la propiedad de los datos de sus clientes, diluye su marca y queda sin autonomía operativa sobre sus repartidores y tiempos de entrega.
 
 ## 1.3 Justificación Económica: Tarifa Plana / Comisión Justa
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la facturación SRI que menciona el último párrafo.
 
 BarrioMarket sustituye el modelo extractivo por dos esquemas de monetización seleccionables por cada tenant:
 
@@ -76,6 +86,8 @@ La viabilidad del modelo depende de un costo unitario de infraestructura bajo, l
 
 ## 1.4 Objetivos de Ingeniería (SMART)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): OBJ-08 (cumplimiento SRI).
+
 Todos los objetivos se miden dentro de AWS Academy Learner Lab con las mismas verificaciones de docs/requirements.md. Las pruebas de carga completas (500 RPS, soak y dispatch) se ejecutan en el entorno Local (§12.4.2).
 
 | **ID** | **Objetivo** | **Métrica** | **Umbral** | **Entorno y medición** |
@@ -93,11 +105,15 @@ Todos los objetivos se miden dentro de AWS Academy Learner Lab con las mismas ve
 
 ## 1.5 Alcance
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la facturación electrónica SRI. El alcance vigente es de 13 servicios.
+
 **Dentro del alcance (MVP + Fase 2):** registro y gestión de tenants; catálogo e inventario vía Headless CMS; carrito, checkout y pedidos con CQRS; pagos; asignación algorítmica concurrente de repartidores; tracking en tiempo real; facturación electrónica SRI vía ACL; notificaciones multicanal y reportes diarios por WhatsApp con n8n; IA/VLM para OCR de catálogos y verificación de fotos de entrega; infraestructura en AWS Academy Learner Lab con Terraform (pila persistente y pila efímera); CI/CD, observabilidad, pruebas de carga y respaldos con sitio on-premise simulado.
 
 **Fuera del alcance de esta línea base:** operación comercial 24/7 con SLO de disponibilidad mensual, despliegue multi-cuenta o multi-región, expansión multi-país (otras autoridades tributarias), marketplace de crédito para comercios, planificación de rutas multi-parada con optimización VRP completa (se deja preparado el puerto de dominio), y programas de lealtad tokenizados.
 
 ## 1.6 Matriz de Actores
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el RIDE, el SRI como sistema externo y la resolución de disputas.
 
 | **Actor** | **Interfaz / Plataforma** | **Canal y Protocolo** | **Responsabilidades clave** | **Rol JWT (claims.role)** |
 | --- | --- | --- | --- | --- |
@@ -108,6 +124,8 @@ Todos los objetivos se miden dentro de AWS Academy Learner Lab con las mismas ve
 | **Sistemas externos** | SRI vía proveedor (Factuplan/Invoka/Cipherbyte), WhatsApp Cloud API, pasarelas de pago, LLM/VLM | REST + Webhooks firmados (HMAC) | Autorización tributaria, mensajería, cobro, inferencia de IA | Credenciales M2M (client\_credentials) |
 
 ## 1.7 Interesados (Stakeholders) y Matriz RACI
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la fila de integración SRI y cumplimiento.
 
 | **Actividad** | **CTO / Arquitecto** | **Tech Lead Backend** | **Tech Lead Go** | **DevOps / SRE** | **QA Lead** | **Product Owner** |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -123,16 +141,20 @@ R = Responsable, A = Aprobador, C = Consultado, I = Informado.
 
 ## 1.8 Hitos del Proyecto
 
+> Actualizado el 2026-12-28 según [ADR-016](adr/ADR-016-recorte-13-servicios.md): Catalog y Payment pasan de H2 a H4, y H4 ya no incluye la facturación SRI.
+
 | **Hito** | **Entregable verificable** | **Requerimientos cubiertos** |
 | --- | --- | --- |
 | H0 — Fundación | Monorepo Nx, convenciones, CI base, ADR-001…ADR-013 (se demuestra en Local) | REQ-01, REQ-07, REQ-10, REQ-21 |
 | H1 — Plataforma AWS | Pila persistente (ECR, S3, DynamoDB, estado Terraform) y ciclo efímero de VPC en 2 AZ, EKS con Managed Node Group (LabRole) + HPA y RDS; secretos como Kubernetes Secrets | REQ-09, REQ-12, REQ-13, REQ-18, REQ-22 |
-| H2 — Núcleo transaccional | Auth/Tenant, Catalog, Order Command/Query, Payment, API Gateway | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 |
+| H2 — Núcleo transaccional | Auth/Tenant, Order Command/Query, API Gateway | REQ-02, REQ-04, REQ-05, REQ-11, REQ-14, REQ-16, REQ-23 |
 | H3 — Logística en tiempo real | Fleet Dispatch Engine (Go), Tracking, MQTT/WS (HU-01, HU-02) | REQ-15, REQ-16 |
-| H4 — Cumplimiento y automatización | Billing SRI ACL, Notification, n8n (HU-03), IA/VLM | REQ-06, REQ-20, REQ-25 |
+| H4 — Catálogo, pagos, automatización e IA | Catalog con Strapi, Inventory, Payment y compra completa; Notification, Reporting, n8n (HU-03), IA/VLM | REQ-06, REQ-20, REQ-25 |
 | H5 — Operación y pruebas | Observabilidad, pruebas de carga, respaldos con sitio on-premise simulado, clientes multiplataforma | REQ-03, REQ-08, REQ-17, REQ-19, REQ-24 |
 
 ## 1.9 Supuestos, Restricciones y Riesgos Principales
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el supuesto del certificado .p12 y el riesgo de indisponibilidad del SRI.
 
 | **Tipo** | **Descripción** | **Mitigación** |
 | --- | --- | --- |
@@ -153,6 +175,8 @@ R = Responsable, A = Aprobador, C = Consultado, I = Informado.
 El proyecto se considera técnicamente constituido cuando: (1) este documento es aprobado por el CTO y el Product Owner; (2) el monorepo y el pipeline base compilan de forma hermética con nx affected -t lint test build en cada PR hacia qa; (3) docs/PROGRESS.md existe y registra el estado de cada [REQ-XX]; (4) QA (scripts/academy/up.sh --profile integration) se levanta desde cero en menos de 45 minutos y down.sh termina sin recursos huérfanos; y (5) PROD (scripts/academy/up.sh --profile full) completa un ciclo apply → validación → destroy con las verificaciones PROD de la matriz del Capítulo 2, dentro del presupuesto definido en el Capítulo 13.
 
 # 2. Matriz de Trazabilidad Integral de Requerimientos (REQ-01 a REQ-25)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): Merchant, Billing ACL y BFF (REQ-02 y REQ-03), los 16 servicios (REQ-04 y REQ-11) y el proveedor SRI (REQ-06). Vale docs/requirements.md.
 
 La siguiente matriz correlaciona cada requerimiento con el componente técnico responsable, el patrón aplicado, la justificación de ingeniería y los criterios de verificación objetivos en QA y PROD, ambos en AWS Academy Learner Lab. Las columnas de verificación coinciden con docs/requirements.md.
 
@@ -187,6 +211,8 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 # 3. Modelado de Dominio y Contextos Delimitados (DDD)
 
 ## 3.1 Subdominios Estratégicos
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el subdominio de facturación tributaria SRI.
 
 | **Subdominio** | **Tipo** | **Justificación** |
 | --- | --- | --- |
@@ -242,6 +268,8 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 
 ### 3.2.5 Billing & SRI Context (Ecuador)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): todo este contexto. No se construye.
+
 * **Responsabilidad:** generación de comprobantes electrónicos y su ciclo de autorización a través de la Capa Anticorrupción.
 * **Agregado:** ElectronicInvoice (InvoiceId, OrderId, TenantRuc, AccessKey de 49 dígitos, SriStatus, RideUrl, XmlUrl).
 * **Estados:** DRAFT → SUBMITTED → RECEIVED → AUTHORIZED | REJECTED | PENDING\_AUTHORIZATION.
@@ -256,6 +284,8 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 
 ### 3.2.7 Contextos de Soporte Adicionales
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el contexto Merchant Operations. Los datos de la tienda viven en Strapi.
+
 | **Contexto** | **Responsabilidad** | **Persistencia** |
 | --- | --- | --- |
 | Payment | Autorización y captura de pagos fiat/crypto, conciliación de comisiones | Esquema payment |
@@ -265,24 +295,23 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 
 ## 3.3 Inventario de Microservicios
 
+> Actualizado el 2026-12-28 según [ADR-016](adr/ADR-016-recorte-13-servicios.md): 13 servicios, sin billing-sri-acl, merchant-ops-service ni bff-graphql.
+
 | **#** | **Microservicio** | **Contexto** | **Lenguaje** | **Base de datos** | **Protocolos expuestos** |
 | --- | --- | --- | --- | --- | --- |
 | 1 | api-gateway (Kong) | Transversal | Config. declarativa | — (DB-less, configuración declarativa) | HTTPS REST/GraphQL/WS |
 | 2 | auth-tenant-service | Auth & Tenant | Java 21 | Esquema auth\_tenant | REST, gRPC (validación interna) |
 | 3 | order-command-service | Core Order | Java 21 | Esquema order\_write | REST, Kafka producer |
-| 4 | order-query-service | Core Order | Java 21 | Esquema order\_read + Redis | REST, GraphQL (vía BFF) |
+| 4 | order-query-service | Core Order | Java 21 | Esquema order\_read + Redis | REST |
 | 5 | payment-service | Payment | Java 21 | Esquema payment | REST, Kafka |
 | 6 | inventory-service | Catalog & Inventory | Java 21 | Esquema inventory | gRPC, Kafka |
 | 7 | catalog-service | Catalog & Inventory | Node 22 / TS | Esquema catalog (Strapi) + Redis | REST, Webhooks |
 | 8 | fleet-dispatch-engine | Fleet & Routing | Go 1.27 | Redis Geo + esquema fleet (PostGIS) | gRPC, MQTT, Kafka consumer |
 | 9 | tracking-service | Fleet & Routing | Go 1.27 | DynamoDB bm-tracking-history + Redis | WebSockets, MQTT subscriber |
-| 10 | billing-sri-acl | Billing & SRI | Node 22 / TS | Esquema billing | REST (webhooks), Kafka |
-| 11 | notification-service | Notification | Python 3.12 | Esquema notification | Kafka consumer, RabbitMQ |
-| 12 | reporting-service | Reporting | Python 3.12 | Esquema reporting + Athena | GraphQL |
-| 13 | ai-vision-service | AI & Vision | Python 3.12 | Esquema ai\_audit | gRPC, RabbitMQ |
-| 14 | merchant-ops-service | Merchant Ops | Java 21 | Esquema merchant | REST, WebSockets |
-| 15 | bff-graphql | Transversal (BFF) | Node 22 / TS | — | GraphQL |
-| 16 | n8n-orchestrator | Automatización | n8n | Esquema n8n | Webhooks, cron |
+| 10 | notification-service | Notification | Python 3.12 | Esquema notification | Kafka consumer, RabbitMQ |
+| 11 | reporting-service | Reporting | Python 3.12 | Esquema reporting + Athena | GraphQL, publicado por Kong |
+| 12 | ai-vision-service | AI & Vision | Python 3.12 | Esquema ai\_audit | gRPC, RabbitMQ |
+| 13 | n8n-orchestrator | Automatización | n8n | Esquema n8n | Webhooks, cron |
 
 ## 3.4 Context Map
 
@@ -292,6 +321,8 @@ Figura 1 — Context Map de los Bounded Contexts y sus relaciones (§3.5).
 *Diagrama pendiente de regenerar.*
 
 ## 3.5 Patrones de Integración entre Contextos
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la relación de facturación, los eventos de Billing, el RIDE y la Clave de Acceso.
 
 | **Relación** | **Upstream** | **Downstream** | **Patrón** | **Mecanismo** |
 | --- | --- | --- | --- | --- |
@@ -309,6 +340,8 @@ Figura 1 — Context Map de los Bounded Contexts y sus relaciones (§3.5).
 # 4. Diagramación de Casos de Uso y Flujos Críticos
 
 ## 4.1 Diagrama de Casos de Uso General
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el caso de uso UC13 (factura electrónica).
 
 
 Figura 2 — Diagrama de casos de uso general por actor.
@@ -347,6 +380,8 @@ Figura 4 — Secuencia HU-02: telemetría MQTT → tracking-service → WebSocke
 *Diagrama pendiente de regenerar.*
 
 ## 4.4 HU-03 / SRI ACL — Facturación Electrónica Ecuador y RIDE
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la facturación SRI y el RIDE. HU-03 sigue, con las ventas de reporting-service.
 
 
 Figura 5 — Flujo HU-03 y facturación SRI: OrderDelivered → billing-sri-acl → proveedor SRI → RIDE.
@@ -743,6 +778,8 @@ Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strim
 
 ## 5.3 Aplicación Práctica de Principios de Diseño (REQ-10)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los ejemplos de la ACL del SRI. Los principios siguen vigentes.
+
 | **Principio** | **Aplicación concreta en BarrioMarket** | **Mecanismo de verificación** |
 | --- | --- | --- |
 | **S** — Responsabilidad Única | Order solo gobierna invariantes del pedido; el cálculo de tarifas vive en OrderPricingPolicy; la publicación en OutboxEventPublisherAdapter | Revisión de PR; métricas de cohesión (LCOM) en SonarQube |
@@ -774,6 +811,8 @@ Figura 6 — CQRS en Core Order: esquema order_write con outbox → Kafka (Strim
 # 6. Estrategia de Comunicación, Protocolos y Contratos de Interfaces
 
 ## 6.1 Matriz Comparativa de Protocolos
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el tópico billing-events y el BFF. GraphQL lo ofrece reporting-service por Kong.
 
 | **Protocolo** | **Patrón** | **Garantía de entrega** | **Latencia típica** | **Formato** | **Uso en BarrioMarket** | **Razón de elección** |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -978,6 +1017,8 @@ message RespondToOfferResponse {
 
 ## 6.4 Contratos de Eventos y APIs Externas
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el contrato de bff-graphql. GraphQL lo ofrece reporting-service por Kong.
+
 | **Contrato** | **Ubicación en monorepo** | **Herramienta** |
 | --- | --- | --- |
 | Eventos Kafka (Avro) | libs/contracts/avro/order/OrderReadyForPickup.avsc | Apicurio Registry, compatibilidad BACKWARD |
@@ -1021,6 +1062,8 @@ message RespondToOfferResponse {
 
 ## 7.1 Database per Service (REQ-11)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los servicios de los esquemas billing y merchant, y el XML y RIDE en S3. Los 13 esquemas existen hasta BM-64; después quedan 11.
+
 Cada microservicio posee de forma exclusiva su almacén. Ningún servicio lee ni escribe el esquema de otro; la integración ocurre por eventos o contratos. En AWS Academy la frontera es lógica: **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** (20 GiB gp3) aloja **13 esquemas aislados**, cada uno con un rol de base de datos propio creado por infra/sql/bm-schemas.sql (Anexo C.4). Las credenciales de cada rol se entregan al pod como **Kubernetes Secrets** generados por up.sh a partir de las salidas de Terraform (ADR-013); no se usan IAM Database Authentication ni roles por servicio, que el laboratorio no permite crear.
 
 | **#** | **Esquema** | **Servicio propietario** | **Rol de base de datos** | **Tipo de datos** | **Justificación** |
@@ -1061,6 +1104,8 @@ Cada rol recibe USAGE y CREATE solo sobre su esquema, con search\_path fijado y 
 
 ## 7.3 Estrategia de Backups Automáticos (REQ-24)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el XML y el RIDE en S3. Los 13 esquemas pasan a 11 en BM-64.
+
 | **Capa** | **Mecanismo** | **Frecuencia** | **Retención** | **Verificación** |
 | --- | --- | --- | --- | --- |
 | RDS (13 esquemas) | Respaldos automáticos de RDS | Diario | 1 día | Respaldo activo (QA) |
@@ -1086,6 +1131,8 @@ No existe un sitio on-premise real; la regla **3-2-1** se simula así:
 # 8. Infraestructura Cloud AWS, Redes y Autoescalado
 
 ## 8.1 Cuenta y Entornos
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): PROD despliega 13 servicios, no 16.
 
 QA y PROD comparten **una sola cuenta de AWS Academy Learner Lab** en us-east-1; no hay AWS Organizations ni cuentas separadas. La infraestructura se divide en dos pilas de Terraform:
 
@@ -1120,6 +1167,8 @@ EKS exige subredes en al menos **dos zonas de disponibilidad**; la plataforma us
 
 ## 8.3 Conectividad Externa
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la salida hacia el proveedor SRI.
+
 La plataforma usa una sola VPC, por lo que no hay interconexión entre redes que gestionar:
 
 * **Salida a Internet:** por el NAT Gateway en PROD y por el Internet Gateway (nodos con IP pública) en QA; la usan los adaptadores hacia el proveedor SRI, WhatsApp Cloud API, la API de LLM/VLM y la descarga de imágenes.
@@ -1148,6 +1197,8 @@ Alternativas descartadas (ADR-007): Karpenter y EKS Auto Mode (requieren crear r
 
 ## 8.5 Seguridad de Plataforma (REQ-05, REQ-14, REQ-23)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): billing-sri-acl como pod con acceso a AWS.
+
 | **Control** | **Implementación en AWS Academy** | **Parámetros** |
 | --- | --- | --- |
 | Punto de entrada | Kong DB-less detrás de 1 NLB en PROD; sin exposición en QA (port-forward) (ADR-010) | El NLB es el único recurso público del clúster |
@@ -1164,6 +1215,8 @@ Alternativas descartadas (ADR-007): Karpenter y EKS Auto Mode (requieren crear r
 Quedan **fuera de alcance** en AWS Academy: Secrets Manager con rotación automática, IRSA / EKS Pod Identity, bastion EC2 con IAM Identity Center, GuardDuty y Security Hub, y Kyverno con verificación de firmas. Las compensaciones se describen en §13.3.
 
 ## 8.6 Servicios AWS Core (REQ-12)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la conciliación de facturación, el XML y el RIDE. Son 13 servicios, no 16.
 
 | **Servicio** | **Uso concreto** |
 | --- | --- |
@@ -1195,6 +1248,8 @@ Estado remoto en S3 con versionado y bloqueo nativo (use\_lockfile). tflint, che
 # 9. Estrategia Nx Monorepo Políglota y Empaquetado Docker
 
 ## 9.1 Organigrama del Monorepo
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): las carpetas merchant-ops-service, billing-sri-acl, bff-graphql y sri-domain, y los scopes merchant y billing.
 
 barriomarket/
 ├── nx.json # targetDefaults, namedInputs, caché remoto (Nx Cloud)
@@ -1276,6 +1331,8 @@ barriomarket/
 * Toolchains fijados: .java-version (21), go.work (1.23), .nvmrc (22), .python-version (3.12).
 
 ## 9.3 Empaquetado Docker
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): billing-sri-acl. Su Dockerfile queda solo como ejemplo para Node.
 
 **Contexto de build:** siempre la raíz del monorepo, filtrado por un .dockerignore estricto (lista de permitidos):
 
@@ -1412,6 +1469,8 @@ CMD ["uvicorn", "ai\_vision.main:app", "--host", "0.0.0.0", "--port", "8000"]
 Las imágenes se construyen multi-arquitectura con docker buildx, se etiquetan con el SHA del commit y la versión semántica, pueden firmarse con **cosign** (opcional) y se publican en **Amazon ECR** (pila persistente) con escaneo on-push y política de ciclo de vida que **conserva las 5 últimas imágenes por repositorio**.
 
 # 10. Cumplimiento Tributario SRI Ecuador (Capa Anticorrupción — ACL)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): todo este capítulo. La facturación SRI no se construye; se conserva como diseño de referencia.
 
 ## 10.1 Desafíos Técnicos de la Integración Directa
 
@@ -1551,6 +1610,8 @@ La resolución vigente desde el **1 de enero de 2026** prohíbe la transmisión 
 
 ## 11.2 Workflow HU-03: Reporte Diario Consolidado por WhatsApp / Email
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los campos invoicesAuthorized e invoicesPending. El canal del reporte se decide en el Sprint 5.
+
 
 Figura 9 — Workflow n8n HU-03: cron 23:00 → consulta GraphQL → WhatsApp o email.
 
@@ -1575,6 +1636,8 @@ query DailySales($tenantId: ID!, $date: Date!) {
 **Criterios de aceptación verificables:** ejecución a las 23:00 hora local del tenant (zona America/Guayaquil por defecto, configurable); mensaje con plantilla aprobada de WhatsApp Business y PDF adjunto; reintentos ante errores 5xx; registro de cada envío; tasa de éxito diaria ≥ 99%.
 
 ## 11.3 Otros Workflows de Negocio
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): send-ride, certificate-expiry y dispute-escalation. Queda tenant-onboarding, opcional y sin el paso del SRI.
 
 | **Workflow** | **Disparador** | **Acción** |
 | --- | --- | --- |
@@ -1603,6 +1666,8 @@ query DailySales($tenantId: ID!, $date: Date!) {
 
 ### 11.4.2 Verificación de Fotos de Entrega
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el workflow de disputa que dispara NEEDS\_REVIEW.
+
 1. Al marcar DELIVERED, la app del repartidor sube una foto (URL prefirmada S3) con coordenadas y timestamp.
 2. Lambda genera miniatura y elimina metadatos EXIF sensibles no requeridos.
 3. ai-vision-service evalúa con el VLM: presencia del paquete, coherencia con un entorno de entrega (puerta, recepción), legibilidad, y detecta fotos duplicadas por hash perceptual.
@@ -1614,6 +1679,8 @@ query DailySales($tenantId: ID!, $date: Date!) {
 # 12. Observabilidad, Seguridad, CI/CD y Plan de Pruebas (QA)
 
 ## 12.1 Stack de Observabilidad (REQ-17)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la métrica billing\_invoice\_submit\_seconds.
 
 El stack se dimensiona para el presupuesto de memoria del §13.4 y para sesiones efímeras: los datos de observabilidad viven solo mientras dura el ciclo QA o PROD.
 
@@ -1822,6 +1889,8 @@ export default function () {
 
 ### 12.4.4 Criterios de Verificación QA vs. PROD
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la fila SRI. Son 13 servicios, no 16, y los 13 esquemas pasan a 11 en BM-64.
+
 Ambos entornos son efímeros (apply → validar → grabar evidencia → destroy), comparten la misma cuenta del Learner Lab y nunca están encendidos a la vez.
 
 | **Dimensión** | **QA** | **PROD** |
@@ -1867,7 +1936,7 @@ Cada ADR registra la decisión tal como se implementa en AWS Academy Learner Lab
 | [ADR-006](adr/ADR-006-mqtt-mosquitto-websockets.md) | MQTT (Mosquitto) para repartidores y WebSockets para clientes | Aceptada | REQ-15 |
 | [ADR-007](adr/ADR-007-managed-node-group-hpa.md) | Managed Node Group con HPA | Aceptada | REQ-22, REQ-18 |
 | [ADR-008](adr/ADR-008-vpc-2az-nat-gateway.md) | 1 VPC en 2 AZ con 1 NAT Gateway | Aceptada | REQ-13, REQ-18 |
-| [ADR-009](adr/ADR-009-acl-proveedor-sri.md) | Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa | Aceptada | REQ-06 |
+| [ADR-009](adr/ADR-009-acl-proveedor-sri.md) | Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa | Reemplazada por [ADR-016](adr/ADR-016-recorte-13-servicios.md) | REQ-06 |
 | [ADR-010](adr/ADR-010-kong-api-gateway-nlb.md) | Kong como API Gateway en EKS detrás de 1 NLB | Aceptada | REQ-05, REQ-14 |
 | [ADR-011](adr/ADR-011-n8n-orquestacion.md) | n8n para orquestación de flujos de negocio | Aceptada | REQ-20 |
 | [ADR-012](adr/ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
@@ -1883,11 +1952,11 @@ QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (acceso po
 | --- | --- | --- | --- | --- |
 | Local | Cualquier rama de trabajo | docker compose (deploy/compose/) | Equipo del desarrollador | Desarrollo diario, pruebas de carga completas, restauración del sitio on-premise simulado |
 | **QA** | qa | scripts/academy/up.sh --profile integration | 2 × t3.medium, nodos en subredes públicas, sin NAT ni NLB (kubectl port-forward) | Integración y validación de cada hito con el subconjunto de servicios del hito |
-| **PROD** | main | scripts/academy/up.sh --profile full | 3–4 × t3.medium, subredes privadas, 1 NAT Gateway, NLB público delante de Kong | Ensayos generales y presentación final con los 16 microservicios |
+| **PROD** | main | scripts/academy/up.sh --profile full | 3–4 × t3.medium, subredes privadas, 1 NAT Gateway, NLB público delante de Kong | Ensayos generales y presentación final con los 13 servicios |
 
 Ambos entornos en la nube son **efímeros** (apply → validar → grabar evidencia → destroy), comparten la misma cuenta y nunca están encendidos a la vez.
 
-**Principio rector — "mismo código, configuración por entorno":** Local, QA y PROD ejecutan los mismos 16 microservicios, contratos (.proto, Avro, OpenAPI, GraphQL), estructura hexagonal e imágenes Docker. Solo cambian:
+**Principio rector — "mismo código, configuración por entorno":** Local, QA y PROD ejecutan los mismos 13 servicios, contratos (.proto, Avro, OpenAPI, GraphQL), estructura hexagonal e imágenes Docker. Solo cambian:
 
 1. Los **adaptadores de infraestructura** seleccionados por configuración (perfil Spring academy, variables de entorno en Go/Node/Python).
 2. Los **valores de Helm** (infra/helm/values/academy/) y el subconjunto de servicios que despliega up.sh.
@@ -1911,6 +1980,8 @@ La arquitectura hexagonal (Capítulo 5) es lo que permite esta sustitución sin 
 Las restricciones del Learner Lab cambian con el tiempo. Antes de cada hito se revisa el README del laboratorio vigente en Canvas y se registra cualquier diferencia en docs/PROGRESS.md.
 
 ## 13.3 Adaptación de IAM y Permisos (LabRole)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): billing-sri-acl como pod con acceso a AWS.
 
 | **Componente** | **Implementación en AWS Academy** | **Detalle** |
 | --- | --- | --- |
@@ -1971,6 +2042,8 @@ En QA no se despliega todo: solo el subconjunto del hito más sus dependencias (
 **Advertencia sobre Bitnami.** Desde el 28 de agosto de 2025 la mayoría de imágenes versionadas de docker.io/bitnami pasaron al repositorio docker.io/bitnamilegacy, que ya no recibe actualizaciones ni parches de seguridad. Por ello la plataforma **no utiliza charts de Bitnami**: emplea operadores y charts oficiales de cada proyecto (Strimzi, RabbitMQ Cluster Operator, Kong, prometheus-community) e imágenes oficiales (redis, eclipse-mosquitto, n8nio/n8n).
 
 ### 13.5.1 Distribución de los 13 Esquemas Lógicos en la RDS Única
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los servicios de los esquemas billing y merchant. Los 13 esquemas existen hasta BM-64; después quedan 11.
 
 | **#** | **Esquema** | **Servicio propietario** | **Rol de base de datos** |
 | --- | --- | --- | --- |
@@ -2063,7 +2136,7 @@ Se ejecuta cuando un hito necesita demostrar algo que no existe localmente: EKS,
 
 ### 13.8.3 Bucle 3 — PROD: Ensayos Generales y Presentación Final
 
-PROD se levanta desde main con up.sh --profile full únicamente para los dos ensayos generales y el día de la presentación final (ver 13.10). El ciclo es el mismo del bucle 2, con red privada, NAT, NLB, los 16 microservicios y la demostración de carga y elasticidad; down.sh elimina además el Service LoadBalancer y verifica que no queden NLB ni NAT.
+PROD se levanta desde main con up.sh --profile full únicamente para los dos ensayos generales y el día de la presentación final (ver 13.10). El ciclo es el mismo del bucle 2, con red privada, NAT, NLB, los 13 servicios y la demostración de carga y elasticidad; down.sh elimina además el Service LoadBalancer y verifica que no queden NLB ni NAT.
 
 ### 13.8.4 Matriz de Hitos por Entorno
 
@@ -2073,7 +2146,7 @@ PROD se levanta desde main con up.sh --profile full únicamente para los dos ens
 | H1 — Plataforma AWS | — | terraform apply completo, EKS + nodos LabRole, RDS, VPC; terraform destroy | — | EV-H1-01 IaC efímera de punta a punta |
 | H2 — Núcleo transaccional | Checkout, CQRS, outbox, JWT en Kong | Servicios en EKS con esquemas en RDS; Kong por port-forward | — | EV-H2-01 Pedido de punta a punta |
 | H3 — Logística en tiempo real | HU-01 y HU-02 con Mosquitto y Redis | HU-01 medida con métricas Prometheus en EKS; DynamoDB real | — | EV-H3-01 Asignación concurrente; EV-H3-02 Tracking < 300 ms |
-| H4 — Cumplimiento y automatización | ACL SRI contra ambiente de pruebas del proveedor; n8n HU-03 | n8n en EKS con WhatsApp sandbox | — | EV-H4-01 Factura y RIDE; EV-H4-02 Reporte diario |
+| H4 — Catálogo, pagos, automatización e IA | Compra completa con catálogo, stock y pago simulado; n8n HU-03 | Compra completa en EKS; n8n en EKS con WhatsApp sandbox | Un solo ciclo, al terminar el Sprint 5 | EV-H4-01 Compra completa; EV-H4-02 Reporte diario e IA |
 | H5 — Operación y pruebas | k6 completo (500 RPS, soak, dispatch), Grafana | HPA configurado, CronJob de respaldo | HPA escalando bajo k6 ≈ 50 RPS, kill de pods con PDB, backup y restauración, clientes contra el NLB | EV-H5-01 Elasticidad y resiliencia; EV-H5-02 Backup y restauración; EV-H5-03 Clientes por rol |
 
 ## 13.9 Estrategia de Evidencia por Video
@@ -2098,7 +2171,7 @@ PROD se levanta desde main con up.sh --profile full únicamente para los dos ens
 | T − 90 min | Plataforma in-cluster lista; carga de datos semilla (tenants, catálogo, repartidores simulados) | Backend Lead |
 | T − 45 min | k6 smoke y precalentamiento (JIT de la JVM, caché de catálogo); paneles de Grafana abiertos | QA Lead |
 | T − 15 min | Activar monitor HTTP de Site24x7 contra el DNS del NLB; dejar listos los videos de respaldo | QA Lead |
-| T | Demostración en vivo: HU-01, HU-02, HU-03, factura SRI, escalado HPA bajo k6 | Equipo |
+| T | Demostración en vivo: HU-01, HU-02, HU-03, compra completa, escalado HPA bajo k6 | Equipo |
 | T + 30 min | scripts/academy/down.sh, verificación de cero recursos y registro del costo final | DevOps Lead |
 
 **Plan de contingencia:** si el laboratorio no está disponible o apply falla dos veces, la demostración continúa con el entorno Docker Compose local y los videos de evidencia de QA y PROD ya grabados por hito. Como la sesión del laboratorio dura ≈ 4 horas, se inicia una sesión nueva justo antes de T − 120 min para que su vencimiento no coincida con la demostración.
@@ -2131,6 +2204,8 @@ PROD se levanta desde main con up.sh --profile full únicamente para los dos ens
 | Alertmanager con guardia 24/7, Loki y Tempo | Fuera de alcance | Entornos efímeros sin operación continua | Dashboards de Grafana, Sentry y Site24x7 durante la demostración | — |
 
 # Anexo A. Glosario
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): BFF, RIDE y XAdES-BES. Los términos quedan para leer el diseño de referencia.
 
 | **Término** | **Definición** |
 | --- | --- |
@@ -2176,6 +2251,8 @@ barriomarket/
 └── docs/evidence/EVIDENCE.md # índice de videos de evidencia
 
 ## C.2 Pila Persistente (infra/terraform/envs/academy-persistent)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los repositorios de merchant-ops-service, billing-sri-acl y bff-graphql. Los quita BM-64.
 
 Se aplica una única vez por cuenta del laboratorio con scripts/academy/bootstrap.sh. Su costo en reposo es de centavos al mes (almacenamiento de imágenes y objetos).
 
@@ -2657,6 +2734,8 @@ output "rds\_admin\_password" {
 
 ## C.4 Esquemas Lógicos y Roles (infra/sql/bm-schemas.sql)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los esquemas billing y merchant y sus roles. Los quita BM-64; hasta entonces siguen siendo 13.
+
 Se ejecuta con psql pasando una contraseña por servicio como variable (-v pw\_auth=...). Es idéntico para Docker Compose y para RDS.
 
 **Comportamiento de RDS (BM-18, 2026-12-01):** en RDS PostgreSQL 16.13, createrole\_self\_grant no crea la membresía del usuario creador sobre el rol nuevo, y CREATE SCHEMA ... AUTHORIZATION falla con "must be able to SET ROLE". Por eso la función concede de forma explícita GRANT <rol> TO current\_user WITH SET TRUE, INHERIT TRUE. En la nube, up.sh ejecuta el script en un Job de Kubernetes (ConfigMap con el SQL y Secret con las contraseñas) en lugar de kubectl run -i.
@@ -2731,6 +2810,8 @@ ORDER BY n.nspname;
 **Implementación (BM-20).** Los archivos del repositorio son la referencia vigente; respecto de los fragmentos de esta sección cambian: (1) desde Strimzi 1.0 la única API soportada es kafka.strimzi.io/v1, así que kafka.yaml usa v1 y no lleva las anotaciones strimzi.io/kraft ni strimzi.io/node-pools; (2) deploy-platform.sh fija versiones exactas (metrics-server chart 3.14.0, Strimzi 1.3.1, RabbitMQ Cluster Operator 2.23.3, Kong chart 3.4.1, kube-prometheus-stack 94.4.0) y las imágenes eclipse-mosquitto:2.1.4-alpine, apicurio/apicurio-registry:3.3.6 y amazon/aws-cli:2.43.1; (3) para que la plataforma quepa en QA con 2 microservicios, Kafka pide 768 MiB (límite 1 GiB), el operador de Strimzi 256 MiB y el de RabbitMQ 128 MiB; (4) en QA el proxy de Kong es ClusterIP (sin NLB); (5) el launch template de los nodos fija maxPods 110 con un NodeConfig de nodeadm (C.3).
 
 ### C.5.1 Kafka con Strimzi (infra/k8s/academy/kafka.yaml)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el tópico billing-events. Lo quita BM-64.
 
 apiVersion: kafka.strimzi.io/v1beta2
 kind: KafkaNodePool
@@ -3325,6 +3406,8 @@ pdb:
 
 ## C.7 Entorno Local con Docker Compose (deploy/compose/)
 
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): merchant-ops-service, billing-sri-acl, bff-graphql, la ruta /graphql hacia el BFF y billing-events. Los restos los quita BM-64.
+
 **Implementación (BM-23).** Los archivos del repositorio (`deploy/compose/docker-compose.yml` e `init/01-schemas.sh`) son la referencia vigente. El Compose es mínimo y crece con cada servicio:
 - **Perfil `infra`:**
   - `postgis/postgis:16-3.5-alpine`: `bm-schemas.sql` crea la extensión `postgis`, que la imagen `postgres:16-alpine` no trae. Su healthcheck espera a que exista el rol `svc_order_cmd`.
@@ -3663,6 +3746,8 @@ docker compose --profile edge --profile observability up -d # + Kong, n8n, Prome
 docker compose --profile infra --profile apps --profile edge --profile observability down -v
 
 ## C.8 Scripts del Ciclo Efímero (scripts/academy/)
+
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los nombres de merchant-ops-service, billing-sri-acl y bff-graphql en up.sh. Los quita BM-64.
 
 ### C.8.1 bootstrap.sh (una vez por cuenta del laboratorio)
 

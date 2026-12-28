@@ -13,6 +13,8 @@
 
 ## Decisión
 
+> **Alcance (2026-12-28):** son 13 servicios y `bff-graphql` no se construye: las apps siguen con REST por Kong ([ADR-016](ADR-016-recorte-13-servicios.md)). El pago y el catálogo reales siguen [ADR-017](ADR-017-flujo-de-compra.md).
+
 **1. Las apps crecen con el backend**
 
 - El diseño es una propuesta viva: se adapta, se agrega y se modifica en cada hito.

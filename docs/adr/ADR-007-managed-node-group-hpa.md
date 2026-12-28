@@ -10,6 +10,8 @@ REQ-22 exige orquestación en Amazon EKS con autoescalado. En AWS Academy Learne
 
 ## Decisión
 
+> **Alcance (2026-12-28):** PROD despliega 13 servicios, no 16 ([ADR-016](ADR-016-recorte-13-servicios.md)).
+
 **Cómputo — Managed Node Group con LabRole** (`node_role_arn = data.aws_iam_role.lab.arn`), §13.4:
 
 | Parámetro | QA (`--profile integration`) | PROD (`--profile full`) |

@@ -1,0 +1,67 @@
+# Sprint 4 — H4 Catálogo, stock y pagos
+
+- **Fechas:** 29 de diciembre de 2026 al 10 de enero de 2027.
+- **Objetivo:** comprar de verdad, con varias tiendas, precio y stock reales y pago del cliente, probado en QA con evidencia.
+- **Alcance detallado de cada tarea:** su issue en Jira (proyecto BM).
+- **Decisiones de fondo:** [ADR-016](../adr/ADR-016-recorte-13-servicios.md) (13 servicios) y [ADR-017](../adr/ADR-017-flujo-de-compra.md) (flujo de compra).
+- **Diseño y cobertura de pantallas:** [`docs/ux/README.md`](../ux/README.md).
+
+## Tareas, en orden de trabajo
+
+| Issue | Tarea | Épico | Depende de |
+|---|---|---|---|
+| BM-53 | Planificación del Sprint 4, recorte a 13 servicios y cierre de H3 en los documentos | H4 | — |
+| BM-54 | Solicitudes lentas en Kong al drenar un nodo | H4 | — |
+| BM-55 | Strapi con las tiendas y sus productos | H4 | — |
+| BM-56 | `catalog-service`: tiendas, menú y productos por Kong, con caché en Redis | H4 | BM-55 |
+| BM-57 | Varias tiendas por cliente | H4 | BM-56 |
+| BM-58 | Pedido calculado por el servidor con los datos del catálogo | H4 | BM-56 |
+| BM-59 | Web del cliente con el catálogo real | H5 | BM-58 |
+| BM-60 | `inventory-service`: stock con reserva, confirmación y liberación | H4 | — |
+| BM-61 | `payment-service`: cobro con pasarela simulada y reembolso | H4 | — |
+| BM-62 | Flujo completo de compra: reservar, cobrar, confirmar y compensar | H4 | BM-58, BM-60, BM-61 |
+| BM-63 | Web: pago del cliente, y catálogo y stock del comercio | H5 | BM-62 |
+| BM-64 | Capacidad del clúster y restos del recorte | H4 | — |
+| BM-65 | Ciclo de QA del Sprint 4 con evidencia | H4 | BM-63, BM-64 |
+
+**Si el sprint crece, BM-57 es la primera que sale.** En ese caso, cada cliente sigue atado a la tienda de su token: BM-59 y BM-65 muestran varias tiendas, pero un mismo cliente solo puede comprar en la suya.
+
+**Entornos:** en este sprint, solo QA. El ciclo de PROD de H4 es uno solo y se hace al terminar el Sprint 5.
+
+Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, web de administrador y pago en efectivo. Fuera del proyecto: facturación del SRI, disputas, incidencias y BFF (ADR-016).
+
+## Decisiones técnicas del sprint
+
+- **Compra:** las reglas de precio, tienda cerrada, stock, pago y reembolso están en ADR-017.
+- **Contratos, eventos y mensajes:** se deciden en BM-58, BM-60, BM-61 y BM-62.
+- **Tiendas de demostración:** tres, con los mismos repartidores.
+- **Productos:** sin variantes.
+- **Edición del catálogo:** en el panel de Strapi, que no se publica en Internet.
+- **Web del comercio:** muestra los productos, marca agotados y ajusta el stock. No edita productos.
+- **Datos de la tienda:** en Strapi, porque no habrá `merchant-ops-service`.
+- **Restos del recorte (BM-64):** esquemas `billing` y `merchant`, tópico `billing-events`, y los nombres en `up.sh`, Terraform y eslint. Hasta entonces siguen siendo 13 esquemas; después quedan 11.
+
+## Datos del sistema actual que condicionan el sprint
+
+- `POST /api/v1/orders` acepta el precio, el envío, el descuento y la ubicación de la tienda que manda el cliente. Lo corrige BM-58.
+- La tienda del cliente sale de su token (`tenant_id`), así que solo puede comprar en una. Lo cambia BM-57.
+- `payment-confirmation` lo usan la web, la E2E y cuatro scripts de k6: `smoke.js`, `order-dispatch-load.js`, `prod-load.js` y `hpa-load.js`. Se retira en BM-62.
+- En el drenado de BM-51, dos pods (`auth-tenant-service` y RabbitMQ) no cupieron en su zona, con 4 nodos, el máximo. Lo revisa BM-64.
+- En ese mismo drenado, una solicitud pasó 20,9 s dentro de Kong ([ADR-010](../adr/ADR-010-kong-api-gateway-nlb.md)). Lo investiga BM-54.
+- No hay ningún servicio en Node: BM-56 es el primero y trae su CI.
+
+## Decisiones para más adelante
+
+| Cuándo | Qué hay que decidir |
+|---|---|
+| Sprint 5 | Canal del reporte diario (HU-03) |
+| Sprint 5 | Caso de uso de la IA: leer un menú o verificar la foto de entrega |
+| Sprint 5 | Comisión: 5 % u 8 % |
+| Sprint 5 | Comprobante simple de la compra |
+| Fin del Sprint 5 | Dominio, HTTPS y enlaces de QA y PROD |
+| Antes de las apps | Conexión MQTT de los teléfonos |
+| Si hay tiempo | Efectivo, envío por distancia, registro libre y variantes de producto |
+
+## Sprint 5 previsto
+
+`notification-service`, `reporting-service`, n8n, IA y el ciclo de PROD de H4.

@@ -14,13 +14,15 @@ Cada ADR registra una decisión **tal como se implementa en AWS Academy Learner 
 | [ADR-006](ADR-006-mqtt-mosquitto-websockets.md) | MQTT (Mosquitto) para repartidores y WebSockets para clientes | Aceptada | REQ-15 |
 | [ADR-007](ADR-007-managed-node-group-hpa.md) | Managed Node Group con HPA | Aceptada | REQ-22, REQ-18 |
 | [ADR-008](ADR-008-vpc-2az-nat-gateway.md) | 1 VPC en 2 AZ con 1 NAT Gateway | Aceptada | REQ-13, REQ-18 |
-| [ADR-009](ADR-009-acl-proveedor-sri.md) | Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa | Aceptada | REQ-06 |
+| [ADR-009](ADR-009-acl-proveedor-sri.md) | Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa | Reemplazada por ADR-016 | REQ-06 |
 | [ADR-010](ADR-010-kong-api-gateway-nlb.md) | Kong como API Gateway en EKS detrás de 1 NLB | Aceptada | REQ-05, REQ-14 |
 | [ADR-011](ADR-011-n8n-orquestacion.md) | n8n para orquestación de flujos de negocio | Aceptada | REQ-20 |
 | [ADR-012](ADR-012-puerto-ia-desacoplado.md) | Puerto de IA desacoplado del proveedor de modelos | Aceptada | REQ-25 |
 | [ADR-013](ADR-013-perfil-aws-academy.md) | Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero | Aceptada | REQ-05, REQ-11, REQ-12, REQ-18, REQ-22 |
 | [ADR-014](ADR-014-identidad-amazon-cognito.md) | Identidad con Amazon Cognito User Pool y validación de JWT en Kong OSS | Aceptada | REQ-05, REQ-14, REQ-23 |
 | [ADR-015](ADR-015-apps-cliente-y-dominio.md) | Apps cliente que crecen con el backend, configuración en ejecución y dominio | Aceptada | REQ-03, REQ-05, REQ-14, REQ-15 |
+| [ADR-016](ADR-016-recorte-13-servicios.md) | Recorte del alcance a 13 servicios | Aceptada | REQ-02, REQ-03, REQ-04, REQ-06, REQ-11, REQ-14, REQ-15, REQ-17, REQ-20 |
+| [ADR-017](ADR-017-flujo-de-compra.md) | Flujo de compra: pedido calculado por el servidor, stock reservado y pago simulado | Aceptada | REQ-04, REQ-05, REQ-06, REQ-11, REQ-15, REQ-16 |
 
 ## Convenciones
 

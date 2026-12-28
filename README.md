@@ -2,12 +2,23 @@
 
 Multi-tenant last-mile delivery platform for local merchants in Ecuador. Final project for the Distributed Programming course (UCE).
 
-The system is made up of 16 microservices organized by Bounded Context (DDD), with hexagonal architecture in every service, domain events on Kafka, CQRS with a Transactional Outbox in Core Order, and SRI electronic invoicing through an anti-corruption layer. QA and PROD are deployed ephemerally on AWS Academy Learner Lab; day-to-day development runs locally with Docker Compose.
+The system is made up of 13 services organized by Bounded Context (DDD), with hexagonal architecture in every service, domain events on Kafka (`order-ready-topic`, `order-events`, `fleet-events`, `tenant-events`) and CQRS with a Transactional Outbox in Core Order. The scope was reduced from 16 services in [ADR-016](docs/adr/ADR-016-recorte-13-servicios.md): SRI electronic invoicing, `merchant-ops-service` and `bff-graphql` are out. QA and PROD are deployed ephemerally on AWS Academy Learner Lab; day-to-day development runs locally with Docker Compose.
 
 - Technical design: [`docs/architecture-proposal.md`](docs/architecture-proposal.md) (BM-ARCH-PROP-001; what gets built is Chapter 13 and Annex C).
 - Requirements: [`docs/requirements.md`](docs/requirements.md) (REQ-01 … REQ-25).
 - Progress status: [`docs/PROGRESS.md`](docs/PROGRESS.md).
 - Architecture decisions: [`docs/adr/`](docs/adr/README.md).
+- Active sprint: [`docs/planning/sprint-4.md`](docs/planning/sprint-4.md).
+
+| Language | Services |
+|---|---|
+| Java 21 + Spring Boot | `auth-tenant-service`, `order-command-service`, `order-query-service`, `payment-service`*, `inventory-service`* |
+| Go 1.27 | `fleet-dispatch-engine`, `tracking-service` |
+| Node 22 + TypeScript | `catalog-service`* (with Strapi) |
+| Python 3.12 | `notification-service`*, `reporting-service`* (GraphQL), `ai-vision-service`* |
+| Off the shelf | Kong (API gateway), `n8n-orchestrator`* |
+
+\* Not built yet.
 
 ## Monorepo structure
 
@@ -45,7 +56,7 @@ barriomarket/
 |---|---|---|
 | Node.js | 22 | `.nvmrc` |
 | Java (JDK) | 21 | `.java-version` |
-| Go | 1.23 | `go.work` |
+| Go | 1.27 | `go.work` |
 | Python | 3.12 | `.python-version` |
 | Docker (with Compose v2) | recent | — |
 | Git | ≥ 2.40 | — |

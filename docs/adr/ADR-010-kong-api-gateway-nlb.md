@@ -10,6 +10,8 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
 ## Decisión
 
+> **Alcance (2026-12-28):** `bff-graphql` no se construye. GraphQL lo ofrece `reporting-service`, publicado por Kong ([ADR-016](ADR-016-recorte-13-servicios.md)).
+
 - **Kong Gateway DB-less** instalado con el chart oficial `kong/kong` y los valores `infra/helm/values/academy/kong.yaml`, con el Ingress Controller habilitado.
 - Plugins: `jwt`, `rate-limiting` con política local, CORS y correlation-id (este último pendiente; hoy cada servicio genera o propaga `X-Correlation-Id`, BM-31). Enruta REST, GraphQL (`bff-graphql`) y WebSockets.
   > Emisor de los tokens y validación con clave pública fija en Kong OSS: ver [ADR-014](ADR-014-identidad-amazon-cognito.md) (Propuesta).

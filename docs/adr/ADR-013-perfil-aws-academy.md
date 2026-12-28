@@ -19,6 +19,8 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 
 ## Decisión
 
+> **Alcance (2026-12-28):** `billing-sri-acl` no se construye ([ADR-016](ADR-016-recorte-13-servicios.md)). Los 13 esquemas pasan a 11 en BM-64.
+
 **1. Identidad y permisos (§13.3)**
 
 - Clúster y nodos usan `LabRole` (`data "aws_iam_role" "lab" { name = "LabRole" }`).

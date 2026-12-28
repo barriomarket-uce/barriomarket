@@ -10,6 +10,8 @@ Los repartidores usan apps móviles en redes intermitentes y emiten su posición
 
 ## Decisión
 
+> **Alcance (2026-12-28):** `merchant-ops-service` no se construye ([ADR-016](ADR-016-recorte-13-servicios.md)). El tablero del comercio usa consulta periódica (ADR-015, BM-43).
+
 - **MQTT 5 con Eclipse Mosquitto 2** desplegado con `infra/k8s/academy/mosquitto.yaml` (≈ 10 MiB de memoria), con suscripciones compartidas `$share/...` y autenticación por contraseña (credenciales en Kubernetes Secrets):
   - telemetría GPS del repartidor (consumida por `tracking-service`);
   - ofertas de viaje publicadas por `fleet-dispatch-engine`.
