@@ -123,6 +123,6 @@
 
 ## Queda abierto
 
-- **Login del administrador sin HTTPS.** Cognito exige HTTPS en las URLs de retorno, salvo `localhost`, así que el de `bm-admin` solo funcionará en `localhost` hasta tener el dominio. El del cliente y del comercio quedó resuelto en BM-41 y se probó en QA con el Cognito real, por `port-forward` (BM-50); falta por el NLB (BM-51).
+- **Login del administrador sin HTTPS.** Cognito exige HTTPS en las URLs de retorno, salvo `localhost`, así que el de `bm-admin` solo funcionará en `localhost` hasta tener el dominio. El del cliente y del comercio quedó resuelto en BM-41 y se probó con el Cognito real en QA, por `port-forward` (BM-50), y en PROD, por el NLB y sin HTTPS (BM-51).
 - **DNS dinámico.** deSEC es el candidato preferido; falta verificar que acepte un CNAME hacia el NLB y pedir el CNAME al profesor.
 - **App del repartidor.** Mosquitto solo es accesible dentro del clúster y usa un usuario compartido. Falta decidir cómo exponerlo, con credenciales por repartidor.

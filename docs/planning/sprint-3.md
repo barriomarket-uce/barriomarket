@@ -52,7 +52,7 @@ Fuera del sprint: apps móviles, escritorio, web de administrador, varias tienda
 - Kong lee el token solo de la cabecera `Authorization` (ver ADR-015, seguimiento en vivo).
 - `POST /api/v1/orders` acepta el precio, el envío y el descuento que manda el cliente. Se corrige con el catálogo, en H4.
 - En el ciclo de PROD de H2 el HPA no escaló a 3 réplicas ni a 75 solicitudes por segundo. BM-49 deja una carga de escrituras para demostrarlo (`hpa-load.sh`).
-- En el clúster, Kong Ingress Controller mantiene las direcciones de los pods; los ajustes de DNS de BM-48 son solo de Compose. `pod-recovery.sh` lo prueba con tráfico: sin errores en kind (BM-49); falta en QA y PROD.
+- En el clúster, Kong Ingress Controller mantiene las direcciones de los pods; los ajustes de DNS de BM-48 son solo de Compose. `pod-recovery.sh` lo prueba con tráfico: sin errores en los rollouts en kind (BM-49), QA (BM-50) ni PROD (BM-51).
 
 ## Servicios sin hito
 
