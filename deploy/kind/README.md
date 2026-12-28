@@ -18,6 +18,7 @@ bash scripts/academy/pod-recovery.sh --target kind --profile integration
 bash scripts/academy/hpa-load.sh --target kind --profile integration
 bash scripts/academy/tracking-latency.sh --target kind
 bash scripts/academy/assignment-burst.sh --target kind
+bash scripts/academy/prod-load.sh --target kind --duration 1m
 bash scripts/academy/gateway-balancer.sh --target kind   # Kong as in PROD; up.sh --profile integration undoes it
 bash deploy/kind/down.sh
 ```

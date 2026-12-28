@@ -1,8 +1,8 @@
 // PROD load test through the public gateway (REQ-08, BM-35): about 50 requests/s for 2 minutes
 // against Kong (the NLB in PROD, a kubectl port-forward in QA) with Cognito access tokens of two
 // seed users of the demo tenant. Run it with scripts/academy/prod-load.sh, which also starts
-// courier-sim and, afterwards, `nx run e2e-tests:prod-load-verify` (dispatch p99 < 1 s and
-// projection lag p95 < 500 ms, like the release gate).
+// courier-sim and, afterwards, checks the orders and the latencies of the load (dispatch p99 < 1 s
+// and projection lag p95 < 500 ms, like the release gate).
 //
 // Mix (requests per second at SCALE=1; every scenario is a constant-arrival-rate):
 //   read_by_id  20/s  GET /api/v1/orders/{id} (CUSTOMER) of an order of the read pool

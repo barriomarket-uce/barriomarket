@@ -13,7 +13,7 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H3 — Logística Go (Sprint 3, plan en [`docs/planning/sprint-3.md`](planning/sprint-3.md))
-- **Rama activa:** `docs/BM-50-qa-cycle-h3` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-50-load-verifier-baseline` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-15 (H3) y REQ-03 (web inicial, adelantada de H5). BM-25: ciclo de PROD completado sobre `7b6f2a5` (sesión 6). Checkpoints de PROD cumplidos: REQ-05, REQ-08, REQ-12, REQ-13 y REQ-16. Pendientes: REQ-14, REQ-18, REQ-21 y REQ-22, con su comando listo (BM-49). BM-50: ciclo de QA de H3 completado sobre `1ab073c` (sesión 7), con los checkpoints de QA de REQ-05, REQ-08, REQ-13, REQ-18 y REQ-21. Ningún `[REQ-XX]` principal se marca.
 - **En construcción:** `apps/web` (BM-41: base, login y zonas por rol; BM-42: web del cliente; BM-48: mapa en vivo; BM-43: web del comercio), y `tracking-service` (BM-46 y BM-47), validados en QA con Cognito y DynamoDB reales (BM-50, 2026-12-28). A los dos les falta el ciclo de PROD (BM-51). Los 4 de H2 (`order-command-service`, `order-query-service`, `auth-tenant-service`, `fleet-dispatch-engine`) están validados en QA (BM-35) y en PROD (BM-25).
 - **Consumo AWS Academy acumulado:** USD 2.92 (6 ciclos QA y 1 de PROD, 11.09 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
@@ -860,10 +860,29 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **DynamoDB con LabRole:** `tracking-service` escribió y leyó el recorrido de los 20 pedidos desde el pod, lo que estaba pendiente de BM-47.
   - **Videos:** no incluyen `down.sh`, por decisión del desarrollador. El cierre queda registrado con la salida del script.
   - **Guía corregida:** los comandos `bash scripts/...` van en Git Bash. Desde PowerShell, `bash` puede abrir el de WSL, donde no está `kubectl`.
-  - **Pendiente, en una rama `fix/*` antes de BM-51:** que `verify-prod-load.ts` reste el histograma de antes y el de después de la carga, como ya hace `assignment-burst.sh`. En PROD pasaría lo mismo.
-    - **El retraso de la proyección tiene el mismo problema:** `order_projection_lag_seconds` también se lee acumulado (2.635, 2.858 y 3.087 observaciones en las tres ejecuciones). Hay que corregir los dos.
+  - **Pendiente, resuelto en `fix/BM-50-load-verifier-baseline` (entrada siguiente):** que `verify-prod-load.ts` reste el histograma de antes y el de después de la carga, como ya hace `assignment-burst.sh`. En PROD pasaría lo mismo.
+    - **El retraso de la proyección tiene el mismo problema:** `order_projection_lag_seconds` también se lee acumulado (2.635, 2.858 y 3.087 observaciones en las tres ejecuciones). Corregidos los dos.
   - **Pendiente:** el ciclo de PROD (BM-51).
   - **Matriz:** se marcan los checkpoints de QA de REQ-05, REQ-08, REQ-13, REQ-18 y REQ-21, con reporte escrito o CI, sin video. Ningún `[REQ-XX]` principal se marca.
+- 2026-12-28: REQ-08, REQ-15 y REQ-18 (en curso, `fix/BM-50-load-verifier-baseline`) — **BM-50, `prod-load.sh` mide solo su carga.** Resta, pod por pod y por su nombre, lo que cada uno había observado antes de k6, en la asignación y en la proyección. No cambian los límites ni el release gate. Detalle en `docs/testing-strategy.md` §8.
+  - **Dos partes y tres códigos:** pedidos y HTTP, y latencias. 0 pasa, 1 falla y 2 (`NOT VALID`) cuando los pedidos y HTTP pasaron pero las latencias no se midieron.
+  - **Para BM-51:** las latencias salen de una ejecución sin drenado y con código 0. En la del drenado se acepta un 2 solo si la causa es un pod del nodo drenado.
+  - **`--target kind`** y las comprobaciones previas de `lib/target.sh`: el script ya no empieza si el contexto o las réplicas no son los del perfil. Se quita el target `prod-load-verify`, porque Nx convierte un 2 en 1.
+  - **Pruebas en kind,** con el perfil de QA. Las cargas 1 y 2 van justo después de `assignment-burst.sh`, sin reiniciar nada:
+
+    | Carga | Código | Con repartidor / observaciones | p99 de asignación | p95 de la proyección |
+    |---|---|---|---|---|
+    | 1. Después de las ráfagas | 1 | 13 / 13 | 2,435 s | 298,5 ms |
+    | 2. Repetición, con otras ráfagas antes | 0 | 13 / 13 | 24,9 ms | 38,9 ms |
+    | 3. Pod de fleet borrado a la mitad | 2 | 13 / 5 | Sin medir | Sin medir |
+    | 4. Réplica nueva de `order-query-service` (3 min) | 2, falso positivo | 36 / 41 | Sin medir | Sin medir |
+    | 5. Contenedor de fleet reiniciado a la mitad | 2 | 12 / 5 | Sin medir | Sin medir |
+    | 6. Repetición de la 4, corregida | 0 | 37 / 37 | 24,7 ms | 24,5 ms |
+
+    - **La carga 1 fue lenta de verdad,** y el verificador la midió bien. La causa es el disco de Docker en el equipo de desarrollo: con el clúster sin carga, un `fsync` aislado se bloqueó unos 2 s cuatro veces en un minuto.
+    - **La carga 4 descubrió un error del verificador:** la hora de inicio que publica un servicio en Go se mueve cuando se corrige el reloj del nodo, hasta 2 s en 3 min, y se tomaba por un reinicio. Ahora se admiten 5 s. La carga 5 comprueba que un reinicio real se sigue detectando.
+  - **Pendiente:** el ciclo de PROD (BM-51).
+  - **Matriz:** ningún `[REQ-XX]` se marca.
 
 ---
 

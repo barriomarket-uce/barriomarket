@@ -202,7 +202,7 @@ bash scripts/academy/prod-load.sh --profile integration --duration 1m
 
 **Esperado:** `[OK] PROD load test passed.`, sin 429 y con un p95 de `X-Kong-Proxy-Latency` menor de 10 ms.
 
-> **Falla después del paso 7, mientras no se corrija el verificador:** el p99 de asignación incluye las ráfagas de ese paso, porque lee el histograma acumulado (`docs/testing-strategy.md` §8). Repetirlo da el mismo resultado.
+Mide solo su carga, así que puede ir justo después de las ráfagas del paso 7. Con código 2 (`NOT VALID`) los pedidos y HTTP pasaron, pero las latencias no se midieron: el reporte dice por qué, y se repite.
 
 ## 9. `zap-scan.sh`
 
