@@ -862,7 +862,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
   - **Guía corregida:** los comandos `bash scripts/...` van en Git Bash. Desde PowerShell, `bash` puede abrir el de WSL, donde no está `kubectl`.
   - **Pendiente, en una rama `fix/*` antes de BM-51:** que `verify-prod-load.ts` reste el histograma de antes y el de después de la carga, como ya hace `assignment-burst.sh`. En PROD pasaría lo mismo.
     - **El retraso de la proyección tiene el mismo problema:** `order_projection_lag_seconds` también se lee acumulado (2.635, 2.858 y 3.087 observaciones en las tres ejecuciones). Hay que corregir los dos.
-  - **Pendiente:** anotar el saldo del Learner Lab, y el ciclo de PROD (BM-51).
+  - **Pendiente:** el ciclo de PROD (BM-51).
   - **Matriz:** se marcan los checkpoints de QA de REQ-05, REQ-08, REQ-13, REQ-18 y REQ-21, con reporte escrito o CI, sin video. Ningún `[REQ-XX]` principal se marca.
 
 ---
@@ -1108,7 +1108,7 @@ Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección
 ### 4.4 Consumo real
 
 - Acumulado estimado (`cost-meter.sh report`): **USD 2.92** (7 sesiones, 11.09 h) / tope interno USD 20.00
-- Saldo del Learner Lab: **USD 49.70** disponibles al 2026-12-09 ("Used $0.3 of $50"), después de la sesión 2 y del `bootstrap.sh` de BM-28. Al cerrar la sesión 3 (2026-12-10, BM-30) seguía en **USD 49.70** ("Used $0.3 of $50"), todavía sin reflejar esa sesión (USD 0.38 estimados). Al cerrar la sesión 4 (2026-12-10, BM-32) seguía en **USD 49.70** ("Used $0.3 of $50"), sin reflejar las sesiones 3 y 4 (USD 0.62 estimados entre ambas). El Learner Lab actualiza el saldo con varias horas de retraso; la cifra de referencia es la de `cost-meter.sh` (USD 1.07 acumulado). Al cerrar la sesión 5 (2026-12-11, BM-35) el Learner Lab mostraba **USD 49.40** disponibles ("Used $0.6 of $50"); `cost-meter.sh` estima USD 1.46 acumulados, así que el saldo oficial sigue con retraso respecto de las sesiones 3 a 5. Al cerrar la sesión 6 (2026-12-24, BM-25) mostraba **USD 48.80** disponibles ("Used $1.2 of $50"), frente a USD 2.28 estimados. El saldo al cerrar la sesión 7 (2026-12-28, BM-50) está sin anotar: solo lo muestra la consola del laboratorio.
+- Saldo del Learner Lab: **USD 49.70** disponibles al 2026-12-09 ("Used $0.3 of $50"), después de la sesión 2 y del `bootstrap.sh` de BM-28. Al cerrar la sesión 3 (2026-12-10, BM-30) seguía en **USD 49.70** ("Used $0.3 of $50"), todavía sin reflejar esa sesión (USD 0.38 estimados). Al cerrar la sesión 4 (2026-12-10, BM-32) seguía en **USD 49.70** ("Used $0.3 of $50"), sin reflejar las sesiones 3 y 4 (USD 0.62 estimados entre ambas). El Learner Lab actualiza el saldo con varias horas de retraso; la cifra de referencia es la de `cost-meter.sh` (USD 1.07 acumulado). Al cerrar la sesión 5 (2026-12-11, BM-35) el Learner Lab mostraba **USD 49.40** disponibles ("Used $0.6 of $50"); `cost-meter.sh` estima USD 1.46 acumulados, así que el saldo oficial sigue con retraso respecto de las sesiones 3 a 5. Al cerrar la sesión 6 (2026-12-24, BM-25) mostraba **USD 48.80** disponibles ("Used $1.2 of $50"), frente a USD 2.28 estimados. Al cerrar la sesión 7 (2026-12-28, BM-50) mostraba **USD 48.00** disponibles ("Used $2 of $50"), frente a USD 2.92 estimados.
 - Lambda, Glue y Athena (BM-28) no tienen costo en reposo; la prueba en vivo del 2026-12-09 escaneó 116 bytes en Athena.
 
 ---
