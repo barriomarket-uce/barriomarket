@@ -2,12 +2,22 @@
 
 Proyecto final de Programación Distribuida (UCE). Plataforma multi-tenant de delivery de última milla para comercios locales en Ecuador. Monorepo Nx políglota.
 
+## Alcance vigente
+
+- **13 servicios (ADR-016).**
+  - Existen: Kong, `auth-tenant-service`, `order-command-service`, `order-query-service`, `fleet-dispatch-engine` y `tracking-service`.
+  - Faltan: `catalog-service` (con Strapi), `inventory-service` y `payment-service` (Sprint 4); `notification-service`, `reporting-service`, `ai-vision-service` y n8n (Sprint 5).
+- **Fuera del alcance:** `billing-sri-acl` y la facturación SRI, `merchant-ops-service`, `bff-graphql`, disputas e incidencias. No se construyen ni se proponen, aunque otro documento, el diseño o un script los nombre.
+- **Si dos documentos se contradicen,** vale el primero de esta lista: CLAUDE.md, el ADR más reciente, el plan del sprint activo, `docs/requirements.md` y, al final, `docs/architecture-proposal.md` y `docs/ux/propuesta`.
+- **Restos:** los nombres de lo retirado que quedan en scripts, SQL, Terraform y eslint, y el tópico `billing-events`, los quita BM-64. No son trabajo pendiente de construir.
+
 ## Fuentes de verdad (leer antes de decidir, no pedir que se repitan)
 
 - `docs/PROGRESS.md` — estado real del avance. **Leerlo al iniciar cada sesión** para saber qué hito, requerimiento y rama están en curso.
 - `docs/requirements.md` — matriz de los 25 requerimientos (REQ-01 … REQ-25) con su verificación en QA y PROD.
 - `docs/architecture-proposal.md` (BM-ARCH-PROP-001) — diseño técnico. Los Capítulos 1–12 son diseño de referencia; lo que se construye y despliega es el **Capítulo 13 y el Anexo C**. Consultar solo la sección necesaria, no el documento completo.
-- `docs/planning/sprint-3.md` — plan del sprint activo: orden, dependencias y decisiones técnicas de H3.
+- `docs/planning/sprint-4.md` — plan del sprint activo: orden, dependencias, decisiones técnicas y decisiones para más adelante.
+- `docs/adr/ADR-017-flujo-de-compra.md` — reglas de la compra: precio, stock, pago y reembolso.
 - `docs/ux/README.md` — diseño de las apps cliente: cobertura de cada pantalla y decisiones. Leerlo antes de construir una pantalla y actualizar su fila en el mismo PR (ADR-015).
 
 ## Entornos: QA y PROD viven en AWS Academy Learner Lab
@@ -19,7 +29,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 | Rama | `qa` | `main` (ver Flujo temporal de releases mientras esté vigente) |
 | Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
 | Nodos EKS | 3 × t3.medium, subredes públicas, sin NAT ni NLB (acceso por `kubectl port-forward`) | 3–4 × t3.medium, subredes privadas, 1 NAT, NLB público delante de Kong |
-| Servicios | Subconjunto del hito | Los 16 microservicios |
+| Servicios | Subconjunto del hito | Los 13 servicios |
 
 - Ambos entornos son **efímeros**: `up.sh` → validar → grabar evidencia → `down.sh`. Nunca dejar el clúster encendido.
 - Tope de gasto: USD 20 de los USD 50 de crédito de cada laboratorio (`scripts/academy/cost-meter.sh` corta en USD 18).
@@ -34,12 +44,12 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - Instancias hasta tamaño medium (t3.medium / t4g.medium). Managed Node Group, sin Karpenter.
 - Sin Transit Gateway, MSK, ElastiCache, Amazon MQ ni OpenSearch. Sustitutos in-cluster: Kafka (Strimzi, KRaft), RabbitMQ (Cluster Operator), Mosquitto, Redis (imagen oficial), Apicurio Registry.
 - No usar charts ni imágenes de Bitnami.
-- Datos: 1 RDS PostgreSQL 16 `db.t4g.micro` con 13 esquemas aislados por rol (`infra/sql/bm-schemas.sql`) + DynamoDB + Redis.
+- Datos: 1 RDS PostgreSQL 16 `db.t4g.micro` con 13 esquemas aislados por rol (`infra/sql/bm-schemas.sql`; 11 cuando BM-64 retire `billing` y `merchant`) + DynamoDB + Redis.
 
 ## Arquitectura obligatoria
 
-- **Lenguajes:** Java 21 + Spring Boot 3.x (Order, Payment, Inventory, Auth, Merchant), Go 1.27 (Fleet Dispatch, Tracking), Node 22 + TypeScript (Billing SRI ACL, Catalog, BFF), Python 3.12 (Notification, Reporting, AI Vision), n8n.
-- **Comunicación:** gRPC entre servicios (`libs/contracts/proto`), Kafka para eventos de dominio (`order-ready-topic`, `order-events`, `billing-events`), RabbitMQ para colas de trabajo con DLQ, MQTT para repartidores, WebSockets para clientes, REST/GraphQL a través de Kong.
+- **Lenguajes:** Java 21 + Spring Boot 3.x (Order, Payment, Inventory, Auth), Go 1.27 (Fleet Dispatch, Tracking), Node 22 + TypeScript (Catalog), Python 3.12 (Notification, Reporting, AI Vision), n8n.
+- **Comunicación:** gRPC entre servicios (`libs/contracts/proto`), Kafka para eventos de dominio (`order-ready-topic`, `order-events`, `fleet-events`, `tenant-events`), RabbitMQ para colas de trabajo con DLQ, MQTT para repartidores, WebSockets para clientes, REST y GraphQL (de `reporting-service`) a través de Kong.
 - **Estilos:** Microservicios, Hexagonal, Event-Driven, CQRS con Transactional Outbox en Core Order.
 - **Hexagonal en todos los servicios:** `domain` (sin dependencias externas) / `ports` (in y out) / `adapters` (Kafka, JPA, Redis, gRPC, REST). El dominio nunca importa frameworks ni adaptadores.
 - **Principios:** SOLID, DRY, KISS, YAGNI, Encapsulación, GRASP.

@@ -6,6 +6,8 @@
 
 ## Contexto
 
+> **Alcance (2026-12-28):** n8n queda con HU-03 y, opcional, `tenant-onboarding`. HU-03 lee las ventas de `reporting-service` por GraphQL, sin BFF ([ADR-016](ADR-016-recorte-13-servicios.md)).
+
 Varios procesos de negocio cambian con frecuencia y combinan servicios internos con canales externos (§11.2, §11.3):
 
 - **HU-03:** reporte diario consolidado a las 23:00 (hora local del tenant, `America/Guayaquil` por defecto) por WhatsApp o email, a partir de una consulta GraphQL.

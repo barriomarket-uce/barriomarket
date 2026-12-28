@@ -1,6 +1,6 @@
 # ADR-009 — Capa anticorrupción hacia un proveedor SRI autorizado en lugar de integración SOAP directa
 
-- **Estado:** Aceptada
+- **Estado:** Reemplazada por [ADR-016](ADR-016-recorte-13-servicios.md)
 - **Fecha:** 2026-11-17
 - **Requerimientos relacionados:** REQ-06
 

@@ -1,6 +1,7 @@
 # Sprint 3 — H3 Logística en vivo + web
 
-- **Fechas:** 24 al 31 de diciembre de 2026.
+- **Estado:** cerrado el 2026-12-28, con sus 15 tareas (BM-37 a BM-51) y el tag `prod-rc/06`. Sigue el [Sprint 4](sprint-4.md).
+- **Fechas previstas:** 24 al 31 de diciembre de 2026.
 - **Objetivo:** seguir un pedido en vivo hasta la entrega (HU-02), tener la web inicial de cliente y comercio con lo de H2, y probar H3 en QA y PROD con evidencia.
 - **Alcance detallado de cada tarea:** su issue en Jira (proyecto BM).
 - **Diseño y cobertura de pantallas:** [`docs/ux/README.md`](../ux/README.md). **Reglas de las apps:** [ADR-015](../adr/ADR-015-apps-cliente-y-dominio.md).
@@ -25,9 +26,7 @@
 | BM-50 | Pruebas de HU-02 y ciclo de QA, con EV-H3-01 y EV-H3-02 | H3 | BM-45, BM-47 |
 | BM-51 | Ciclo de PROD de H3, corte de los `release/NN-*` y cierre del hito | H3 | BM-49, BM-50 |
 
-**Orden de lo que falta (2026-12-27):** BM-50 y BM-51. Qué comando mide cada pendiente de H2, y en qué orden, está en el log de BM-49 de `docs/PROGRESS.md`.
-
-La web se despliega en los ciclos de QA (BM-50) y de PROD (BM-51) de H3 y se corta en `release/05-h3-closing`. Entra lo que esté mergeado en ese momento: BM-41 y BM-42 son fijas. Si falta tiempo, pasan al Sprint 4 primero BM-43 y después BM-48. El tracking se demuestra también con las pruebas y el simulador.
+La web completa (BM-41, BM-42, BM-43 y BM-48) entró en el sprint. Se desplegó en los ciclos de QA (BM-50) y de PROD (BM-51) y se cortó en `release/05-h3-web`.
 
 Fuera del sprint: apps móviles, escritorio, web de administrador, varias tiendas, pago real y app del repartidor.
 
@@ -62,15 +61,18 @@ Fuera del sprint: apps móviles, escritorio, web de administrador, varias tienda
 |---|---|
 | `payment-service` | H4 |
 | `inventory-service` | H4, junto al catálogo |
-| `merchant-ops-service` | H5 |
+| `merchant-ops-service` | Retirado el 2026-12-28 ([ADR-016](../adr/ADR-016-recorte-13-servicios.md)) |
 
-## Corte de H3 (propuesta)
+## Corte de H3
 
-Se confirma al cerrar el hito, según el flujo temporal de releases de `CLAUDE.md`:
+Cortado el 2026-12-28, según el flujo temporal de releases de `CLAUDE.md`. Commit probado en PROD: `c871a47`.
 
-1. `release/02-h3-trip-lifecycle`: BM-37, BM-38, BM-39, BM-40 y BM-44.
-2. `release/03-h3-grpc`: BM-45.
-3. `release/04-h3-tracking`: BM-46 y BM-47.
-4. `release/05-h3-closing`: web, pendientes de H2 y evidencia, con el tag `prod-rc/05`.
+| Slice | Contenido | Commit | Archivos |
+|---|---|---|---|
+| `release/02-h3-trip-lifecycle` | BM-37, BM-38, BM-39, BM-40 y BM-44 | `bfeb0ab` | 167 |
+| `release/03-h3-grpc` | BM-45 | `bac006d` | 110 |
+| `release/04-h3-tracking` | BM-46 y BM-47 | `f841866` | 104 |
+| `release/05-h3-web` | BM-41, BM-42, BM-43 y BM-48 | `b44c0f1` | 326 |
+| `release/06-h3-closing` | BM-49, BM-50 y BM-51, con el tag `prod-rc/06` | `2903478` | 126 |
 
-Los slices se cortan sobre commits de `qa` en orden. La web se mergea después de BM-47, así que toda entra en `release/05-h3-closing`.
+La propuesta inicial eran cuatro slices, con la web dentro del cierre. La web salió a su propio slice porque ese cierre tendría 424 archivos, y la referencia es de unos 150.
