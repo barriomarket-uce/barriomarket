@@ -165,6 +165,12 @@ bash scripts/academy/prod-load.sh --profile full
 bash scripts/academy/prod-load.sh --profile integration --scale 0.2 --duration 1m
 ```
 
+**Límite conocido (BM-50): el verificador lee histogramas acumulados.** `verify-prod-load.ts` no resta lo que los pods observaron antes de la carga, ni en `dispatch_assignment_seconds` ni en `order_projection_lag_seconds`.
+
+- En el ciclo de QA de H3 falló dos veces por eso: p99 de 1,456 y 1,454 s, con 355 y 367 observaciones, casi todas de las ráfagas de `assignment-burst.sh`.
+- Tras reiniciar `fleet-dispatch-engine` pasó, con un p99 de 48,4 ms. Sale de 13 pedidos, así que no mide la capacidad.
+- **Pendiente antes de BM-51,** donde pasaría lo mismo: restar el histograma de antes y el de después, como `assignment-burst.sh`.
+
 ## 9. OWASP ZAP (REQ-05, BM-35)
 
 Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
@@ -180,6 +186,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 - **Autenticación:** access token de `demo-owner` (`--user` para otro usuario semilla), obtenido de Cognito con la contraseña guardada en SSM. Viaja solo en el entorno del contenedor (`ZAP_AUTH_HEADER_VALUE`) y nunca se imprime. ZAP usa 2 hilos por host para no chocar con el límite de 100 solicitudes/s.
 - **Reglas:** `infra/zap/rules.tsv` (formato de configuración de ZAP). Un falso positivo se marca `IGNORE` con una justificación en la cuarta columna; `zap-report.mjs` rechaza un `IGNORE` sin justificación.
 - **Cabeceras de seguridad (BM-50):** los avisos 10021 (`X-Content-Type-Options`) y 90004 (`Cross-Origin-Resource-Policy`) ya no deben aparecer en la API, porque Kong pone las dos en todas sus respuestas ([ADR-010](adr/ADR-010-kong-api-gateway-nlb.md)). Si vuelven, falta `bm-security-headers` en alguna ruta. `test-kong-gateway.mjs` y `smoke.js` también las comprueban.
+- **Medido en QA (BM-50, 2026-12-28):** 0 High y 0 Medium en las cuatro APIs, sin 10021, 90004 ni 10036, en 15 min 22 s. Queda un Low, 100001: rutas que no son de la API y que responde la web.
 - **Resultado:** reportes HTML y JSON por API en `~/.bm-academy/zap/<fecha>/`, fuera del repositorio. `zap-report.mjs` resume las alertas por riesgo y falla si alguna alerta **High** no tiene un `IGNORE` justificado.
 
 ```powershell
@@ -220,6 +227,7 @@ Un 2xx con otro contenido, un 404 o un 405 cuenta como respuesta de otro servici
 - **En QA, borrar `order-query-service` corta también el recorrido,** porque `tracking-service` le consulta el pedido. El informe lo atribuye a ese paso.
 - **Un fallo del `port-forward` invalida la prueba** (código de salida 2): no dice nada de los servicios.
 - **Kong solo se borra detrás de un balanceador:** en PROD, o al final del ciclo de QA con `--only gateway` (§14). En kind, HAProxy ocupa el lugar del NLB: prueba el paso, no el NLB.
+- **Medido en QA (BM-50, 2026-12-28):** 0 errores en 4.057 solicitudes de los rollouts. Los pods borrados volvieron en 13,4 s (web y tracking), 17,1 s (`order-query-service`) y 22,4 s (`order-command-service`). De 1.265 pedidos, ninguno perdido ni duplicado.
 - `fleet-dispatch-engine` no recibe tráfico por Kong. Lo cubre el drenado de un nodo durante `prod-load.sh`, que exige un repartidor para cada pedido listo.
 
 ## 11. HPA bajo carga (REQ-22, BM-49)
@@ -247,7 +255,7 @@ El costo depende de lo caliente que esté la JVM: un pod recién creado gasta mu
   | QA (1 → 2) | 30/s | 196 s | 212 s | 75–182 % | 0 de 7.293 | 14,0 ms |
 
 - **Con una JVM muy usada puede no escalar.** En kind, tras varias cargas seguidas en el mismo pod, 35/s se quedaron en el 47 %. El script lo detecta e indica la tasa necesaria.
-- **En AWS falta medirlo.** Una t3.medium es más lenta que esta máquina, así que cada escritura debería costar más.
+- **Medido en QA (BM-50, 2026-12-28):** con 30/s pasó de 1 a 2 réplicas, pedida a los 201 s y lista a los 220 s. La CPU llegó al 270 % del request, más que en kind: una t3.medium es más lenta. 0 errores en 7.585 solicitudes y p95 de 126,0 ms. Falta el paso de 2 a 3 en PROD (BM-51).
 
 **Duración:** 1 min de subida y hasta 7 min de carga. Termina 1 min después de que la réplica nueva esté lista.
 
@@ -283,6 +291,7 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 - **Contexto:** el informe incluye lo que tarda una respuesta de Kong por la misma vía. No se resta.
 - **Un corte sin mensaje de cierre detrás del `port-forward`** invalida la prueba (código 2).
 - **`--gateway balancer`** mide por el NLB de la §14. Se usa si en QA el p95 llega a 300 ms por el `port-forward`.
+- **Medido en QA (BM-50, 2026-12-28), por `port-forward`:** p95 de 171 y 187 ms en dos ejecuciones, con todas las posiciones recibidas (607 y 589) y ninguna conexión cortada. No hizo falta repetirlo por el NLB.
 
 ## 13. Asignación concurrente (HU-01, BM-50)
 
@@ -305,6 +314,7 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 - **De `readyAt` a `assignedAt`:** se informa sin límite. Incluye todo hasta que un repartidor acepta.
 - **Por qué la ronda de 60 no tiene límite:** los pedidos de un comercio comparten partición y se procesan en orden ([ADR-004](adr/ADR-004-go-fleet-dispatch-tracking.md#ráfagas-de-un-mismo-comercio-bm-50)).
 - **Nada más puede asignar pedidos mientras tanto,** ni quedar otro `courier-sim` en marcha.
+- **Medido en QA (BM-50, 2026-12-28):** p99 de 0,675 s con 30 pedidos en las dos ejecuciones; con 60, 1,480 y 1,900 s. Los 300 pedidos tuvieron repartidor, ninguno con dos viajes a la vez.
 
 ## 14. Balanceador de PROD, probado en QA (REQ-18, BM-50)
 
@@ -317,7 +327,9 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 
 **No se deshace:** Kong queda público por HTTP hasta `down.sh`, que borra el NLB también si el paso falló a medias.
 
-**Qué queda sin probar en local:** la creación del NLB en las subredes de QA, la lectura del atributo, los destinos sanos, su DNS y su borrado. En kind, HAProxy ocupa el lugar del NLB.
+**Qué no se puede probar en local:** la creación del NLB en las subredes de QA, la lectura del atributo, los destinos sanos, su DNS y su borrado. En kind, HAProxy ocupa el lugar del NLB.
+
+**Medido en QA (BM-50, 2026-12-28):** todo lo anterior funcionó. El NLB tuvo sus 2 destinos sanos 1 min 53 s después de su dirección, con el balanceo entre zonas activado. Al borrar un pod de Kong hubo 2 errores en 2.556 solicitudes (0,08 %), con una racha de 0,1 s y el último a los 31,4 s. `down.sh` borró el NLB.
 
 ## Orden en un ciclo de QA
 

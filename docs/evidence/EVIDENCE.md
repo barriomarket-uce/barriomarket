@@ -11,10 +11,189 @@ Registro de los videos que evidencian cada requerimiento `[REQ-XX]`. Un requerim
 | EV-H2-03 | 2026-12-10 | H2 | REQ-05, REQ-14, REQ-23 (solo checkpoints QA: NetworkPolicy, Ingress y plugins de Kong; smoke por Kong con 201, 401, 403 y 429; claims del access token) | QA | [video](https://drive.google.com/file/d/1We9AL9jJLAHpj40oFPD9MHMrSNrpDumD/view?usp=sharing) (`EV-H2-03_REQ-05_identidad-kong-qa_2026-12-10.mp4`) | `c5b4893` (rama `infra/BM-32-identity-cognito-kong`) | 1 h 04 min (`up.sh` 28 min 55 s, `down.sh` 10 min 0 s) | 0.24 | 49.70 ("Used $0.3 of $50" al cerrar; sin reflejar aún las sesiones 3 y 4; referencia: `cost-meter.sh`, USD 1.07 acumulado) |
 | EV-H2-01 | 2026-12-24 | H2 | REQ-02, REQ-04, REQ-10, REQ-14, REQ-16, REQ-21 | PROD | [video](https://drive.google.com/file/d/1gw7f9G92WaDbsbcZjsHrNnojmVnZhmlH/view?usp=sharing) | `7b6f2a5` (rama `qa`; documentado en `docs/BM-25-prod-cycle-h2`) | 2 h 25 min (`up.sh` 25 min 53 s, `down.sh` 13 min 2 s) | 0.82 | 48.80 ("Used $1.2 of $50" al cerrar) |
 | EV-H2-04 | 2026-12-24 | H2 | REQ-08, REQ-16, REQ-22 (parcial: sin escalado del HPA) | PROD | [video](https://drive.google.com/file/d/1nW-rzzhH_QUJSMOYlkDINWJYB-qV_NA7/view?usp=sharing) (`EV-H2-04_REQ-08_carga-autoescalado-prod_2026-12-24.mp4`) | `7b6f2a5` (rama `qa`; documentado en `docs/BM-25-prod-cycle-h2`) | 2 h 25 min (`up.sh` 25 min 53 s, `down.sh` 13 min 2 s) | 0.82 | 48.80 ("Used $1.2 of $50" al cerrar) |
+| EV-H3-01 | 2026-12-28 | H3 | REQ-15 (HU-01, asignación concurrente) | QA | [video](https://drive.google.com/file/d/1GkHMND-yHI-PVU0JXl-uLmI9Ut_F_raQ/view?usp=sharing) | `1ab073c` (rama `qa`; documentado en `docs/BM-50-qa-cycle-h3`) | 2 h 23 min (`up.sh` 27 min 30 s, `down.sh` 9 min 9 s) | 0.64 | Sin anotar todavía: solo lo muestra la consola del Learner Lab |
+| EV-H3-02 | 2026-12-28 | H3 | REQ-15 (HU-02, seguimiento en vivo) | QA | [video](https://drive.google.com/file/d/1-gVM2aGGwJMR_UfJYoxVTAtK_sQLH1wj/view?usp=sharing) | `1ab073c` (rama `qa`; documentado en `docs/BM-50-qa-cycle-h3`) | 2 h 23 min (`up.sh` 27 min 30 s, `down.sh` 9 min 9 s) | 0.64 | Sin anotar todavía: solo lo muestra la consola del Learner Lab |
 
 - **Entorno:** `Local` (Docker Compose), `QA` (`scripts/academy/up.sh --profile integration`) o `PROD` (`scripts/academy/up.sh --profile full`).
 - **Commit:** SHA corto del commit demostrado.
 - **Duración ciclo**, **Costo estimado** y **Saldo Learner Lab:** solo en QA y PROD; en Local se registra `—`, `0,00` y el saldo vigente.
+
+## Ciclo de QA de H3 (BM-50, 2026-12-28)
+
+- **Commit probado:** `1ab073c`, con las 6 imágenes publicadas por `academy-publish` desde `qa`.
+- **Clúster:** Kubernetes 1.37, 3 nodos t3.medium: uno en `us-east-1a` y dos en `us-east-1b`.
+- **Costo:** 2.38 h y USD 0.64, según `cost-meter.sh`. Es un solo ciclo para los dos videos.
+- **Cierre:** los videos no incluyen `down.sh`, por decisión del desarrollador. Queda registrado aquí con la salida del script.
+- **Reportes completos:** en `~/.bm-academy/` del equipo del desarrollador, fuera del repositorio.
+
+### Pasos
+
+Horas de Ecuador (UTC-5).
+
+| Paso | Inicio | Fin | Duración | Resultado |
+|---|---|---|---|---|
+| `bootstrap.sh` | 03:51:04 | 03:52:24 | 1 min 20 s | 2 recursos nuevos |
+| `academy-publish` | 03:52:36 | 03:59:12 | 6 min 36 s | 6 de 6 imágenes |
+| `up.sh` | 03:59:26 | 04:26:56 | 27 min 30 s | Correcto; smoke 29 de 29 |
+| Comprobación manual de la web | — | — | — | Toda la lista, correcta |
+| `tracking-latency.sh`, ensayo `1228094504` | 04:45 | 04:47 | ≈ 2 min | Pasa |
+| `tracking-latency.sh`, grabada `1228100121` | 05:01 | 05:03 | ≈ 2 min | Pasa |
+| `assignment-burst.sh`, ensayo `1228100815` | 05:08 | 05:10 | ≈ 2 min | Pasa |
+| `assignment-burst.sh`, grabada `1228101345` | 05:13 | 05:15 | ≈ 2 min | Pasa |
+| `prod-load.sh`, 1.ª `1228102543` | 05:25:41 | 05:28:01 | 2 min 20 s | **Falla** (código 1) |
+| `prod-load.sh`, 2.ª `1228102826` | 05:28:24 | 05:30:12 | 1 min 48 s | **Falla** (código 1) |
+| `zap-scan.sh` | 05:30:32 | 05:45:54 | 15 min 22 s | Pasa |
+| Reinicio de `fleet-dispatch-engine` | 05:46:12 | 05:46:31 | 19 s | Listo |
+| `prod-load.sh`, 3.ª `1228104635` | 05:46:33 | 05:48:23 | 1 min 50 s | Pasa |
+| `pod-recovery.sh` `1228104830` | 05:48:30 | 05:54:02 | 5 min 32 s | Pasa |
+| `hpa-load.sh` `1228105413` | 05:54:12 | 05:59:52 | 5 min 40 s | Pasa; vuelve a 1 réplica a las 06:05:30 |
+| `gateway-balancer.sh` `1228110955` | 06:05:41 | 06:12:40 | 6 min 59 s | Pasa |
+| `down.sh` | 06:12:54 | 06:22:03 | 9 min 9 s | Código 0, sin recursos huérfanos |
+
+Fases de `up.sh`: precondiciones 3 s, versión de EKS 1 s, Terraform 18 min 10 s, acceso al clúster 7 s, esquemas y Secrets 1 min 14 s, plataforma 5 min 26 s, identidad del gateway 27 s, microservicios 1 min 48 s y smoke 14 s.
+
+### Comprobación manual de la web, con Cognito real
+
+Por `port-forward` a Kong, en dos sesiones distintas. Todo correcto:
+
+- **Login:** `demo-customer` entra en la zona del cliente y `demo-owner` en la del comercio. Una contraseña equivocada muestra el error y no entra.
+- **Cliente y comercio:** compra, pago, aceptación y pedido listo, con cada cambio visible sin recargar.
+- **Mapa en vivo:** el repartidor en movimiento, «Entregado» y el recorrido completo.
+- **Rechazo:** el cliente ve el motivo.
+- **Cerrar sesión:** el botón «atrás» no muestra datos.
+- **`/docs/api`:** cargan las 4 APIs, y `Try it out` sin token responde 401.
+- **Consola del navegador:** sin errores de CSP.
+
+### HU-02, seguimiento en vivo (`EV-H3-02`)
+
+| Medida | Ensayo | Grabada | Límite |
+|---|---|---|---|
+| p50 | 88 ms | 100 ms | |
+| **p95** | **171 ms** | **187 ms** | < 300 ms |
+| p99 | 174 ms | 188 ms | |
+| Máximo | 200 ms | 189 ms | |
+| Posiciones recibidas | 607 de 607 | 589 de 589 | ≥ 95 % |
+| Conexiones, y cortadas | 20, 0 | 20, 0 | 0 cortadas |
+| Recorrido en DynamoDB, por pedido | 31 puntos o más | 31 puntos o más | ≥ 27 |
+| Hueco más largo del recorrido | 1001 ms | 1001 ms | ≤ 3000 ms |
+
+Medido en el cliente, con un solo reloj. Incluye Internet y dos `port-forward`.
+
+### HU-01, asignación concurrente (`EV-H3-01`)
+
+| Medida | Ensayo | Grabada | Límite |
+|---|---|---|---|
+| **p99, 3 rondas de 30 pedidos** | **0,675 s** | **0,675 s** | < 1 s |
+| p50, 3 rondas de 30 | 0,196 s | 0,171 s | |
+| p99, ronda de 60 | 1,480 s | 1,900 s | Sin límite |
+| Pedidos con repartidor | 150 de 150 | 150 de 150 | Todos |
+| Repartidores con dos viajes a la vez | 0 | 0 | 0 |
+| Ofertas rechazadas por ronda | 4, 7, 11 y 39 | 9, 7, 11 y 36 | ≥ 1 |
+
+El p99 es una interpolación entre los límites del histograma. La ronda de 60 informa la capacidad con un solo comercio ([ADR-004](../adr/ADR-004-go-fleet-dispatch-tracking.md#ráfagas-de-un-mismo-comercio-bm-50)).
+
+### Carga por Kong (`prod-load.sh`, al 20 % durante 1 min)
+
+| Medida | 1.ª | 2.ª | 3.ª, tras el reinicio | Límite |
+|---|---|---|---|---|
+| Solicitudes | 607 | 602 | 607 | |
+| Errores, y respuestas 429 | 0, 0 | 0, 0 | 0, 0 | < 0,1 %, 0 |
+| p95 HTTP | 272,2 ms | 290,6 ms | 256,1 ms | < 500 ms |
+| p95 de `X-Kong-Proxy-Latency` | 2 ms | 1 ms | 2 ms | < 10 ms |
+| Pedidos con repartidor | 13 de 13 | 12 de 12 | 13 de 13 | Todos |
+| **p99 de asignación** | **1,456 s** | **1,454 s** | **48,4 ms** | < 1 s |
+| Observaciones de ese p99 | 355 | 367 | 13 | |
+| p95 del retraso de la proyección (acumulado) | 99,5 ms | 98,8 ms | 98,0 ms | < 500 ms |
+| Resultado | **Falla** | **Falla** | Pasa | |
+
+- **Causa de los dos fallos:** el verificador lee el histograma de `fleet-dispatch-engine` acumulado desde que arrancó el pod. En la 1.ª, solo 13 de las 355 observaciones eran de la carga. El resto venía de los pasos anteriores, incluidas las rondas de 60, que no tienen límite.
+- **Comprobación:** en la 2.ª se leyó la métrica antes y después. Sus 12 asignaciones tardaron 25 ms o menos.
+- **Por qué se reinició `fleet-dispatch-engine` antes de la 3.ª:** para poner su contador a cero y medir solo esa carga, sin cambiar el script. Antes se guardaron sus métricas y sus logs. Fue la única intervención manual del ciclo, autorizada por el desarrollador.
+- **Alcance:** el p99 de la 3.ª sale de 13 pedidos. Muestra que la carga no retrasa la asignación, pero no es una medida de capacidad: esa es la de HU-01.
+- **El retraso de la proyección también es acumulado.** Sus tres valores mezclan todo lo anterior del ciclo: no miden solo la carga.
+
+### OWASP ZAP 2.17.1
+
+| API | High | Medium | Low | Informativos | Reglas en PASS |
+|---|---|---|---|---|---|
+| `order-command-service` | 0 | 0 | 1 | 2 | 120 |
+| `order-query-service` | 0 | 0 | 1 | 2 | 120 |
+| `auth-tenant-service` | 0 | 0 | 1 | 3 | 120 |
+| `tracking-service` | 0 | 0 | 1 | 2 | 120 |
+
+- El Low es el 100001 en las cuatro: rutas que no son de la API y que responde la web, casi todas con HTML. Ya salía en local.
+- No aparecen 10021, 90004 ni 10036.
+- El pedido usado siguió `DELIVERED`, con la misma versión.
+- El WebSocket de `tracking-service` queda fuera del escaneo.
+
+### Recuperación de pods (1 réplica por servicio)
+
+| Paso | Solicitudes | Errores | Racha más larga | Réplicas listas |
+|---|---|---|---|---|
+| Línea base | 422 | 0 | — | — |
+| Borrar `web` | 666 | 28 | 3,0 s | 13,4 s |
+| Rollout de `web` | 842 | 0 | — | 19,7 s |
+| Borrar `order-query-service` | 829 | 162 | 15,0 s | 17,1 s |
+| Rollout de `order-query-service` | 1102 | 0 | — | 28,7 s |
+| Borrar `order-command-service` | 944 | 103 | 21,0 s | 22,4 s |
+| Rollout de `order-command-service` | 1266 | 0 | — | 34,4 s |
+| Borrar `tracking-service` | 666 | 44 | 8,9 s | 13,4 s |
+| Rollout de `tracking-service` | 847 | 0 | — | 19,7 s |
+
+- **Rollouts:** 0 errores en 4.057 solicitudes (límite, 0,1 %).
+- **Borrados:** 337 errores en 3.105 solicitudes, todos 503. Con una sola réplica no hay límite de errores, solo de tiempo: 30 s en la web y tracking, 90 s en Java.
+- **Pedidos:** 1.265 aceptados, 0 perdidos y 0 duplicados.
+
+### HPA de `order-command-service` (de 1 a 2 réplicas)
+
+| Medida | Valor | Límite |
+|---|---|---|
+| Carga | 30 escrituras/s, 7.585 solicitudes | |
+| Réplica nueva pedida, y lista | A los 201 s, a los 220 s | 8 min |
+| CPU antes de la carga, y máxima | 9 %, 270 % del request | Objetivo del HPA: 60 % |
+| Errores, y respuestas 429 | 0, 0 | < 0,1 %, 0 |
+| p95 | 126,0 ms | < 500 ms |
+
+Volvió a 1 réplica unos 5 min 40 s después de terminar la carga.
+
+### Kong como en PROD (`gateway-balancer.sh`)
+
+- Un pod de Kong en cada zona, `us-east-1a` y `us-east-1b`.
+- Dos destinos sanos en el NLB, 1 min 53 s después de tener su dirección.
+- `load_balancing.cross_zone.enabled = true`.
+
+| Paso, por el NLB | Solicitudes | Errores | Racha más larga | Último error | Réplicas listas |
+|---|---|---|---|---|---|
+| Línea base | 424 | 0 | — | — | — |
+| Borrar un pod de Kong | 2556 | 2 (0,08 %) | 0,1 s | 31,4 s | 34,1 s |
+
+Los límites son 1 % de errores, racha < 1 s y ninguno después de 60 s. Los 2 errores fueron conexiones cortadas. 525 pedidos aceptados, 0 perdidos y 0 duplicados.
+
+### Cierre (`down.sh`)
+
+`down.sh` terminó en 9 min 9 s, con código de salida 0: limpieza de Kubernetes 56 s (respaldo previo, Kong con su NLB y volúmenes), `terraform destroy` 7 min 38 s y comprobación de huérfanos 19 s.
+
+| Comprobación | Resultado |
+|---|---|
+| Clúster EKS | none |
+| Instancias EC2 del clúster | none |
+| Instancia RDS | none |
+| NAT Gateways | none |
+| Elastic IPs | none |
+| Volúmenes EBS (CSI) | none |
+| Volúmenes EBS (clúster) | none |
+| VPC | none |
+| Balanceadores en la VPC | none |
+| Interfaces de red en la VPC | none |
+
+Se repitió con consultas directas a AWS en la región, con el mismo resultado: tampoco quedan *target groups*. El costo usa la tarifa de QA, que no incluye los pocos minutos del NLB.
+
+### Qué quedó sin medir
+
+- **Asignación en los pods de PROD, latencia por el NLB y HPA de 2 a 3:** son de BM-51. `tracking-latency.sh` no se repitió por el NLB, porque el p95 por `port-forward` quedó por debajo de 300 ms.
+- **El retraso de la proyección de esta carga,** por la causa explicada arriba.
+- **Pruebas de contrato con Pact y colas de RabbitMQ con DLQ (REQ-15):** no existen todavía.
+- **`terraform plan` sin drift (REQ-12) y aislamiento entre roles de la base de datos (REQ-11):** no estaban en este ciclo.
 
 ## Convención de nombres de los videos
 

@@ -3,7 +3,8 @@
 Pasos para levantar QA, medir H3, grabar `EV-H3-01` y `EV-H3-02` y apagar todo. Lo que mide cada script y sus límites están en [`docs/testing-strategy.md`](../testing-strategy.md) (§8 a §14).
 
 - **Quién hace cada paso:** *Desarrollador* es un paso a mano. *Script* es un comando que se lanza y se espera.
-- **Dónde:** PowerShell, desde la raíz del repositorio, en la rama `qa` actualizada. Los bloques marcados como Git Bash van en esa consola.
+- **Dónde:** desde la raíz del repositorio, en la rama `qa` actualizada, con dos consolas abiertas. Los bloques `powershell` van en PowerShell y los bloques `bash`, en Git Bash.
+- **Los comandos `bash scripts/...` van siempre en Git Bash.** Desde PowerShell, `bash` puede abrir el de WSL, donde no está `kubectl`.
 - **Duración:** unas 2 h 50 min. Las credenciales del laboratorio duran unas 4 h.
 - **Costo:** unos USD 0,70.
 - **Reportes:** quedan en `~/.bm-academy/<script>/<ejecución>/`, fuera del repositorio.
@@ -52,7 +53,7 @@ git switch qa; git pull --ff-only
 
 ## 2. `bootstrap.sh`
 
-```powershell
+```bash
 bash scripts/academy/bootstrap.sh
 ```
 
@@ -80,8 +81,8 @@ foreach ($app in $apps -split ',') {
 
 ## 4. `up.sh`
 
-```powershell
-bash scripts/academy/up.sh --profile integration --tag $tag
+```bash
+bash scripts/academy/up.sh --profile integration --tag "$(git rev-parse --short HEAD)"
 ```
 
 **Esperado:**
@@ -140,7 +141,7 @@ Nombre: `EV-H3-02_REQ-15_seguimiento-en-vivo_<AAAA-MM-DD>.mp4`. De 3 a 6 min.
 
 **Antes de grabar:** hacer un ensayo de la medida, y volver a iniciar los 3 repartidores del paso 5.
 
-```powershell
+```bash
 bash scripts/academy/tracking-latency.sh --profile integration
 ```
 
@@ -165,6 +166,9 @@ Nombre: `EV-H3-01_REQ-15_asignacion-concurrente_<AAAA-MM-DD>.mp4`. De 3 a 6 min.
 
 ```powershell
 Get-Process *courier* -ErrorAction SilentlyContinue   # No debe listar nada
+```
+
+```bash
 bash scripts/academy/assignment-burst.sh --profile integration
 ```
 
@@ -192,15 +196,17 @@ El cierre con `down.sh` que pide [`EVIDENCE.md`](../evidence/EVIDENCE.md) se gra
 
 ## 8. `prod-load.sh`
 
-```powershell
+```bash
 bash scripts/academy/prod-load.sh --profile integration --duration 1m
 ```
 
 **Esperado:** `[OK] PROD load test passed.`, sin 429 y con un p95 de `X-Kong-Proxy-Latency` menor de 10 ms.
 
+> **Falla después del paso 7, mientras no se corrija el verificador:** el p99 de asignación incluye las ráfagas de ese paso, porque lee el histograma acumulado (`docs/testing-strategy.md` §8). Repetirlo da el mismo resultado.
+
 ## 9. `zap-scan.sh`
 
-```powershell
+```bash
 bash scripts/academy/zap-scan.sh --profile integration
 ```
 
@@ -210,7 +216,7 @@ No deben aparecer los avisos 10021 y 90004 (los corrige `bm-security-headers`) n
 
 ## 10. `pod-recovery.sh`
 
-```powershell
+```bash
 bash scripts/academy/pod-recovery.sh --profile integration
 ```
 
@@ -218,7 +224,7 @@ bash scripts/academy/pod-recovery.sh --profile integration
 
 ## 11. `hpa-load.sh`
 
-```powershell
+```bash
 bash scripts/academy/hpa-load.sh --profile integration
 kubectl -n bm-apps get hpa order-command-service -w   # Ctrl+C cuando REPLICAS vuelva a 1
 ```
@@ -229,7 +235,7 @@ kubectl -n bm-apps get hpa order-command-service -w   # Ctrl+C cuando REPLICAS v
 
 Con al menos 45 min de credenciales:
 
-```powershell
+```bash
 bash scripts/academy/gateway-balancer.sh
 # Solo si el p95 del paso 6 llegó a 300 ms
 bash scripts/academy/tracking-latency.sh --profile integration --gateway balancer
@@ -246,7 +252,7 @@ Desde este paso Kong es público por HTTP: no se inicia sesión en la web por es
 
 ## 13. `down.sh`
 
-```powershell
+```bash
 bash scripts/academy/down.sh
 ```
 
@@ -258,6 +264,9 @@ bash scripts/academy/down.sh
 aws elbv2 describe-load-balancers --query 'LoadBalancers[].[LoadBalancerName,State.Code]' --output table
 $arn = aws elbv2 describe-load-balancers --query 'LoadBalancers[0].LoadBalancerArn' --output text   # Solo si hay uno, el de Kong
 aws elbv2 delete-load-balancer --load-balancer-arn $arn
+```
+
+```bash
 bash scripts/academy/down.sh
 ```
 

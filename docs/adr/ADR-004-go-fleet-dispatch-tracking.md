@@ -1,7 +1,7 @@
 # ADR-004 — Go para Fleet Dispatch y Tracking
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (ciclo del viaje el 2026-12-25, BM-44; servidor gRPC, BM-45, y `tracking-service`, BM-46, el 2026-12-26)
+- **Fecha:** 2026-11-17 (ciclo del viaje el 2026-12-25, BM-44; servidor gRPC, BM-45, y `tracking-service`, BM-46, el 2026-12-26; ráfagas medidas en QA el 2026-12-28, BM-50)
 - **Requerimientos relacionados:** REQ-02, REQ-15
 
 ## Contexto
@@ -116,14 +116,16 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 Añadir particiones o réplicas ayuda cuando hay muchos comercios, pero no a uno solo.
 
-**Medido en kind** con `assignment-burst.sh`, todos los pedidos de un comercio marcados como listos a la vez, en 4 ejecuciones:
+**Medido** con `assignment-burst.sh`, con todos los pedidos de un comercio marcados como listos a la vez, en 4 ejecuciones en kind y 2 en QA:
 
-| Ráfaga | p99 de `dispatch_assignment_seconds` | Pedidos con repartidor |
-|---|---|---|
-| 3 × 30 pedidos | 0,29–0,46 s | 360 de 360 |
-| 60 pedidos | 0,73–1,45 s | 240 de 240 |
+| Entorno | Ráfaga | p99 de `dispatch_assignment_seconds` | Pedidos con repartidor |
+|---|---|---|---|
+| kind | 3 × 30 pedidos | 0,29–0,46 s | 360 de 360 |
+| kind | 60 pedidos | 0,73–1,45 s | 240 de 240 |
+| QA (t3.medium) | 3 × 30 pedidos | 0,675 s en las dos | 180 de 180 |
+| QA (t3.medium) | 60 pedidos | 1,480 y 1,900 s | 120 de 120 |
 
-El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa la capacidad con un solo comercio. Falta medirlo en QA, donde una t3.medium es más lenta.
+El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa la capacidad con un solo comercio. En QA, el límite se cumple con 30 y no se cumpliría con 60: un comercio con tantos pedidos listos a la vez esperaría hasta unos 2 s por la primera oferta. Medidas completas en [`EVIDENCE.md`](../evidence/EVIDENCE.md#ciclo-de-qa-de-h3-bm-50-2026-12-28).
 
 **Opciones para mejorarlo, sin implementar:**
 
