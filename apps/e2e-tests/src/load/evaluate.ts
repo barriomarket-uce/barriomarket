@@ -59,6 +59,11 @@ export interface LoadObservation {
   projection: ProjectionObservation;
 }
 
+/** What k6 and the orders say. */
+export type OrdersObservation = Omit<LoadObservation, 'dispatch' | 'projection'>;
+/** What the histograms say. */
+export type LatencyObservation = Pick<LoadObservation, 'assignedOrders' | 'dispatch' | 'projection'>;
+
 export interface LoadVerdict {
   passed: boolean;
   dispatchP99Seconds: number;
@@ -123,26 +128,53 @@ function format(value: number, digits: number): string {
   return Number.isFinite(value) ? value.toFixed(digits) : 'n/a';
 }
 
-/** Applies the limits (release gate by default) to the observation and renders a Markdown report. */
-export function evaluateLoad(observation: LoadObservation, limits: LoadLimits = LIMITS): LoadVerdict {
-  const problems: string[] = [];
-  const missingAssignments = [...observation.readyOrders].filter((orderId) => !observation.assignedOrders.has(orderId)).sort();
-  const dispatchP99Seconds = observation.dispatch ? histogramQuantile(0.99, observation.dispatch) : Number.NaN;
-  const { projection } = observation;
-  const p95 = (histogram: Histogram | undefined): number => (histogram ? histogramQuantile(0.95, histogram) : Number.NaN);
-  const projectionLagP95Seconds = p95(projection.lag);
-  const projectionEndToEndP95Seconds = p95(projection.endToEnd);
+/** Ready orders that have no courier, sorted. */
+export function ordersWithoutCourier({ readyOrders, assignedOrders }: Pick<LoadObservation, 'readyOrders' | 'assignedOrders'>): string[] {
+  return [...readyOrders].filter((orderId) => !assignedOrders.has(orderId)).sort();
+}
 
+export function orderProblems(observation: OrdersObservation): string[] {
+  const problems: string[] = [];
+  const missing = ordersWithoutCourier(observation).length;
   if (observation.flowsCompleted === 0) problems.push('k6 completed no order flow');
   if (observation.readyOrders.size < observation.flowsCompleted) {
     problems.push(`only ${observation.readyOrders.size} of ${observation.flowsCompleted} completed flows reached order-ready-topic`);
   }
-  if (missingAssignments.length > 0) problems.push(`${missingAssignments.length} ready orders without CourierAssigned`);
+  if (missing > 0) problems.push(`${missing} ready orders without CourierAssigned`);
   if (observation.failedOrders.size > 0) problems.push(`${observation.failedOrders.size} orders ended in DispatchFailed`);
-  if (!observation.dispatch || observation.dispatch.count === 0) {
+  return problems;
+}
+
+export function httpProblems(observation: OrdersObservation, limits: LoadLimits): string[] {
+  const problems: string[] = [];
+  if (!(observation.httpFailedRate < limits.httpFailedRate)) {
+    problems.push(`http_req_failed is ${format(observation.httpFailedRate * 100, 2)}% (limit < ${format(limits.httpFailedRate * 100, 1)}%)`);
+  }
+  if (!(observation.httpP95Ms < limits.httpP95Ms)) {
+    problems.push(`p95 of http_req_duration is ${format(observation.httpP95Ms, 1)} ms (limit < ${limits.httpP95Ms} ms)`);
+  }
+  return problems;
+}
+
+const p95 = (histogram: Histogram | undefined): number => (histogram ? histogramQuantile(0.95, histogram) : Number.NaN);
+
+/** The quantiles of the histograms, in seconds. */
+function latencyQuantiles({ dispatch, projection }: LatencyObservation) {
+  return {
+    dispatchP99Seconds: dispatch ? histogramQuantile(0.99, dispatch) : Number.NaN,
+    projectionLagP95Seconds: p95(projection.lag),
+    projectionEndToEndP95Seconds: p95(projection.endToEnd),
+  };
+}
+
+export function latencyProblems(observation: LatencyObservation, limits: LoadLimits): string[] {
+  const problems: string[] = [];
+  const { dispatch, projection } = observation;
+  const { dispatchP99Seconds, projectionLagP95Seconds } = latencyQuantiles(observation);
+  if (!dispatch || dispatch.count === 0) {
     problems.push('dispatch_assignment_seconds has no observations');
-  } else if (observation.dispatch.count < observation.assignedOrders.size) {
-    problems.push(`dispatch_assignment_seconds has ${observation.dispatch.count} observations for ${observation.assignedOrders.size} assignments`);
+  } else if (dispatch.count < observation.assignedOrders.size) {
+    problems.push(`dispatch_assignment_seconds has ${dispatch.count} observations for ${observation.assignedOrders.size} assignments`);
   }
   if (!(dispatchP99Seconds < limits.dispatchP99Seconds)) {
     problems.push(`p99 of dispatch_assignment_seconds is ${format(dispatchP99Seconds, 3)} s (limit < ${limits.dispatchP99Seconds} s)`);
@@ -154,37 +186,79 @@ export function evaluateLoad(observation: LoadObservation, limits: LoadLimits = 
       `p95 of order_projection_lag_seconds is ${format(projectionLagP95Seconds, 3)} s (limit < ${limits.projectionLagP95Seconds} s)`,
     );
   }
-  if (!(observation.httpFailedRate < limits.httpFailedRate)) {
-    problems.push(`http_req_failed is ${format(observation.httpFailedRate * 100, 2)}% (limit < ${format(limits.httpFailedRate * 100, 1)}%)`);
-  }
-  if (!(observation.httpP95Ms < limits.httpP95Ms)) {
-    problems.push(`p95 of http_req_duration is ${format(observation.httpP95Ms, 1)} ms (limit < ${limits.httpP95Ms} ms)`);
-  }
+  return problems;
+}
 
+/** A row of the report. */
+export interface Measure {
+  name: string;
+  value: string;
+  limit: string;
+}
+
+export const REPORT_ONLY = 'report only';
+
+export function orderMeasures(observation: OrdersObservation, limits: LoadLimits): Measure[] {
+  return [
+    { name: 'Flows completed / failed', value: `${observation.flowsCompleted} / ${observation.flowsFailed}`, limit: '' },
+    { name: 'HTTP requests', value: String(observation.httpRequests), limit: '' },
+    { name: 'http_req_failed', value: `${format(observation.httpFailedRate * 100, 2)}%`, limit: `< ${format(limits.httpFailedRate * 100, 1)}%` },
+    { name: 'http_req_duration p95', value: `${format(observation.httpP95Ms, 1)} ms`, limit: `< ${limits.httpP95Ms} ms` },
+    {
+      name: 'Orders ready / CourierAssigned / DispatchFailed',
+      value: `${observation.readyOrders.size} / ${observation.assignedOrders.size} / ${observation.failedOrders.size}`,
+      limit: 'all assigned',
+    },
+  ];
+}
+
+export function latencyMeasures(observation: LatencyObservation, limits: LoadLimits): Measure[] {
+  const { dispatch, projection } = observation;
+  const { dispatchP99Seconds, projectionLagP95Seconds, projectionEndToEndP95Seconds } = latencyQuantiles(observation);
+  return [
+    {
+      name: `dispatch_assignment_seconds p99 (bucket interpolation, ${dispatch?.count ?? 0} observations)`,
+      value: `${format(dispatchP99Seconds * 1000, 1)} ms`,
+      limit: `< ${limits.dispatchP99Seconds * 1000} ms`,
+    },
+    {
+      name: `order_projection_lag_seconds p95 (${projection.lag?.count ?? 0} observations)`,
+      value: `${format(projectionLagP95Seconds * 1000, 1)} ms`,
+      limit: `< ${limits.projectionLagP95Seconds * 1000} ms`,
+    },
+    ...PROJECTED_TOPICS.map((topic) => {
+      const histogram = projection.lagByTopic[topic];
+      return { name: `↳ ${topic} (${histogram?.count ?? 0})`, value: histogram ? `${format(p95(histogram) * 1000, 1)} ms` : 'n/a', limit: REPORT_ONLY };
+    }),
+    {
+      name: `order_projection_end_to_end_seconds p95, occurredAt to commit (${projection.endToEnd?.count ?? 0})`,
+      value: `${format(projectionEndToEndP95Seconds * 1000, 1)} ms`,
+      limit: REPORT_ONLY,
+    },
+  ];
+}
+
+export function measureTable(measures: readonly Measure[]): string[] {
+  return ['| Measure | Value | Limit |', '|---|---|---|', ...measures.map(({ name, value, limit }) => `| ${name} | ${value} |${limit && ` ${limit}`} |`)];
+}
+
+export function runLine({ runId, rate }: Pick<LoadObservation, 'runId' | 'rate'>): string {
+  return `Run \`${runId}\`, ${format(rate, 2)} flows/s (4 requests per flow).`;
+}
+
+/** Applies the limits (release gate by default) to the observation and renders a Markdown report. */
+export function evaluateLoad(observation: LoadObservation, limits: LoadLimits = LIMITS): LoadVerdict {
+  const problems = [...orderProblems(observation), ...latencyProblems(observation, limits), ...httpProblems(observation, limits)];
   const passed = problems.length === 0;
   const markdown = [
     `### Load test (k6) — ${passed ? 'passed' : 'FAILED'}`,
     '',
-    `Run \`${observation.runId}\`, ${format(observation.rate, 2)} flows/s (4 requests per flow).`,
+    runLine(observation),
     '',
-    '| Measure | Value | Limit |',
-    '|---|---|---|',
-    `| Flows completed / failed | ${observation.flowsCompleted} / ${observation.flowsFailed} | |`,
-    `| HTTP requests | ${observation.httpRequests} | |`,
-    `| http_req_failed | ${format(observation.httpFailedRate * 100, 2)}% | < ${format(limits.httpFailedRate * 100, 1)}% |`,
-    `| http_req_duration p95 | ${format(observation.httpP95Ms, 1)} ms | < ${limits.httpP95Ms} ms |`,
-    `| Orders ready / CourierAssigned / DispatchFailed | ${observation.readyOrders.size} / ${observation.assignedOrders.size} / ${observation.failedOrders.size} | all assigned |`,
-    `| dispatch_assignment_seconds p99 (bucket interpolation, ${observation.dispatch?.count ?? 0} observations) | ${format(dispatchP99Seconds * 1000, 1)} ms | < ${limits.dispatchP99Seconds * 1000} ms |`,
-    `| order_projection_lag_seconds p95 (${projection.lag?.count ?? 0} observations) | ${format(projectionLagP95Seconds * 1000, 1)} ms | < ${limits.projectionLagP95Seconds * 1000} ms |`,
-    ...PROJECTED_TOPICS.map((topic) => {
-      const histogram = projection.lagByTopic[topic];
-      const value = histogram ? `${format(p95(histogram) * 1000, 1)} ms` : 'n/a';
-      return `| ↳ ${topic} (${histogram?.count ?? 0}) | ${value} | report only |`;
-    }),
-    `| order_projection_end_to_end_seconds p95, occurredAt to commit (${projection.endToEnd?.count ?? 0}) | ${format(projectionEndToEndP95Seconds * 1000, 1)} ms | report only |`,
+    ...measureTable([...orderMeasures(observation, limits), ...latencyMeasures(observation, limits)]),
     '',
     ...(passed ? [] : ['**Problems:**', '', ...problems.map((problem) => `- ${problem}`), '']),
   ].join('\n');
 
-  return { passed, dispatchP99Seconds, projectionLagP95Seconds, projectionEndToEndP95Seconds, missingAssignments, problems, markdown };
+  return { passed, ...latencyQuantiles(observation), missingAssignments: ordersWithoutCourier(observation), problems, markdown };
 }

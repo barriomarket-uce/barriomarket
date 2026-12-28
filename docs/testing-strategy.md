@@ -10,7 +10,7 @@
 | **Funcionales** | Cada servicio como caja negra contra infraestructura real (PostGIS con `bm-schemas.sql`, Kafka, Apicurio, Redis, Mosquitto, DynamoDB Local) | Target `integration-test` con Testcontainers: `OrderFlowIT`, `OutboxRelayIT`, `OpenApiDriftIT`… (`order-command-service`); flujo HU-01 completo, oferta vencida, sin candidatos y evento duplicado (`fleet-dispatch-engine`) | Workflow `Functional Tests` (`functional-tests.yml`), check «Functional tests (Testcontainers)» con el reporte JUnit «Functional test results» | Igual que las unitarias |
 | **E2E** | HU-01 y HU-02 a través de varios servicios: REST de `order-command-service` → Kafka/Avro → `fleet-dispatch-engine` → MQTT → courier-sim → `fleet-events` | Proyecto `apps/e2e-tests`, target `e2e` (Vitest + fetch + kafkajs + registry de Apicurio) contra Docker Compose (perfiles `infra` y `apps`) | Workflow `E2E Tests` (`e2e-tests.yml`), check `e2e` | PR hacia `main`, push a `qa`, `workflow_dispatch` |
 | **Carga** | Latencia y errores HTTP bajo tasa constante, y asignación de repartidor para todos los pedidos | k6 (`infra/k6/order-dispatch-load.js`) + `nx run e2e-tests:load-verify` contra Docker Compose | Workflow `Load Tests` (`load-tests.yml`), check `load` | PR hacia `main`, push a `qa`, `workflow_dispatch` |
-| **Carga de PROD** | ≈ 50 RPS por el gateway público con tokens de Cognito; asignación y proyección | k6 (`infra/k6/prod-load.js`) + `nx run e2e-tests:prod-load-verify` con `scripts/academy/prod-load.sh` (§8) | AWS Academy: NLB en PROD; `port-forward` y tasa reducida en QA | Ciclo de PROD (BM-25); en QA solo para validar el script |
+| **Carga de PROD** | ≈ 50 RPS por el gateway público con tokens de Cognito; asignación y proyección | `scripts/academy/prod-load.sh`: k6 (`infra/k6/prod-load.js`) y su verificador (§8) | AWS Academy: NLB en PROD; `port-forward` y tasa reducida en QA | Ciclo de PROD (BM-25); en QA solo para validar el script |
 | **Seguridad (DAST)** | Vulnerabilidades de las APIs publicadas por Kong (REQ-05) | OWASP ZAP API scan (`scripts/academy/zap-scan.sh`) sobre la OpenAPI de los servicios Java, con un access token | AWS Academy: Kong por `port-forward` en QA, NLB en PROD | Cada ciclo QA y de PROD |
 
 ## 2. Unitarias y cobertura de `domain` (criterio QA de REQ-08)
@@ -149,27 +149,45 @@ Criterio PROD de REQ-08: k6 de ≈ 50 RPS contra el NLB con errores < 0,1 %. A d
 - **429:** cuenta como error y además tiene su propio contador `rate_limited` con threshold `count == 0`. 50 RPS desde una IP deben quedar bajo el límite de 100/s por IP de `bm-rate-limit` (ADR-010).
 - Cualquier otro 4xx o 5xx es un error.
 
-**Verificador (`nx run e2e-tests:prod-load-verify`):** en AWS el tenant sale del token (todos los flujos usan el tenant demo) y Kafka no es accesible desde fuera del clúster, así que no se reutiliza `load-verify`:
+**Verificador (`apps/e2e-tests/src/load/verify-prod-load.ts`):** en AWS el tenant sale del token (todos los flujos usan el tenant demo) y Kafka no es accesible desde fuera del clúster, así que no se reutiliza `load-verify`. El reporte tiene dos partes:
 
-- Toma los pedidos de la corrida de la API de lectura por Kong (owner, `from` = `createdAt` del primer pedido del *pool*, en hora del servidor), con paginación *keyset*. Espera hasta 60 s a que cada flujo completado tenga repartidor (`ASSIGNED`, `IN_TRANSIT` o `DELIVERED`) o `DispatchFailed`.
-- Lee las métricas de **cada pod** de `fleet-dispatch-engine` y `order-query-service` (un `port-forward` por pod) y suma sus histogramas: en PROD hay 2 réplicas de cada servicio.
-- Aplica `PROD_LIMITS`: p99 de `dispatch_assignment_seconds` < 1 s, p95 de `order_projection_lag_seconds` < 500 ms, errores < 0,1 % y p95 HTTP < 500 ms.
+- **Pedidos y HTTP:** toma los pedidos de la corrida de la API de lectura por Kong (owner, `from` = `createdAt` del primer pedido del *pool*, en hora del servidor), con paginación *keyset*. Espera hasta 60 s a que cada flujo completado tenga repartidor (`ASSIGNED`, `IN_TRANSIT` o `DELIVERED`) o `DispatchFailed`. Límites: todos con repartidor, errores < 0,1 % y p95 HTTP < 500 ms.
+- **Latencias:** p99 de `dispatch_assignment_seconds` < 1 s y p95 de `order_projection_lag_seconds` < 500 ms, con el número de observaciones de cada cuantil.
 
-**Ejecución:** `prod-load.sh` hace todo y detiene al final cada proceso que inició (port-forwards y courier-sim). Los reportes quedan en `~/.bm-academy/prod-load/<RUN_ID>/`, fuera del repositorio.
+**Las latencias son solo de la carga (BM-50).** Los histogramas cuentan desde que arrancó cada pod, así que el script lee las métricas de **cada pod** de `fleet-dispatch-engine` y `order-query-service` justo antes de k6 y otra vez cuando los pedidos se asientan. Resta pod por pod, por su nombre, y después suma. Un pod nuevo, por ejemplo del HPA, parte de cero.
 
-```powershell
+**Las latencias quedan sin medir,** con el pod y el motivo en el reporte, si:
+
+- un pod se reinició, desapareció o no respondió: lo que observó se perdió;
+- un pod listo no se leyó, porque apareció al final;
+- un pod no publica `process_start_time_seconds`: no se sabría si se reinició. Se admiten 5 s de diferencia entre las dos lecturas, porque esa hora se mueve cuando se corrige el reloj del nodo;
+- hay más asignaciones que flujos de k6: algo más estaba despachando;
+- hay menos observaciones que pedidos con repartidor, o ninguna: se perdió parte de la medida.
+
+En ese caso los valores salen marcados como parciales y no se comparan con ningún límite.
+
+| Código | Qué significa |
+|---|---|
+| 0 | Todo pasó |
+| 1 | Falló k6, un pedido, HTTP o una latencia. Un fallo de pedidos o HTTP da 1 aunque las latencias no se midieran |
+| 2 (`NOT VALID`) | Los pedidos y HTTP pasaron, y las latencias no se midieron. También si falla la línea base; en ese caso no se envía carga |
+
+- **Latencias de PROD:** salen de una ejecución **sin drenado y con código 0**.
+- **Ejecución con drenado:** se acepta un 2 solo si la causa es un pod del nodo drenado. Un 1 es un fallo.
+- **Límite conocido:** no se ve un pod de `order-query-service` que nace y desaparece, o que nace y se reinicia, durante la misma carga. El HPA tarda al menos 5 min en quitar una réplica, así que solo pasaría con una caída o en el drenado. En `fleet-dispatch-engine` sí se nota: hay menos observaciones que pedidos con repartidor, y el resultado es 2.
+
+**Ejecución:** `prod-load.sh` comprueba antes de empezar que el clúster y las réplicas son los del perfil, hace todo y detiene al final cada proceso que inició (port-forwards y courier-sim). Los reportes quedan en `~/.bm-academy/prod-load/<RUN_ID>/`, fuera del repositorio.
+
+```bash
 # PROD (BM-25): 50 RPS durante 2 min contra el NLB
 bash scripts/academy/prod-load.sh --profile full
 
 # QA: solo valida el script, por port-forward y al 20 % de la tasa
 bash scripts/academy/prod-load.sh --profile integration --scale 0.2 --duration 1m
+
+# En el clúster local (deploy/kind/README.md)
+bash scripts/academy/prod-load.sh --target kind --duration 1m
 ```
-
-**Límite conocido (BM-50): el verificador lee histogramas acumulados.** `verify-prod-load.ts` no resta lo que los pods observaron antes de la carga, ni en `dispatch_assignment_seconds` ni en `order_projection_lag_seconds`.
-
-- En el ciclo de QA de H3 falló dos veces por eso: p99 de 1,456 y 1,454 s, con 355 y 367 observaciones, casi todas de las ráfagas de `assignment-burst.sh`.
-- Tras reiniciar `fleet-dispatch-engine` pasó, con un p99 de 48,4 ms. Sale de 13 pedidos, así que no mide la capacidad.
-- **Pendiente antes de BM-51,** donde pasaría lo mismo: restar el histograma de antes y el de después, como `assignment-burst.sh`.
 
 ## 9. OWASP ZAP (REQ-05, BM-35)
 
@@ -189,7 +207,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 - **Medido en QA (BM-50, 2026-12-28):** 0 High y 0 Medium en las cuatro APIs, sin 10021, 90004 ni 10036, en 15 min 22 s. Queda un Low, 100001: rutas que no son de la API y que responde la web.
 - **Resultado:** reportes HTML y JSON por API en `~/.bm-academy/zap/<fecha>/`, fuera del repositorio. `zap-report.mjs` resume las alertas por riesgo y falla si alguna alerta **High** no tiene un `IGNORE` justificado.
 
-```powershell
+```bash
 # QA (ciclo de cada hito) y PROD (BM-25)
 bash scripts/academy/zap-scan.sh --profile integration
 bash scripts/academy/zap-scan.sh --profile full
@@ -228,7 +246,7 @@ Un 2xx con otro contenido, un 404 o un 405 cuenta como respuesta de otro servici
 - **Un fallo del `port-forward` invalida la prueba** (código de salida 2): no dice nada de los servicios.
 - **Kong solo se borra detrás de un balanceador:** en PROD, o al final del ciclo de QA con `--only gateway` (§14). En kind, HAProxy ocupa el lugar del NLB: prueba el paso, no el NLB.
 - **Medido en QA (BM-50, 2026-12-28):** 0 errores en 4.057 solicitudes de los rollouts. Los pods borrados volvieron en 13,4 s (web y tracking), 17,1 s (`order-query-service`) y 22,4 s (`order-command-service`). De 1.265 pedidos, ninguno perdido ni duplicado.
-- `fleet-dispatch-engine` no recibe tráfico por Kong. Lo cubre el drenado de un nodo durante `prod-load.sh`, que exige un repartidor para cada pedido listo.
+- `fleet-dispatch-engine` no recibe tráfico por Kong. Lo cubre el drenado de un nodo durante `prod-load.sh`, que exige un repartidor para cada pedido listo. Si el nodo tiene uno de los pods que se miden, las latencias de esa ejecución no valen y el código es 2 (§8).
 
 ## 11. HPA bajo carga (REQ-22, BM-49)
 
@@ -263,7 +281,7 @@ El costo depende de lo caliente que esté la JVM: un pod recién creado gasta mu
 
 **Orden en un ciclo:** las dos pruebas dejan miles de pedidos en el tablero de la tienda. Van después de los videos, primero `pod-recovery.sh` y al final `hpa-load.sh`. Entre dos ejecuciones hay que esperar unos 5 min, hasta que el HPA vuelva a su mínimo.
 
-```powershell
+```bash
 bash scripts/academy/pod-recovery.sh --profile integration   # QA; --profile full en PROD
 bash scripts/academy/hpa-load.sh --profile integration       # QA; --profile full en PROD
 ```

@@ -31,8 +31,9 @@ which cluster it is.
 | `src/hpa` | `hpa-load.sh` | The HPA under write load |
 | `src/tracking` | `tracking-latency.sh` | From the position of the courier to the client (HU-02) |
 | `src/burst` | `assignment-burst.sh` | Many orders ready at once (HU-01) |
+| `src/load`, `verify-prod-load.ts` | `prod-load.sh` | The orders and the latencies of the PROD load, without what the pods observed before it |
 
-Their limits are in the `evaluate.ts` of each folder. `deploy/kind` has a local cluster to try them.
+Their limits are in the `evaluate.ts` of each folder. The scripts end with 0 (passed), 1 (failed) or 2 (not valid). `deploy/kind` has a local cluster to try them.
 
 `e2e` and `load-verify` are not part of the `affected` CI job (it runs `lint test integration-test
 build` only). Neither target starts the stack or the simulator: they expect them running.

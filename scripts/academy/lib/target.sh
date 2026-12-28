@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Where the scripts that measure or change a cluster act (pod-recovery.sh, hpa-load.sh, tracking-latency.sh,
-# assignment-burst.sh and gateway-balancer.sh): the cluster of AWS Academy, or the local one of deploy/kind, only
+# assignment-burst.sh, prod-load.sh and gateway-balancer.sh): the cluster of AWS Academy, or the local one of deploy/kind, only
 # when it is asked for. The scripts are the same in both: this file sets the context, the identity and the
 # address of the gateway, and refuses to go on when the cluster is not the expected one.
 # Requires ROOT, SCRIPTS, REGION, PROFILE, TARGET, WORK, PIDS, log and fail in the caller, and port-forward.sh.
