@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49; cabeceras de seguridad de la API el 2026-12-27, BM-50; cierre de un pod detrás del NLB medido en QA el 2026-12-28, BM-50)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49; cabeceras de seguridad de la API el 2026-12-27, BM-50; cierre de un pod detrás del NLB medido en QA el 2026-12-28, BM-50, y en PROD el 2026-12-28, BM-51)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -53,7 +53,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
     - **No afecta al CORS ni al WebSocket:** CORP solo bloquea peticiones `no-cors`. Una prueba en Chromium lee `/api/v1/config` y `/api/v1/orders` desde los orígenes de desarrollo, y comprueba que sin CORS no recibe nada.
 
   - **Verificación:** `scripts/academy/test-kong-gateway.mjs` lee el valor de `kong.yaml` y exige que `Server` y `Via` estén ausentes en respuestas reenviadas (GET y POST), 401, 404 sin ruta, 429 y *preflight*, y que se conserven las cabeceras de latencia. En las de la API exige además las dos de seguridad, una sola vez, aunque el servicio ya las envíe; en la web, que nada cambie. `infra/k6/smoke.js` lo repite contra el clúster en una respuesta reenviada y en un 401.
-- **Latencia que añade Kong (BM-49, REQ-14):** `infra/k6/prod-load.js` toma `X-Kong-Proxy-Latency` de cada respuesta de la carga e informa p50, p95, p99 y máximo. Falla si el p95 llega a 10 ms. En QA, al 20 % de la carga y en tres ejecuciones, el p95 fue de 1 a 2 ms (BM-50); en PROD falta medirlo (BM-51).
+- **Latencia que añade Kong (BM-49, REQ-14):** `infra/k6/prod-load.js` toma `X-Kong-Proxy-Latency` de cada respuesta de la carga e informa p50, p95, p99 y máximo. Falla si el p95 llega a 10 ms. En QA, al 20 % de la carga y en tres ejecuciones, el p95 fue de 1 a 2 ms (BM-50). En PROD, por el NLB y con 47,80 solicitudes/s, fue de 1 ms, con un p99 de 2 ms y un máximo de 7 ms (BM-51).
   - **Qué mide,** según la [configuración de referencia de Kong 3.9](https://github.com/Kong/kong/blob/3.9.1/kong.conf.default) y el código de la imagen 3.9.5: los milisegundos entre que Kong empieza a procesar la petición y termina de elegir el destino. Incluye el router, todos los plugins de la fase de acceso (JWT, claims, límite y CORS) y los intentos fallidos si Kong reintenta.
   - **Qué no mide:** la conexión con el servicio, la fase de respuesta (cabeceras, cuerpo y log), ni la red entre el cliente, el NLB y Kong. Es un número entero, así que un valor de 0 significa menos de 1 ms.
   - **Las respuestas que genera Kong** (401, 429, 503) no la llevan: usan `X-Kong-Response-Latency`. Se cuentan aparte y nunca suman un 0. Si falta en una respuesta 2xx, o no hay ninguna muestra, la prueba falla.
@@ -118,7 +118,10 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - Los tiempos de la tabla salen de la documentación del NLB y del código del controlador.
   - **Medido en QA (BM-50, `gateway-balancer.sh`),** con Kong y el NLB como en PROD y el resto con 1 réplica: al borrar un pod de Kong hubo 2 errores en 2.556 solicitudes (0,08 %), con una racha de 0,1 s y el último a los 31,4 s. Los dos fueron conexiones cortadas; coinciden con el final de los 30 s de espera, cuando el pod se apaga. La réplica nueva estuvo lista a los 34,1 s.
   - El balanceo entre zonas se leyó en AWS (`true`), con un pod de Kong en cada zona y 2 destinos sanos.
-  - Con el perfil completo falta: es el último paso de `pod-recovery.sh --profile full` en BM-51.
+  - **Medido en PROD (BM-51, `pod-recovery.sh --profile full`):** 1 error en 2.561 solicitudes (0,04 %), otra conexión cortada, a los 31,5 s. La réplica nueva estuvo lista a los 34,3 s.
+  - **Drenar un nodo con Kong y otros servicios (BM-51):** 6 errores en 9.001 solicitudes (0,067 %), 5 de ellos al apagarse el pod de Kong. Además, alguna solicitud pasó 20,9 s dentro de Kong.
+    - **Causa probable, sin confirmar:** `kong quit --wait=30` solo retrasa el proxy. El controlador de Ingress de ese pod se apaga al momento, así que el proxy sigue 30 s con las direcciones de antes, también las de los pods que se desalojan a la vez.
+    - **Pendiente:** confirmarlo y, si es así, que el controlador espere lo mismo que el proxy. Medidas en [`EVIDENCE.md`](../evidence/EVIDENCE.md#ciclo-de-prod-de-h3-bm-51-2026-12-28).
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.
 - `down.sh` elimina primero el Service LoadBalancer y espera el borrado del NLB antes de `terraform destroy`.

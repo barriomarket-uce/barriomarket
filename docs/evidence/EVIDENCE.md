@@ -13,6 +13,7 @@ Registro de los videos que evidencian cada requerimiento `[REQ-XX]`. Un requerim
 | EV-H2-04 | 2026-12-24 | H2 | REQ-08, REQ-16, REQ-22 (parcial: sin escalado del HPA) | PROD | [video](https://drive.google.com/file/d/1nW-rzzhH_QUJSMOYlkDINWJYB-qV_NA7/view?usp=sharing) (`EV-H2-04_REQ-08_carga-autoescalado-prod_2026-12-24.mp4`) | `7b6f2a5` (rama `qa`; documentado en `docs/BM-25-prod-cycle-h2`) | 2 h 25 min (`up.sh` 25 min 53 s, `down.sh` 13 min 2 s) | 0.82 | 48.80 ("Used $1.2 of $50" al cerrar) |
 | EV-H3-01 | 2026-12-28 | H3 | REQ-15 (HU-01, asignación concurrente) | QA | [video](https://drive.google.com/file/d/1GkHMND-yHI-PVU0JXl-uLmI9Ut_F_raQ/view?usp=sharing) | `1ab073c` (rama `qa`; documentado en `docs/BM-50-qa-cycle-h3`) | 2 h 23 min (`up.sh` 27 min 30 s, `down.sh` 9 min 9 s) | 0.64 | 48.00 ("Used $2 of $50" al cerrar) |
 | EV-H3-02 | 2026-12-28 | H3 | REQ-15 (HU-02, seguimiento en vivo) | QA | [video](https://drive.google.com/file/d/1-gVM2aGGwJMR_UfJYoxVTAtK_sQLH1wj/view?usp=sharing) | `1ab073c` (rama `qa`; documentado en `docs/BM-50-qa-cycle-h3`) | 2 h 23 min (`up.sh` 27 min 30 s, `down.sh` 9 min 9 s) | 0.64 | 48.00 ("Used $2 of $50" al cerrar) |
+| EV-H3-03 | 2026-12-28 | H3 | REQ-15 (HU-01 y HU-02) | PROD | [video](https://drive.google.com/file/d/17VbmV9zWhVcEpGZVEwXaEsAoCefdRDJ1/view?usp=sharing) | `c871a47` (rama `qa`; documentado en `docs/BM-51-prod-cycle-h3`) | 2 h 6 min (`up.sh` 30 min 46 s, `down.sh` 17 min 3 s) | 0.71 | Pendiente de anotar |
 
 - **Entorno:** `Local` (Docker Compose), `QA` (`scripts/academy/up.sh --profile integration`) o `PROD` (`scripts/academy/up.sh --profile full`).
 - **Commit:** SHA corto del commit demostrado.
@@ -194,6 +195,227 @@ Se repitió con consultas directas a AWS en la región, con el mismo resultado: 
 - **El retraso de la proyección de esta carga,** por la causa explicada arriba.
 - **Pruebas de contrato con Pact y colas de RabbitMQ con DLQ (REQ-15):** no existen todavía.
 - **`terraform plan` sin drift (REQ-12) y aislamiento entre roles de la base de datos (REQ-11):** no estaban en este ciclo.
+
+## Ciclo de PROD de H3 (BM-51, 2026-12-28)
+
+- **Commit probado:** `c871a47`, con las 6 imágenes publicadas por `academy-publish` desde `qa`. No se cambió código, scripts ni límites.
+- **Clúster:** Kubernetes 1.37, 3 nodos t3.medium sin IP pública: uno en `us-east-1a` y dos en `us-east-1b`. El Cluster Autoscaler añadió el 4.º, en `us-east-1a`.
+- **Réplicas:** 2 de cada servicio y de Kong, una por zona. Entrada por el NLB, sin HTTPS.
+- **Costo:** 2.10 h y USD 0.71, según `cost-meter.sh`, más ≈ USD 0.03 del 4.º nodo, que el medidor no cuenta.
+- **Video:** `EV-H3-03` muestra HU-02 y HU-01. El resto del ciclo queda registrado aquí, con la salida de los scripts.
+- **Reportes completos:** en `~/.bm-academy/` del equipo del desarrollador, fuera del repositorio.
+
+### Pasos
+
+Horas de Ecuador (UTC-5). Las credenciales se cargaron a las 11:45.
+
+| Paso | Inicio | Fin | Duración | Resultado |
+|---|---|---|---|---|
+| `bootstrap.sh` | 11:46:24 | 11:47:38 | 1 min 14 s | Sin cambios |
+| `academy-publish` | 11:48:04 | 11:54:46 | 6 min 42 s | 6 de 6 imágenes |
+| `up.sh` | 11:54:50 | 12:25:36 | 30 min 46 s | Correcto; smoke 29 de 29 |
+| Comprobaciones de lectura | 12:25:43 | ≈ 12:26 | < 1 min | Correctas |
+| `tracking-latency.sh`, ensayo `1228172648` | 12:26:48 | 12:28:41 | 1 min 53 s | Pasa |
+| Comprobación manual de la web | — | — | — | Toda la lista, correcta |
+| `tracking-latency.sh`, ensayo `1228174445` | 12:44 | 12:46 | ≈ 2 min | Pasa |
+| `assignment-burst.sh`, ensayo `1228174826` | 12:48 | 12:50 | ≈ 2 min | Pasa |
+| `tracking-latency.sh`, grabada `1228175318` | 12:53 | 12:55 | ≈ 2 min | Pasa |
+| `assignment-burst.sh`, grabada `1228175531` | 12:55 | 12:57 | ≈ 2 min | Pasa |
+| `prod-load.sh` `1228180017` | 13:00:16 | 13:03:34 | 3 min 18 s | Pasa |
+| Lag de Kafka, 1.ª lectura | 13:03:35 | 13:03:40 | 5 s | No válida: no midió nada |
+| Lag de Kafka, 2.ª lectura | 13:03:56 | 13:04:03 | 7 s | 0 mensajes |
+| `zap-scan.sh` | 13:03:46 | 13:16:04 | 12 min 18 s | Pasa |
+| `pod-recovery.sh` `1228181613` | 13:16:12 | 13:25:34 | 9 min 22 s | Pasa |
+| `hpa-load.sh` `1228182534` | 13:25:34 | 13:30:55 | 5 min 21 s | Pasa; vuelve a 2 réplicas a las 13:36:00 |
+| Mover Mosquitto | 13:36:03 | 13:36:10 | 7 s | Listo en otro nodo |
+| Drenado con `prod-load.sh` `1228183655` | 13:36:55 | 13:41:31 | 4 min 36 s | Código 2, aceptado |
+| `uncordon` | 13:41:32 | 13:42:34 | 1 min 2 s | Todos los pods listos |
+| `down.sh` | 13:43:40 | 14:00:44 | 17 min 3 s | Código 0, sin recursos huérfanos |
+
+Fases de `up.sh`: precondiciones 4 s, versión de EKS 1 s, Terraform 20 min 55 s, acceso al clúster 7 s, esquemas y Secrets 1 min 23 s, plataforma 5 min 42 s, identidad del gateway 28 s, microservicios 1 min 53 s y smoke 13 s.
+
+Los únicos cambios manuales fueron mover Mosquitto, el drenado y el `uncordon`.
+
+### Estado inicial y seguridad
+
+| Comprobación | Resultado |
+|---|---|
+| Réplicas de los 6 servicios y de Kong | 2 de 2, una en cada zona, con su PDB (`minAvailable: 1`) |
+| Destinos del NLB | Uno sano en cada zona. El nodo sin Kong sale `unhealthy`, como está previsto |
+| `load_balancing.cross_zone.enabled` | `true` |
+| IP pública de los nodos, y RDS público | Ninguna, y no |
+| Services de tipo `LoadBalancer` | Solo el de Kong |
+| Por el NLB, sin token | 401 en pedidos y en el recorrido |
+| Por el NLB, `CUSTOMER` acepta un pedido | 403 |
+| Por el NLB, `/docs/api` | 200, con las 4 APIs |
+| Ráfaga del smoke (300) | 32 respuestas 429 |
+
+### Comprobación manual de la web, por el NLB
+
+La lista de la de QA, con Cognito real y por HTTP. Todo correcto: login por rol, compra y pedido, tablero del comercio, mapa en vivo, rechazo con motivo, cierre de sesión, `/docs/api` y consola sin errores de CSP.
+
+### HU-02, seguimiento en vivo (`EV-H3-03`)
+
+| Medida | Ensayo 1 | Ensayo 2 | Grabada | Límite |
+|---|---|---|---|---|
+| p50 | 89 ms | 87 ms | 91 ms | |
+| **p95** | **97 ms** | **96 ms** | **98 ms** | < 300 ms |
+| p99 | 109 ms | 101 ms | 101 ms | |
+| Posición más lenta | 118 ms | 408 ms | 423 ms | |
+| Posiciones recibidas | 600 de 600 | 596 de 596 | 594 de 594 | ≥ 95 % |
+| Conexiones, y cortadas | 20, 0 | 20, 0 | 20, 0 | 0 cortadas |
+| Recorrido en DynamoDB, por pedido | 31 puntos o más | 31 puntos o más | 31 puntos o más | ≥ 27 |
+| Hueco más largo del recorrido | 1001 ms | 1001 ms | 1001 ms | ≤ 3000 ms |
+
+Medido en el cliente, con un solo reloj. Incluye Internet, el NLB y un `port-forward` hasta el broker. La posición más lenta de las dos últimas pasó de 400 ms. El límite se aplica al p95, y no se investigó la causa.
+
+### HU-01, asignación concurrente (`EV-H3-03`)
+
+| Medida | Ensayo | Grabada | Límite |
+|---|---|---|---|
+| **p99, 3 rondas de 30 pedidos** | **0,410 s** | **0,477 s** | < 1 s |
+| p50, 3 rondas de 30 | 0,216 s | 0,192 s | |
+| p99, ronda de 60 | 1,473 s | 1,473 s | Sin límite |
+| Pedidos con repartidor | 150 de 150 | 150 de 150 | Todos |
+| Repartidores con dos viajes a la vez | 0 | 0 | 0 |
+| Ofertas rechazadas por ronda | 4, 7, 6 y 26 | 2, 4, 5 y 30 | ≥ 1 |
+
+La segunda réplica no reparte la ráfaga de un solo comercio, porque sus pedidos van a la misma partición ([ADR-004](../adr/ADR-004-go-fleet-dispatch-tracking.md#ráfagas-de-un-mismo-comercio-bm-50)).
+
+### Carga contra el NLB (`prod-load.sh`, 2 min, sin drenado)
+
+| Medida | Valor | Límite |
+|---|---|---|
+| Solicitudes | 6.003 (47,80/s) | |
+| Errores, y respuestas 429 | 0, 0 | < 0,1 %, 0 |
+| p95 HTTP | 187,5 ms | < 500 ms |
+| **`X-Kong-Proxy-Latency`:** p50, **p95**, p99 y máximo | 1, **1**, 2 y 7 ms | p95 < 10 ms |
+| Pedidos con repartidor | 120 de 120 | Todos |
+| p99 de asignación (120 observaciones) | 60,0 ms | < 1 s |
+| p95 del retraso de la proyección (2.048 observaciones) | 88,4 ms | < 500 ms |
+
+Las latencias son solo de esta carga. Una única réplica de `fleet-dispatch-engine` y una de `order-query-service` procesaron todos los eventos, por la misma causa: hay un solo comercio.
+
+### Lag de Kafka
+
+| Grupo | Tópicos | Lag |
+|---|---|---|
+| `fleet-dispatch-engine` | `order-ready-topic` | 0 |
+| `order-query-service-projection` | `order-events`, `order-ready-topic`, `fleet-events` | 0 |
+| `order-command-service-trip-progress` | `fleet-events` | 0 |
+| `order-command-service-tenant-status` | `tenant-events` (sin eventos) | 0 |
+| `tracking-service` | `fleet-events` | 0 |
+
+El límite es de 1.000 mensajes. **Se leyó menos de un minuto después de terminar `prod-load.sh`, no durante la carga.** La primera lectura no fue válida: Git Bash reescribió la ruta del comando y no se ejecutó.
+
+### OWASP ZAP 2.17.1, contra el NLB
+
+| API | High | Medium | Low | Informativos | Reglas en PASS |
+|---|---|---|---|---|---|
+| `order-command-service` | 0 | 0 | 1 | 2 | 120 |
+| `order-query-service` | 0 | 0 | 1 | 2 | 120 |
+| `auth-tenant-service` | 0 | 0 | 1 | 3 | 120 |
+| `tracking-service` | 0 | 0 | 1 | 2 | 120 |
+
+El Low es el 100001, el mismo que en QA: rutas que no son de la API y que responde la web. No aparecen 10021, 90004 ni 10036. El pedido usado siguió `DELIVERED`, con la misma versión. El WebSocket queda fuera del escaneo.
+
+### Recuperación de pods (2 réplicas por servicio)
+
+| Paso | Solicitudes | Errores | Racha más larga | Réplicas listas |
+|---|---|---|---|---|
+| Línea base | 424 | 0 | — | — |
+| Borrar `web` | 664 | 0 | — | 13,4 s |
+| Rollout de `web` | 768 | 0 | — | 17,0 s |
+| Borrar `order-query-service` | 1074 | 0 | — | 27,8 s |
+| Rollout de `order-query-service` | 3488 | 0 | — | 112,8 s |
+| Borrar `order-command-service` | 940 | 0 | — | 23,0 s |
+| Rollout de `order-command-service` | 1852 | 0 | — | 55,2 s |
+| Borrar `tracking-service` | 652 | 0 | — | 12,9 s |
+| Rollout de `tracking-service` | 1133 | 0 | — | 29,7 s |
+| Borrar un pod de Kong, tras el NLB | 2561 | 1 (0,04 %) | 0,1 s | 34,3 s |
+
+- **Borrados y rollouts:** 0 errores en 3.330 y en 7.241 solicitudes (límite, 0,1 %).
+- **Pod de Kong:** el error fue una conexión cortada a los 31,5 s, al cerrarse el pod. Los límites son 1 %, racha < 1 s y ninguno después de 60 s.
+- **Pedidos:** 2.414 aceptados, 0 perdidos y 0 duplicados.
+- **Rollout de `order-query-service`, 112,8 s:** su pod nuevo no cabía en `us-east-1a` y esperó al 4.º nodo.
+
+### HPA de `order-command-service` (de 2 a 3 réplicas) y Cluster Autoscaler
+
+| Medida | Valor | Límite |
+|---|---|---|
+| Carga | 60 escrituras/s, 14.295 solicitudes | |
+| Réplica nueva pedida, y lista | A los 187 s, a los 206 s | 8 min |
+| CPU antes de la carga, y máxima | 17 %, 278 % del request | Objetivo del HPA: 60 % |
+| Errores, y respuestas 429 | 0, 0 | < 0,1 %, 0 |
+| p95 | 113,7 ms | < 500 ms |
+
+- Volvió a 2 réplicas unos 5 min después de terminar la carga.
+- **Cluster Autoscaler, de 3 a 4 nodos:** el nodo se registró a las 13:19:59. Lo provocó el rollout de `order-query-service` en `pod-recovery.sh`, con tráfico constante, y no el HPA: su réplica nueva ya tenía sitio.
+
+### Drenado de un nodo durante la carga (`prod-load.sh --duration 3m`)
+
+- **Nodo:** uno de los dos de `us-east-1b`, sin Kafka ni Redis.
+- **Pods desalojados:** `fleet-dispatch-engine` (la réplica que asignaba todos los pedidos), Kong, `order-command-service`, `auth-tenant-service`, `web`, RabbitMQ, Grafana, metrics-server y ebs-csi-controller.
+- **Mosquitto** se movió antes a otro nodo. `fleet-dispatch-engine` y `tracking-service` volvieron a conectarse en unos 4 s.
+- **Drenado:** de 13:38:38 a 13:39:23 (45 s), unos 50 s después de iniciar k6.
+
+| Medida | Valor | Límite |
+|---|---|---|
+| Solicitudes | 9.001 (48,39/s) | |
+| Errores, y respuestas 429 | 6 (0,067 %), 0 | < 0,1 %, 0 |
+| p95 HTTP | 188,9 ms | < 500 ms |
+| p95 de Kong | 3 ms | < 10 ms |
+| Pedidos listos con repartidor | 179 de 179 | Todos |
+| Flujos sin terminar | 1 de 180 | |
+| Latencias de asignación y proyección | No válidas | |
+
+| Servicio | Réplicas disponibles, mínimo | Vuelve a 2 |
+|---|---|---|
+| `order-query-service`, `tracking-service` | 2 | No estaban en el nodo |
+| `web` | 1 | 13:38:56 |
+| `fleet-dispatch-engine` | 1 | 13:39:07 |
+| `order-command-service` | 1 | 13:39:17 |
+| Kong | 1 | 13:39:27 |
+| `auth-tenant-service` | 1 | Después del `uncordon` |
+
+Las horas son de un muestreo cada 5 a 10 s.
+
+- **Código 2, aceptado:** la causa es el pod de `fleet-dispatch-engine` del nodo drenado, que se llevó sus observaciones. Pedidos y HTTP pasaron.
+- **Asignación:** después del desalojo, el pod nuevo de `fleet-dispatch-engine` asignó 124 pedidos. La otra réplica, que ya estaba en marcha, ninguno.
+- **Los 6 errores** fueron conexiones cortadas: una a las 13:39:10 y cinco a las 13:39:22, al cerrarse el pod de Kong. Todas eran `POST` a `order-command-service`.
+- **Aviso: hubo solicitudes muy lentas.** La más lenta con respuesta tardó 21,0 s, de ellos 20,9 s dentro de Kong, y una sin respuesta, 30,7 s. El p99 fue de 223,7 ms, así que son menos del 1 %.
+  - **Causa probable, sin confirmar:** el controlador de Ingress del pod de Kong desalojado se apaga al momento, y su proxy sigue 30 s con la lista de pods de antes. En ella estaba la réplica de `order-command-service` que se desalojó a la vez. Los logs de ese pod se perdieron con él.
+  - En `pod-recovery.sh`, donde solo se borra un pod cada vez, no hubo ningún error de este tipo.
+- **`Pending` hasta el `uncordon`, unos 3 min:** `auth-tenant-service`, que debía quedarse en `us-east-1b`, y RabbitMQ, con su volumen en esa zona. Al otro nodo de la zona no le quedaba memoria suficiente. El Cluster Autoscaler no pudo ayudar: ya había 4 nodos, el máximo.
+
+### Cierre (`down.sh`)
+
+`down.sh` terminó en 17 min 3 s, con código de salida 0 y 32 recursos destruidos: limpieza de Kubernetes 1 min 5 s (respaldo previo, Kong con su NLB y volúmenes), `terraform destroy` 15 min 31 s y comprobación de huérfanos 17 s.
+
+| Comprobación | Resultado |
+|---|---|
+| Clúster EKS | none |
+| Instancias EC2 del clúster | none |
+| Instancia RDS | none |
+| NAT Gateways | none |
+| Elastic IPs | none |
+| Volúmenes EBS (CSI) | none |
+| Volúmenes EBS (clúster) | none |
+| VPC | none |
+| Balanceadores en la VPC | none |
+| Interfaces de red en la VPC | none |
+
+Se repitió con consultas directas a AWS en la región, con el mismo resultado: tampoco quedan otros balanceadores, *target groups*, volúmenes, grupos de Auto Scaling ni *snapshots* manuales de RDS. El 4.º nodo estuvo encendido 33 min.
+
+### Qué quedó sin medir
+
+- **Lag de Kafka durante la carga:** solo se leyó después.
+- **Asignación y proyección durante el drenado:** el pod que medía se desalojó.
+- **Causa de las solicitudes de más de 20 s en el drenado:** solo hay una causa probable.
+- **Payment (REQ-18):** el servicio no existe todavía.
+- **Colas de RabbitMQ con DLQ, Pact y GraphQL (REQ-14 y REQ-15):** no existen todavía.
+- **Plugin correlation-id de Kong (REQ-14):** no está configurado.
+- **Respaldo → Lambda → Athena (REQ-12) y restauración (REQ-19 y REQ-24):** no estaban en este ciclo.
 
 ## Convención de nombres de los videos
 
