@@ -23,6 +23,7 @@ Cada ADR registra una decisión **tal como se implementa en AWS Academy Learner 
 | [ADR-015](ADR-015-apps-cliente-y-dominio.md) | Apps cliente que crecen con el backend, configuración en ejecución y dominio | Aceptada | REQ-03, REQ-05, REQ-14, REQ-15 |
 | [ADR-016](ADR-016-recorte-13-servicios.md) | Recorte del alcance a 13 servicios | Aceptada | REQ-02, REQ-03, REQ-04, REQ-06, REQ-11, REQ-14, REQ-15, REQ-17, REQ-20 |
 | [ADR-017](ADR-017-flujo-de-compra.md) | Flujo de compra: pedido calculado por el servidor, stock reservado y pago simulado | Aceptada | REQ-04, REQ-05, REQ-06, REQ-11, REQ-15, REQ-16 |
+| [ADR-018](ADR-018-strapi-catalogo.md) | Strapi como editor del catálogo | Aceptada | REQ-06, REQ-09, REQ-11 |
 
 ## Convenciones
 
