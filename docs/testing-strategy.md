@@ -188,6 +188,21 @@ En ese caso los valores salen marcados como parciales y no se comparan con ning�
 | p95 de la proyección | 88,4 ms | No válido |
 | Código | 0 | 2, por el pod de `fleet-dispatch-engine` del nodo drenado |
 
+**Drenado de un nodo con Kong y `order-command-service` (BM-54, kind, 2026-12-28):** 3 min de carga y el drenado a los 50 s. Límites, fijados antes de medir:
+
+| Medida | Límite | Antes (4 ejecuciones) | Con conexión de 300 ms (4 ejecuciones) |
+|---|---|---|---|
+| Solicitud más lenta dentro de Kong | < 2 s | No cumple: hasta 8 colgadas por ejecución, cortadas a los 29,4–29,8 s | 0,90 a 1,89 s |
+| Errores | < 0,1 % | 0,067 a 0,089 % | 0 a 0,044 % |
+| Respuestas 429 | 0 | 0 | 0 |
+| p95 HTTP | < 500 ms | 9 a 13 ms | 10 a 11 ms |
+| Pedidos perdidos o duplicados | 0 | 0 | 0 |
+| Código 2 | Solo por un pod del nodo drenado | No se cumple: además, dos motivos falsos | Igual. Aceptado como excepción |
+
+- **La cuarta de después es la repetición** que se hizo al no cumplirse la condición del código 2. Dio lo mismo.
+- **Falta confirmarlo en AWS,** en el siguiente ciclo con drenado: máximo dentro de Kong, número de 504 y avisos de tiempo agotado hacia pods vivos.
+- Causa, costo en el p99, límites del registro y alternativa: [ADR-010](adr/ADR-010-kong-api-gateway-nlb.md).
+
 **Ejecución:** `prod-load.sh` comprueba antes de empezar que el clúster y las réplicas son los del perfil, hace todo y detiene al final cada proceso que inició (port-forwards y courier-sim). Los reportes quedan en `~/.bm-academy/prod-load/<RUN_ID>/`, fuera del repositorio.
 
 ```bash
@@ -261,6 +276,7 @@ Un 2xx con otro contenido, un 404 o un 405 cuenta como respuesta de otro servici
 - **Medido en QA (BM-50, 2026-12-28):** 0 errores en 4.057 solicitudes de los rollouts. Los pods borrados volvieron en 13,4 s (web y tracking), 17,1 s (`order-query-service`) y 22,4 s (`order-command-service`). De 1.265 pedidos, ninguno perdido ni duplicado.
 - **Medido en PROD (BM-51, 2026-12-28):** 0 errores en 3.330 solicitudes al borrar pods y en 7.241 de los rollouts. Al borrar un pod de Kong, 1 error en 2.561 (0,04 %), a los 31,5 s. De 2.414 pedidos, ninguno perdido ni duplicado.
 - `fleet-dispatch-engine` no recibe tráfico por Kong. Lo cubre el drenado de un nodo durante `prod-load.sh`, que exige un repartidor para cada pedido listo. Si el nodo tiene uno de los pods que se miden, las latencias de esa ejecución no valen y el código es 2 (§8). En BM-51, todos los pedidos listos tuvieron repartidor.
+- **Drenar un nodo con Kong y otro servicio** tiene su propio caso medido y sus límites en §8 (BM-54). Después de ese arreglo, `pod-recovery.sh` en kind dio 0 errores en 9.891 solicitudes, y de 1.692 pedidos ninguno se perdió ni se duplicó.
 
 ## 11. HPA bajo carga (REQ-22, BM-49)
 
