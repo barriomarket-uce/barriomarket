@@ -5,6 +5,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "bm-service.labels" . | nindent 4 }}
+  {{- if or .Values.ingress.enabled .Values.ingress.public.enabled }}
+  annotations:
+    konghq.com/connect-timeout: {{ .Values.ingress.connectTimeoutMs | quote }}
+  {{- end }}
 spec:
   selector:
     {{- include "bm-service.selectorLabels" . | nindent 4 }}

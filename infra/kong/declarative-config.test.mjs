@@ -4,10 +4,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { clusterKongEnv } from './cluster-env.mjs';
-import { corsConfig, declarativeConfig, kongPaths, ROUTES } from './declarative-config.mjs';
+import { CONNECT_TIMEOUT_MS, corsConfig, declarativeConfig, kongPaths, ROUTES } from './declarative-config.mjs';
 import { pluginConfigs } from './gateway-plugins.mjs';
 
 const VALUES = new URL('../helm/values/academy/', import.meta.url);
+const CHART = new URL('../helm/bm-service/', import.meta.url);
 const CORS_TEMPLATE = new URL('../helm/bm-service/templates/kongplugin-cors.yaml', import.meta.url);
 
 function routesOfTheCluster() {
@@ -65,6 +66,27 @@ test('only the web has the higher rate limit, and no route is without one', () =
   for (const [name, configs] of limits) {
     assert.deepEqual(configs, [{ second: name === 'web-public' ? 1000 : 100, policy: 'local', limit_by: 'ip' }], name);
   }
+});
+
+test('the connect timeout of every service is the one of the cluster', () => {
+  const chart = parse(readFileSync(new URL('values.yaml', CHART), 'utf8')).ingress.connectTimeoutMs;
+  const { services } = declarativeConfig({
+    upstreams: Object.fromEntries(ROUTES.map(({ service }) => [service, 'http://x'])),
+    issuer: 'i',
+    publicKey: 'k',
+    apiClientId: 'a',
+    adminClientId: 'b',
+  });
+  assert.equal(CONNECT_TIMEOUT_MS, chart);
+  for (const { name, connect_timeout } of services) {
+    const { ingress } = parse(readFileSync(new URL(`${name}.yaml`, VALUES), 'utf8'));
+    assert.equal(connect_timeout, ingress.connectTimeoutMs ?? chart, name);
+  }
+  // The controller ignores an annotation with another name without a warning, and Kong would wait 60 s again
+  assert.match(
+    readFileSync(new URL('templates/service.yaml', CHART), 'utf8'),
+    /^ {4}konghq\.com\/connect-timeout: \{\{ \.Values\.ingress\.connectTimeoutMs \| quote \}\}$/m,
+  );
 });
 
 test('the CORS plugins are the ones of the chart', () => {

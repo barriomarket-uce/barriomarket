@@ -9,6 +9,9 @@ const { jwt, claims, rateLimit, webRateLimit, stripIdentity, securityHeaders } =
 /** Development front ends (Vite and Next.js dev servers). */
 export const DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:3000'];
 
+/** Milliseconds to open a connection to a service: ingress.connectTimeoutMs of the chart (ADR-010). */
+export const CONNECT_TIMEOUT_MS = 300;
+
 const withToken = { plugins: [jwt, claims, rateLimit, securityHeaders], corsOrigins: DEV_ORIGINS };
 const withoutToken = { public: true, plugins: [stripIdentity, rateLimit, securityHeaders], corsOrigins: [] };
 
@@ -55,7 +58,12 @@ export function declarativeConfig({ upstreams, issuer, publicKey, apiClientId, a
   const services = new Map();
   for (const route of ROUTES) {
     if (!upstreams[route.service]) throw new Error(`No upstream for ${route.service}`);
-    const service = services.get(route.service) ?? { name: route.service, url: upstreams[route.service], routes: [] };
+    const service = services.get(route.service) ?? {
+      name: route.service,
+      url: upstreams[route.service],
+      connect_timeout: CONNECT_TIMEOUT_MS,
+      routes: [],
+    };
     services.set(route.service, service);
     service.routes.push({
       name: route.public ? `${route.service}-public` : route.service,

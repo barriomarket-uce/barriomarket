@@ -11,7 +11,9 @@
       "inputs": [
         "default",
         "{workspaceRoot}/infra/helm/values/academy/**/*",
+        "{workspaceRoot}/infra/helm/bm-service/values.yaml",
         "{workspaceRoot}/infra/helm/bm-service/templates/kongplugin-cors.yaml",
+        "{workspaceRoot}/infra/helm/bm-service/templates/service.yaml",
         "{workspaceRoot}/deploy/compose/token-issuer/**/*"
       ],
       "options": {

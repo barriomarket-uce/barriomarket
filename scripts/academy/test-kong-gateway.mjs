@@ -25,16 +25,20 @@
 // The API has its security headers in every kind of response, once. The upstream of auth-tenant-service sends
 // its own, and the one of the web only what nginx sends, which arrives unchanged.
 //
+// A pod that a drain removes stays for some seconds in the list of a Kong that is closing (BM-54). Two routes have
+// two targets each: one that never answers and one that lives, and one that cuts the connection after reading the
+// request and one that lives. A POST is only sent again when the connection was never opened.
+//
 // Requires Docker. Uses host port 18000 (Kong proxy) and one ephemeral port per echo
 // upstream, reached from the container through host.docker.internal.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { Agent, createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clusterKongEnv } from '../../infra/kong/cluster-env.mjs';
-import { declarativeConfig, DEV_ORIGINS } from '../../infra/kong/declarative-config.mjs';
+import { CONNECT_TIMEOUT_MS, declarativeConfig, DEV_ORIGINS } from '../../infra/kong/declarative-config.mjs';
 import { IDENTITY_HEADERS, PLUGIN_NAMES, RATE_LIMIT_PER_SECOND, SECURITY_HEADERS, WEB_RATE_LIMIT_PER_SECOND } from '../../infra/kong/gateway-plugins.mjs';
 
 const KONG_IMAGE = 'kong:3.9.5';
@@ -54,6 +58,7 @@ const WEB_BURST = 25 * 21; // people behind one IP, by files of the largest page
 // What the upstreams send by themselves
 const WEB_HEADERS = { 'X-Content-Type-Options': 'nosniff' }; // apps/web/nginx/nginx.conf
 const OWN_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' };
+const POST_ATTEMPTS = 40; // at most, until one goes first to the target that fails
 const LIMIT_DEADLINE_MS = 30_000; // to receive a 429, however slow this computer is
 
 const accessKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -268,6 +273,77 @@ function startEcho(service, ownHeaders = {}) {
   });
 }
 
+// Remembers the path of every request that it receives. With cut, it closes the connection instead of answering.
+async function startRecorder(cut = false) {
+  const received = [];
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      received.push(request.url);
+      if (cut) request.socket.destroy();
+      else response.end('{}');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '0.0.0.0', resolve));
+  return { server, received, port: server.address().port };
+}
+
+// An address of the network of the Kong container that no container has. Not one from outside: Docker Desktop may
+// accept the connection by itself.
+function unusedAddress() {
+  const [{ IPAM, Containers }] = JSON.parse(execFileSync('docker', ['network', 'inspect', 'bridge'], { encoding: 'utf8' }));
+  const { Subnet, Gateway } = IPAM.Config.find(({ Subnet: subnet }) => subnet.includes('.'));
+  const [network, bits] = Subnet.split('/');
+  const toNumber = (ip) => ip.split('.').reduce((value, part) => value * 256 + Number(part), 0);
+  const used = new Set([Gateway, ...Object.values(Containers).map(({ IPv4Address }) => IPv4Address.split('/')[0])]);
+  // From the end: Docker assigns from the beginning
+  for (let value = toNumber(network) + 2 ** (32 - Number(bits)) - 2; value > toNumber(network); value -= 1) {
+    const ip = [24, 16, 8, 0].map((shift) => Math.floor(value / 2 ** shift) % 256).join('.');
+    if (!used.has(ip)) return ip;
+  }
+  throw new Error(`No unused address in ${Subnet}`);
+}
+
+async function checkRetries({ silentIp, live, cut, other }) {
+  const post = async (path) => {
+    const response = await fetch(`${PROXY}${path}`, { method: 'POST', body: '{"order":1}' });
+    await response.text();
+    return { path, status: response.status, latency: Number(response.headers.get('x-kong-proxy-latency')) };
+  };
+  const times = (list, path) => list.filter((url) => url === path).length;
+
+  const silent = [];
+  while (silent.length < POST_ATTEMPTS && !silent.some(({ latency }) => latency >= CONNECT_TIMEOUT_MS)) {
+    silent.push(await post(`/retry/silent/${randomUUID()}`));
+  }
+  const slowest = Math.max(...silent.map(({ latency }) => latency));
+  const { stdout, stderr } = spawnSync('docker', ['logs', CONTAINER], { encoding: 'utf8' });
+  const timeouts = `${stdout}${stderr}`
+    .split('\n')
+    .filter((line) => /upstream timed out .* while connecting to upstream/.test(line) && line.includes(`http://${silentIp}:`));
+  // Without this warning no request went to the target that does not answer, and the others would prove nothing
+  check(`silent target: Kong logs "upstream timed out" while connecting to ${silentIp}`, timeouts.length > 0, `${timeouts.length} in ${silent.length} POST`);
+  check(
+    `silent target: the POST waits ${CONNECT_TIMEOUT_MS} ms and not the default 60 s`,
+    slowest >= CONNECT_TIMEOUT_MS && slowest < 2000,
+    `${slowest} ms in Kong`,
+  );
+  check(
+    'silent target: the other one receives every POST once',
+    silent.every(({ path, status }) => status === 200 && times(live.received, path) === 1),
+    `${silent.length} POST, ${live.received.length} received`,
+  );
+
+  const broken = [];
+  while (broken.length < POST_ATTEMPTS && cut.received.length === 0) broken.push(await post(`/retry/cut/${randomUUID()}`));
+  const lost = broken.filter(({ path }) => times(cut.received, path) > 0);
+  check(
+    'target that cuts after reading the POST: it is not sent again',
+    lost.length > 0 && lost.every(({ path, status }) => status === 502 && times(cut.received, path) === 1 && times(other.received, path) === 0),
+    `status ${lost.map(({ status }) => status).join(', ') || 'none went to it'}`,
+  );
+}
+
 // Upstream of tracking-service. The first message of a WebSocket is what the service would see of the
 // handshake; the path /quiet never pings.
 async function startTrackingEcho() {
@@ -355,16 +431,28 @@ function timeOpen(path, limitMs) {
   });
 }
 
-// The routes of the cluster (infra/kong/declarative-config.mjs) and one more with a short timeout.
-function gatewayConfig(ports) {
+// Two targets of a route of checkRetries
+const retryService = (name) => ({
+  name,
+  url: `http://${name}.test`,
+  connect_timeout: CONNECT_TIMEOUT_MS,
+  routes: [{ name, paths: [`/retry/${name}`], strip_path: false }],
+});
+const retryUpstream = (name, targets) => ({ name: `${name}.test`, targets: targets.map((target) => ({ target })) });
+
+// The routes of the cluster (infra/kong/declarative-config.mjs), one more with a short timeout and the two of
+// checkRetries.
+function gatewayConfig(ports, { silentIp, live, cut, other }) {
   const url = (service) => `http://host.docker.internal:${ports[service]}`;
-  return declarativeConfig({
+  const config = declarativeConfig({
     upstreams: Object.fromEntries(Object.keys(ports).map((service) => [service, url(service)])),
     issuer: ISSUER,
     publicKey: accessKey.publicKey.export({ type: 'spki', format: 'pem' }),
     apiClientId: API_CLIENT,
     adminClientId: ADMIN_CLIENT,
     extraServices: (pluginsOf) => [
+      retryService('silent'),
+      retryService('cut'),
       {
         name: 'tracking-short-timeout',
         url: url('tracking-service'),
@@ -382,6 +470,11 @@ function gatewayConfig(ports) {
       },
     ],
   });
+  const host = ({ port }) => `host.docker.internal:${port}`;
+  return {
+    ...config,
+    upstreams: [retryUpstream('silent', [`${silentIp}:8080`, host(live)]), retryUpstream('cut', [host(cut), host(other)])],
+  };
 }
 
 async function waitForKong() {
@@ -412,8 +505,9 @@ async function run() {
     'tracking-service': trackingEcho.address().port,
     web: webEcho.address().port,
   };
+  const retries = { silentIp: unusedAddress(), live: await startRecorder(), cut: await startRecorder(true), other: await startRecorder() };
   const dir = mkdtempSync(join(tmpdir(), 'bm-kong-'));
-  writeFileSync(join(dir, 'kong.json'), JSON.stringify(gatewayConfig(ports), null, 2));
+  writeFileSync(join(dir, 'kong.json'), JSON.stringify(gatewayConfig(ports, retries), null, 2));
   try {
     execFileSync('docker', [
       'run', '-d', '--name', CONTAINER, '-p', `${PROXY_PORT}:8000`,
@@ -572,6 +666,7 @@ async function run() {
     check(`idle WebSocket with pings is open after ${IDLE_PERIODS} timeouts`, pinged === undefined, pinged === undefined ? `${limitMs} ms` : `closed after ${pinged} ms`);
     check(`idle WebSocket without pings is closed at the ${IDLE_TIMEOUT_MS} ms timeout`, quiet >= IDLE_TIMEOUT_MS - 200 && quiet < IDLE_TIMEOUT_MS * 2, `closed after ${quiet} ms`);
 
+    await checkRetries(retries);
     await checkRateLimits(sign(accessClaims({ 'cognito:groups': ['TENANT_OWNER'] })));
   } finally {
     try {
@@ -587,6 +682,7 @@ async function run() {
     webEcho.close();
     trackingEcho.close();
     trackingEcho.closeAllConnections();
+    for (const { server } of [retries.live, retries.cut, retries.other]) server.close();
     rmSync(dir, { recursive: true, force: true });
   }
   const failed = results.filter((r) => !r.ok).length;
