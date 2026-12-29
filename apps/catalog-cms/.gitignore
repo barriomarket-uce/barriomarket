@@ -1,0 +1,7 @@
+.strapi-updater.json
+.strapi/
+.cache/
+.tmp/
+types/generated/
+public/uploads/*
+!public/uploads/.gitkeep

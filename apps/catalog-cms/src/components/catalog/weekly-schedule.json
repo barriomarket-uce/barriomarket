@@ -1,0 +1,105 @@
+{
+  "collectionName": "components_catalog_weekly_schedules",
+  "info": {
+    "displayName": "Horario semanal",
+    "icon": "clock"
+  },
+  "options": {},
+  "config": {
+    "metadatas": {
+      "monday": {
+        "edit": {
+          "label": "Lunes"
+        },
+        "list": {
+          "label": "Lunes"
+        }
+      },
+      "tuesday": {
+        "edit": {
+          "label": "Martes"
+        },
+        "list": {
+          "label": "Martes"
+        }
+      },
+      "wednesday": {
+        "edit": {
+          "label": "Miércoles"
+        },
+        "list": {
+          "label": "Miércoles"
+        }
+      },
+      "thursday": {
+        "edit": {
+          "label": "Jueves"
+        },
+        "list": {
+          "label": "Jueves"
+        }
+      },
+      "friday": {
+        "edit": {
+          "label": "Viernes"
+        },
+        "list": {
+          "label": "Viernes"
+        }
+      },
+      "saturday": {
+        "edit": {
+          "label": "Sábado"
+        },
+        "list": {
+          "label": "Sábado"
+        }
+      },
+      "sunday": {
+        "edit": {
+          "label": "Domingo"
+        },
+        "list": {
+          "label": "Domingo"
+        }
+      }
+    }
+  },
+  "attributes": {
+    "monday": {
+      "type": "component",
+      "component": "catalog.time-slot",
+      "repeatable": true
+    },
+    "tuesday": {
+      "type": "component",
+      "component": "catalog.time-slot",
+      "repeatable": true
+    },
+    "wednesday": {
+      "type": "component",
+      "component": "catalog.time-slot",
+      "repeatable": true
+    },
+    "thursday": {
+      "type": "component",
+      "component": "catalog.time-slot",
+      "repeatable": true
+    },
+    "friday": {
+      "type": "component",
+      "component": "catalog.time-slot",
+      "repeatable": true
+    },
+    "saturday": {
+      "type": "component",
+      "component": "catalog.time-slot",
+      "repeatable": true
+    },
+    "sunday": {
+      "type": "component",
+      "component": "catalog.time-slot",
+      "repeatable": true
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "collectionName": "components_catalog_time_slots",
+  "info": {
+    "displayName": "Tramo",
+    "icon": "clock"
+  },
+  "options": {},
+  "config": {
+    "metadatas": {
+      "opensAt": {
+        "edit": {
+          "label": "Abre",
+          "description": "HH:mm, de 00:00 a 23:59"
+        },
+        "list": {
+          "label": "Abre"
+        }
+      },
+      "closesAt": {
+        "edit": {
+          "label": "Cierra",
+          "description": "HH:mm, hasta 24:00. Si pasa de la medianoche, sigue en el día siguiente"
+        },
+        "list": {
+          "label": "Cierra"
+        }
+      }
+    }
+  },
+  "attributes": {
+    "opensAt": {
+      "type": "string",
+      "required": true,
+      "maxLength": 5
+    },
+    "closesAt": {
+      "type": "string",
+      "required": true,
+      "maxLength": 5
+    }
+  }
+}

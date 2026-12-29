@@ -1,0 +1,40 @@
+{
+  "collectionName": "components_catalog_locations",
+  "info": {
+    "displayName": "Ubicación",
+    "icon": "pinMap"
+  },
+  "options": {},
+  "config": {
+    "metadatas": {
+      "lat": {
+        "edit": {
+          "label": "Latitud",
+          "description": "Entre -90 y 90. Los decimales, con coma: -0,18229"
+        },
+        "list": {
+          "label": "Latitud"
+        }
+      },
+      "lon": {
+        "edit": {
+          "label": "Longitud",
+          "description": "Entre -180 y 180. Los decimales, con coma: -78,47344"
+        },
+        "list": {
+          "label": "Longitud"
+        }
+      }
+    }
+  },
+  "attributes": {
+    "lat": {
+      "type": "float",
+      "required": true
+    },
+    "lon": {
+      "type": "float",
+      "required": true
+    }
+  }
+}

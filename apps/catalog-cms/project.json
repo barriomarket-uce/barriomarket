@@ -1,0 +1,66 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "catalog-cms",
+  "projectType": "application",
+  "sourceRoot": "apps/catalog-cms/src",
+  "tags": ["scope:catalog", "type:app", "lang:ts"],
+  "targets": {
+    "install": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "cwd": "{projectRoot}", "command": "node scripts/install.mjs" }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "options": { "cwd": "{projectRoot}", "command": "eslint . --max-warnings 0" }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["default"],
+      "options": { "cwd": "{projectRoot}", "command": "node node_modules/typescript/bin/tsc -p tsconfig.typecheck.json" }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["typecheck"],
+      "inputs": ["default", "{workspaceRoot}/apps/e2e-tests/dispatch-area.json"],
+      "options": { "cwd": "{projectRoot}", "command": "node node_modules/vitest/vitest.mjs run" }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["production"],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "node node_modules/@strapi/strapi/bin/strapi.js build",
+        "env": { "NODE_ENV": "production", "STRAPI_TELEMETRY_DISABLED": "true", "STRAPI_DISABLE_EE": "true" }
+      }
+    },
+    "integration-test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["build"],
+      "inputs": ["default", "{workspaceRoot}/infra/sql/bm-schemas.sql", "{workspaceRoot}/deploy/compose/init/01-schemas.sh"],
+      "options": { "cwd": "{projectRoot}", "command": "node node_modules/vitest/vitest.mjs run --config vitest.integration.config.ts" }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/catalog-cms/Dockerfile -t barriomarket/catalog-cms:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/catalog-cms/Dockerfile -t ${ECR_REGISTRY}/barriomarket/catalog-cms:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}

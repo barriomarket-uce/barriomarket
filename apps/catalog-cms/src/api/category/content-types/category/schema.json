@@ -1,0 +1,77 @@
+{
+  "kind": "collectionType",
+  "collectionName": "categories",
+  "info": {
+    "singularName": "category",
+    "pluralName": "categories",
+    "displayName": "Categoría",
+    "description": "Grupo de productos de una tienda"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "config": {
+    "metadatas": {
+      "name": {
+        "edit": {
+          "label": "Nombre"
+        },
+        "list": {
+          "label": "Nombre"
+        }
+      },
+      "position": {
+        "edit": {
+          "label": "Orden",
+          "description": "La categoría con el número menor sale primero"
+        },
+        "list": {
+          "label": "Orden"
+        }
+      },
+      "store": {
+        "edit": {
+          "label": "Tienda"
+        },
+        "list": {
+          "label": "Tienda"
+        }
+      },
+      "createdAt": {
+        "edit": {
+          "label": "Creado"
+        },
+        "list": {
+          "label": "Creado"
+        }
+      },
+      "updatedAt": {
+        "edit": {
+          "label": "Actualizado"
+        },
+        "list": {
+          "label": "Actualizado"
+        }
+      }
+    }
+  },
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 80
+    },
+    "position": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "default": 0
+    },
+    "store": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::store.store",
+      "required": true
+    }
+  }
+}
