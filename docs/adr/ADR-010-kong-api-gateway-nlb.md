@@ -1,7 +1,7 @@
 # ADR-010 — Kong como API Gateway en EKS detrás de 1 NLB
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49; cabeceras de seguridad de la API el 2026-12-27, BM-50; cierre de un pod detrás del NLB medido en QA el 2026-12-28, BM-50, y en PROD el 2026-12-28, BM-51)
+- **Fecha:** 2026-11-17 (rutas por método HTTP el 2026-12-10, BM-34; alta disponibilidad en PROD el 2026-12-11, BM-35; cabeceras de respuesta el 2026-12-25, BM-40; rutas públicas el 2026-12-26, BM-46; ruta del recorrido el 2026-12-26, BM-47; web y configuración pública el 2026-12-26, BM-41; límite propio de la web y Kong local el 2026-12-26, BM-48; latencia medida y Swagger UI el 2026-12-27, BM-49; cabeceras de seguridad de la API el 2026-12-27, BM-50; cierre de un pod detrás del NLB medido en QA el 2026-12-28, BM-50, y en PROD el 2026-12-28, BM-51; límite de conexión con los servicios el 2026-12-28, BM-54)
 - **Requerimientos relacionados:** REQ-05, REQ-14, REQ-18
 
 ## Contexto
@@ -122,8 +122,42 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
   - El balanceo entre zonas se leyó en AWS (`true`), con un pod de Kong en cada zona y 2 destinos sanos.
   - **Medido en PROD (BM-51, `pod-recovery.sh --profile full`):** 1 error en 2.561 solicitudes (0,04 %), otra conexión cortada, a los 31,5 s. La réplica nueva estuvo lista a los 34,3 s.
   - **Drenar un nodo con Kong y otros servicios (BM-51):** 6 errores en 9.001 solicitudes (0,067 %), 5 de ellos al apagarse el pod de Kong. Además, alguna solicitud pasó 20,9 s dentro de Kong.
-    - **Causa probable, sin confirmar:** `kong quit --wait=30` solo retrasa el proxy. El controlador de Ingress de ese pod se apaga al momento, así que el proxy sigue 30 s con las direcciones de antes, también las de los pods que se desalojan a la vez.
-    - **Pendiente:** confirmarlo y, si es así, que el controlador espere lo mismo que el proxy. Medidas en [`EVIDENCE.md`](../evidence/EVIDENCE.md#ciclo-de-prod-de-h3-bm-51-2026-12-28).
+    - **Causa y arreglo:** en el punto siguiente (BM-54). Medidas de PROD en [`EVIDENCE.md`](../evidence/EVIDENCE.md#ciclo-de-prod-de-h3-bm-51-2026-12-28).
+- **Límite de conexión con los servicios (BM-54, REQ-18):** Kong espera 300 ms para conectar con un pod, no los 60 s que pone el controlador. Es `ingress.connectTimeoutMs` del chart `bm-service`, que escribe la anotación `konghq.com/connect-timeout` en el Service. Kong fuera del clúster usa el mismo valor, y una prueba unitaria falla si difieren.
+  - **Causa, confirmada en kind:** `kong quit --wait=30` solo retrasa el proxy. El controlador de ese pod se apaga al empezar el drenado, y el proxy sigue 30 s con las direcciones de antes. Si el nodo tenía también un pod de `order-command-service`, Kong intenta conectar con una dirección que ya no responde.
+    - En la ejecución con registro completo hubo 8 solicitudes cortadas y 8 conexiones sin respuesta hacia la IP del pod borrado, de 23 a 28 s. El otro Kong la quitó en 1,4 s.
+    - No viene del cierre de `order-command-service`: terminó en 3 a 12 ms, y las solicitudes se colgaron cuando el pod ya no existía.
+  - **Limita la espera, no quita la causa.** El proxy sigue con la lista vieja. Si los 6 intentos de una solicitud van al pod borrado, Kong responde 504 en unos 1,9 s. Pasó en 6 de 35.989 solicitudes, como máximo el 0,044 % de una ejecución.
+  - **Por qué 300 ms y no 1000:** el reparto de Kong no evita en el reintento el destino que acaba de fallar. Con 1000 ms, dos fallos seguidos ya suman 2 s; 6 intentos de 300 ms suman 1,8 s.
+  - **Un POST no se duplica:** Kong solo reintenta si la conexión no se abrió. Lo comprueba `test-kong-gateway.mjs`, con un destino que no responde y con otro que corta después de leer la solicitud.
+  - **Medido en kind (2026-12-28),** con `prod-load.sh --target kind --profile full --duration 3m` y el drenado de un nodo con Kong y `order-command-service`:
+
+    | Ejecución | Errores | Solicitud más lenta | Máximo dentro de Kong | p95 HTTP | p99 HTTP | p99 HTTP sin las reintentadas ni las fallidas |
+    |---|---|---|---|---|---|---|
+    | Antes 1 | 7 de 8.970 (0,078 %) | 29,4 s | sin medir | 13,2 ms | 1.171 ms | 1.105 ms |
+    | Antes 2 | 7 de 8.987 (0,078 %) | 29,7 s | sin medir | 10,1 ms | 113 ms | 45 ms |
+    | Antes 3 | 6 de 8.990 (0,067 %) | 29,8 s | sin medir | 9,6 ms | 17 ms | 16 ms |
+    | Antes 4 | 8 de 8.988 (0,089 %) | 29,6 s | sin medir | 9,3 ms | 13 ms | 13 ms |
+    | Después 1 | 1 de 8.999 (0,011 %) | 2,0 s | 1,89 s | 10,8 ms | 127 ms | 19 ms |
+    | Después 2 | 4 de 8.992 (0,044 %) | 2,0 s | 1,89 s | 10,5 ms | 634 ms | 86 ms |
+    | Después 3 | 0 de 8.998 | 1,8 s | 0,90 s | 10,4 ms | 25 ms | 15 ms |
+    | Después 4 (repetición) | 1 de 9.000 (0,011 %) | 2,0 s | 1,89 s | 10,6 ms | 319 ms | 17 ms |
+
+    - Ningún pedido perdido ni duplicado, y ningún 429, en las 8. Antes, los errores eran conexiones cortadas al apagarse Kong; después, los 504.
+    - "Sin medir": una solicitud cortada no trae la cabecera de latencia de Kong. Las respuestas que sí llegaron no pasaron de 27 ms dentro de Kong.
+    - **Máximo dentro de Kong:** en un 504 es la duración completa, porque la cabecera no cuenta el último intento (marca 1,50 s). Se descartan 8 lecturas de la cabecera mayores que la propia solicitud, 2 antes y 6 después; la más alta marcó 1,92 s en una solicitud de 0,63 s. Kong usa el reloj de la máquina de Docker, que da saltos de hasta 1,3 s.
+    - Las de 2,0 s de "Después 1" y "Después 4" esperaron al servicio, con 1 ms o menos en Kong.
+    - **Registro:** a "Antes 1", "Antes 2" y "Antes 3" les falta parte. La causa se apoya en "Antes 4", que lo tiene completo. Una quinta se descartó: el equipo se quedó sin memoria y se cortó a medias.
+  - **Costo:** en los 45 s que siguen al inicio del drenado, el p99 HTTP es de 633 a 635 ms en las cuatro ejecuciones de después. En la ejecución entera queda entre 25 y 634 ms.
+    - **Causa medida:** son las solicitudes reintentadas. Sin ellas, el p99 de cada ejecución baja a entre 15 y 86 ms.
+    - No se puede decir cuánto sube respecto a antes: sin el arreglo ya variaba entre 13 y 1.171 ms, casi siempre por lentitud del servicio.
+  - **¿Son pocos 300 ms?** En kind, no: los 402 avisos de tiempo agotado al conectar fueron hacia el pod borrado y ninguno hacia uno vivo. En `pod-recovery.sh` no hubo ninguno, tampoco en los rollouts con pods de Java recién creados.
+  - **Excepción aceptada:** la regla admite el código 2 de `prod-load.sh` solo si la causa es un pod del nodo drenado, y **no se cumplió al pie de la letra**. Hubo un motivo válido, el pod de `fleet-dispatch-engine` de ese nodo, y dos falsos: un reinicio que no ocurrió y las asignaciones de más que resultan de él. Salieron también antes del arreglo. Se aceptó porque afecta a la medida de asignación, no a Kong ni a los pedidos. El verificador, su tolerancia y la regla no cambian; el hallazgo está en [`PROGRESS.md`](../PROGRESS.md#log-de-arquitectura).
+  - **Pendiente en AWS,** en el siguiente ciclo con drenado. Los 300 ms solo se midieron en kind:
+    - máximo dentro de Kong, que aquí quedó cerca del límite de 2 s;
+    - número de 504;
+    - avisos de tiempo agotado hacia pods vivos.
+  - **Sin explicación:** los 20,9 s de BM-51. En kind las solicitudes se colgaron hasta cortarse; ninguna respondió después de unos 20 s.
 - **QA:** sin balanceador; el gateway se prueba con `kubectl port-forward`.
 - RDS, Redis y brokers no se exponen; el acceso administrativo a datos se hace por `kubectl port-forward`.
 - `down.sh` elimina primero el Service LoadBalancer y espera el borrado del NLB antes de `terraform destroy`.
@@ -137,6 +171,8 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - **Prefijo distinto para las lecturas (`/api/v1/order-views`):** descartado. Rompe la forma REST del recurso (`GET /orders/{id}`) y filtraría la separación CQRS, un detalle interno, en el contrato público.
 - **Enrutar lecturas y comandos por un BFF:** descartado por ahora. `bff-graphql` aún no existe, y la API REST debe funcionar sin él.
 - **`KONG_HEADERS=off`:** descartado. También oculta la versión, pero elimina las cabeceras de latencia y `X-Kong-Request-Id`.
+- **Retrasar el cierre del controlador de Kong (BM-54):** descartado, no se puede con las versiones actuales. `CONTROLLER_TERM_DELAY` cancela la sincronización antes de esperar, y el chart de Kong solo admite `lifecycle` en el proxy, no un `preStop` en el controlador.
+- **`ingress.kubernetes.io/service-upstream: "true"` (BM-54):** queda como alternativa si en AWS los 504 pasan del 0,1 %. Kong enviaría a la IP del Service en lugar de a la de cada pod, así que no dependería de su lista. **No está probada.**
 - **Un balanceador por servicio:** descartado por costo (cada NLB suma ≈ USD 0,023/h) y por ampliar la superficie expuesta.
 
 ## Consecuencias
@@ -153,4 +189,5 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 - El rate limiting con política local cuenta por réplica de Kong, no de forma global.
 - Con `externalTrafficPolicy: Local` el NLB solo envía a los nodos que tienen un pod de Kong. En PROD hay 2 réplicas repartidas entre las dos AZ (BM-35), pero el tráfico se concentra en esos dos nodos y no en los 3–4 del node group.
 - La clave pública de Cognito se copia a Kong en cada `up.sh`; si Cognito rota la clave, hay que volver a ejecutar la fase 7 (ADR-014).
+- Al drenar un nodo que tiene Kong y un servicio, algunas solicitudes esperan uno o varios intentos de 300 ms, y unas pocas reciben un 504 (BM-54).
 - Kong añade un salto de red; su latencia p95 debe mantenerse < 10 ms (REQ-14).

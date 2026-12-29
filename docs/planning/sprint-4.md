@@ -47,7 +47,7 @@ Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, 
 - La tienda del cliente sale de su token (`tenant_id`), así que solo puede comprar en una. Lo cambia BM-57.
 - `payment-confirmation` lo usan la web, la E2E y cuatro scripts de k6: `smoke.js`, `order-dispatch-load.js`, `prod-load.js` y `hpa-load.js`. Se retira en BM-62.
 - En el drenado de BM-51, dos pods (`auth-tenant-service` y RabbitMQ) no cupieron en su zona, con 4 nodos, el máximo. Lo revisa BM-64.
-- En ese mismo drenado, una solicitud pasó 20,9 s dentro de Kong ([ADR-010](../adr/ADR-010-kong-api-gateway-nlb.md)). Lo investiga BM-54.
+- En ese mismo drenado, una solicitud pasó 20,9 s dentro de Kong. BM-54 encontró en kind que Kong, al cerrarse, insiste con pods ya borrados, y limitó cada conexión a 300 ms ([ADR-010](../adr/ADR-010-kong-api-gateway-nlb.md)). Falta confirmarlo en AWS, en el siguiente ciclo con drenado.
 - No hay ningún servicio en Node: BM-56 es el primero y trae su CI.
 
 ## Decisiones para más adelante

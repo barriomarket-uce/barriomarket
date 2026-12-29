@@ -113,6 +113,12 @@ topologySpread:
 ingress:
   enabled: false
   className: kong
+  # Milliseconds that Kong waits for a connection to a pod of this service, in the protected and the public routes
+  # (annotation konghq.com/connect-timeout of the Service). When a pod of Kong closes, its proxy keeps the addresses
+  # it had for 30 s, also the ones of the pods that a drain removes at the same time, and nobody answers there. The
+  # controller sets 60 s by default. Kong tries 6 times and may repeat the address that has just failed:
+  # 6 x 300 ms = 1.8 s in the worst case (ADR-010).
+  connectTimeoutMs: 300
   # e.g. [{ path: /api/v1/orders, pathType: Prefix }]
   paths: []
   # HTTP methods of the route (annotation konghq.com/methods), e.g. [GET]; empty = every method.

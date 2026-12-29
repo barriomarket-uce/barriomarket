@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `docs/BM-53-sprint-4-planning` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-54-kong-drain-slow-requests` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** nada todavía. Siguen BM-54 (Kong al drenar) y BM-55 (Strapi). Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-54 (Kong al drenar), medido en kind y pendiente de confirmar en AWS. Sigue BM-55 (Strapi). Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-28
 
@@ -927,6 +927,23 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - Propuesta de arquitectura v1.3, con avisos en las secciones que describen lo retirado. En `docs/ux/README.md`, 8 de las 84 piezas quedan fuera del alcance.
   - Las entradas anteriores de este log no se modifican: nombran los servicios retirados porque entonces estaban previstos.
   - **Matriz:** ningún checkpoint cambia.
+- 2026-12-28: **Solicitudes lentas en Kong al drenar un nodo** (`fix/BM-54-kong-drain-slow-requests`, BM-54). Medido en kind, sin AWS. Ningún `[REQ-XX]` se marca.
+  - **Causa, solo una:** al drenar, el controlador del pod de Kong se apaga al momento y su proxy sigue 30 s con la lista de pods de antes. Las solicitudes que van a un pod ya borrado se cuelgan hasta que Kong se apaga. El cierre de `order-command-service` no influye: tarda 3 a 12 ms.
+  - **Arreglo:** Kong espera 300 ms por conexión, no 60 s. Es un valor del chart `bm-service`, compartido con el Kong de Compose. **Limita la espera, no quita la causa:** quedan 504 cuando los 6 intentos van al pod borrado, por debajo del 0,1 %.
+  - **Medidas, 4 ejecuciones antes y 4 después,** contando la repetida:
+    - solicitud más lenta: de 29,8 a 2,0 s;
+    - errores: 28 antes, 6 después; el máximo de una ejecución pasó del 0,089 al 0,044 %;
+    - ningún pedido perdido ni duplicado.
+  - **Registro:** a las tres primeras de antes les falta parte. La causa se apoya en la cuarta. Una quinta se descartó por falta de memoria del equipo.
+  - **Costo:** el p99 HTTP queda entre 25 y 634 ms por ejecución, y en 633 a 635 ms durante los 45 s del drenado. Son las solicitudes reintentadas, medido. Antes ya variaba, de 13 a 1.171 ms, casi siempre por el servicio.
+  - **Condición no cumplida al pie de la letra:** el código 2 de `prod-load.sh` solo se admite por un pod del nodo drenado. Hubo un motivo válido y dos falsos, también antes del arreglo. Se aceptó como excepción porque afecta a la medida de asignación, no a Kong ni a los pedidos. El verificador, su tolerancia y la regla no cambian.
+  - **Alternativa:** `service-upstream`, si en AWS los 504 pasan del límite. No está probada.
+  - **Pendiente en AWS,** en el siguiente ciclo con drenado: máximo dentro de Kong, número de 504 y avisos de tiempo agotado hacia pods vivos. Los 20,9 s de BM-51 siguen sin explicación. Detalle en [ADR-010](adr/ADR-010-kong-api-gateway-nlb.md).
+- 2026-12-28: **Hallazgo aparte, sin arreglar: el verificador de carga ve un reinicio que no ocurrió** (encontrado en BM-54).
+  - **Qué pasa:** en las 8 ejecuciones de kind, `prod-load.sh` marcó como reiniciado un pod de `fleet-dispatch-engine` de un nodo sin drenar, con 0 reinicios. Las latencias quedan sin medir y el código es 2.
+  - **Por qué:** los servicios en Go calculan `process_start_time_seconds` con la hora de arranque del nodo, que se mueve cuando el reloj de la máquina de Docker se corrige. Entre las dos lecturas se movió 8 s, y se admiten 5.
+  - **Efecto:** un pod "reiniciado" pierde su línea base y suma todo su historial, así que también aparecen asignaciones de más: 1.567 para 181 pedidos en la última. Comprobado con los reportes: sin lo que ese pod tenía antes de cada carga quedan 177 a 181, nunca más que los pedidos.
+  - **Dónde:** `CLOCK_DRIFT_S` y `measureLoad`, en `apps/e2e-tests/src/load/prod-measure.ts`. En PROD no se vio en BM-51.
 
 ---
 

@@ -131,11 +131,12 @@
     },
     "ingress": {
       "type": "object",
-      "required": ["enabled", "className", "paths", "plugins", "cors"],
+      "required": ["enabled", "className", "connectTimeoutMs", "paths", "plugins", "cors"],
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
         "className": { "type": "string", "minLength": 1 },
+        "connectTimeoutMs": { "type": "integer", "minimum": 1 },
         "paths": { "$ref": "#/definitions/routePaths" },
         "methods": { "$ref": "#/definitions/routeMethods" },
         "plugins": { "$ref": "#/definitions/routePlugins" },
