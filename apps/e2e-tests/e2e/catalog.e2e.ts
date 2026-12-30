@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { signInAt } from '../src/lib/gateway-session.js';
+import { TEST_STORES } from '../src/lib/stores.js';
 
 // The published catalog, from the Strapi of Compose to the client: catalog-cms, catalog-service, Redis and Kong
 // (web profile). The other cases of this suite call the services directly; here the routes are part of the test.
@@ -32,10 +33,11 @@ beforeAll(async () => {
 });
 
 describe('Catalog', () => {
-  it('(k) lists the three stores, each one with its tenant', async () => {
+  it('(k) lists the stores, each one with its tenant', async () => {
     const { items } = await read<{ items: Store[] }>('/api/v1/stores');
-    expect(items).toHaveLength(3);
-    expect(new Set(items.map(({ tenantId }) => tenantId)).size).toBe(3);
+    const expected = ['la-espiga', 'el-vecino', 'la-cuchara', ...TEST_STORES.map(({ slug }) => slug)];
+    expect(items.map(({ slug }) => slug).sort()).toEqual(expected.sort());
+    expect(new Set(items.map(({ tenantId }) => tenantId)).size).toBe(expected.length);
     // Of 24 hours
     expect(items.find(({ slug }) => slug === 'la-espiga')).toMatchObject({ open: true, deliveryFee: '0.90' });
   });

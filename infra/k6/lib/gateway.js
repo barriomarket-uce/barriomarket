@@ -1,7 +1,7 @@
 // What the scripts of the academy environments share (smoke.js, prod-load.js and hpa-load.js): the sign-in
 // and the orders of the demo tenant.
 import http from 'k6/http';
-import { fail } from 'k6';
+import { fail, sleep } from 'k6';
 import encoding from 'k6/encoding';
 
 // Same dispatch area as courier-sim (single source: apps/e2e-tests/dispatch-area.json)
@@ -56,6 +56,37 @@ export function headers(token, json) {
   return result;
 }
 
+/** The headers of POST /api/v1/orders. Each call is another order. */
+export function newOrderHeaders(token) {
+  return { ...headers(token, true), 'Idempotency-Key': crypto.randomUUID() };
+}
+
+/**
+ * Waits for the catalog, which gives the price of every order: Strapi loads the stores on its first start. Without
+ * catalog-service it does not wait: the script cannot go on. These requests have the tag phase:setup.
+ */
+export function waitForCatalog(baseUrl, token, tenantId) {
+  const waitSeconds = Number(__ENV.CATALOG_WAIT_S || 120);
+  let response;
+  for (let waited = 0; waited <= waitSeconds; waited += 2) {
+    response = http.get(`${baseUrl}/api/v1/stores`, {
+      headers: headers(token, false),
+      tags: { name: 'wait-catalog', phase: 'setup' },
+      responseCallback: http.expectedStatuses(200, 503),
+    });
+    if (response.status === 404) {
+      fail('GET /api/v1/stores returned 404: catalog-service is not deployed, and without it no order can be created. Deploy catalog-cms and catalog-service');
+    }
+    if (response.status === 200 && response.json('items').some((store) => store.tenantId === tenantId)) return;
+    sleep(2);
+  }
+  fail(
+    response.status === 200
+      ? `The catalog has no store of the demo tenant ${tenantId}: check DEMO_TENANT_ID of catalog-cms`
+      : `The catalog is not ready after ${waitSeconds} s: GET /api/v1/stores returned ${response.status}. Check catalog-service and catalog-cms`,
+  );
+}
+
 /** Uniform random point within radiusKm of the center (same placement as courier-sim). */
 function randomPoint() {
   const distanceKm = AREA.radiusKm * Math.sqrt(Math.random());
@@ -68,14 +99,12 @@ function randomPoint() {
   };
 }
 
+/** An order in La Espiga, the store of the demo tenant, which never closes. */
 export function orderBody(tenantId, reference) {
   const dropOff = randomPoint();
   return JSON.stringify({
     tenantId,
-    lines: [{ productId: 'SKU-LOAD-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
-    deliveryFee: 1.5,
-    discount: 0,
-    pickup: randomPoint(),
+    lines: [{ productId: 'SKU-PAN-YUCA', quantity: 2 }],
     deliveryAddress: { street: 'Av. Amazonas N24-03', reference, lat: dropOff.lat, lon: dropOff.lon },
   });
 }

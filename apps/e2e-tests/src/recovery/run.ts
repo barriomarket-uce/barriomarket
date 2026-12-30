@@ -8,17 +8,18 @@
 // A step ends when its replicas are ready, the old pods are gone and SETTLE_MS passed without a failure. Then it
 // compares the orders that it sent with the ones that the API lists. LIMITS of evaluate.ts decide.
 // Environment: PROFILE, ONLY (gateway or empty), BASE_URL, GATEWAY (tunnel or balancer), KUBE_CONTEXT, COGNITO_ENDPOINT, COGNITO_CLIENT_ID,
-// PROD_LOAD_CUSTOMER_* and PROD_LOAD_OWNER_* (never printed), RUN_ID and REPORT_DIR.
+// PROD_LOAD_CUSTOMER_* and PROD_LOAD_OWNER_* (never printed) and REPORT_DIR.
 // Exit code: 0 passed, 1 failed, 2 not valid (the port-forward failed: run it again).
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
-import { acceptedOrder, call, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
+import { acceptedOrder, call, createdOrder, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
 import { listOrdersSince, required, signIn, tenantOf } from '../lib/gateway-session.js';
+import type { GeoPoint } from '../lib/geo.js';
 import { isReplaced, kubectl, listPods } from '../lib/kube.js';
 import { pollUntil } from '../lib/order-query-client.js';
 import { evaluate, SERVICES, type Profile, type Step, type StepKind } from './evaluate.js';
-import { reconcile, Traffic } from './traffic.js';
+import { dropOffKey, dropOffOf, reconcile, SETUP_INDEX, Traffic } from './traffic.js';
 
 const BASELINE_MS = 15_000;
 const SETTLE_MS = 10_000;
@@ -30,21 +31,20 @@ const GATEWAY_MIN_MS = 90_000;
 /** It is only deleted behind a balancer, where it always has two (kong-full.yaml). */
 const GATEWAY_REPLICAS = 2;
 const POOL_SIZE = 10;
-const CENTER = { lat: area.centerLat, lon: area.centerLon };
 
 const log = (text: string) => console.log(`[recovery] ${text}`);
 
 interface ListedOrder {
   orderId: string;
-  lines: { productId: string }[];
+  dropoff: GeoPoint;
 }
 
-const newOrderIn = (tenantId: string) => (productId: string) => orderOf(tenantId, productId, CENTER, CENTER);
+const newOrderIn = (tenantId: string) => (index: number) => orderOf(tenantId, dropOffOf(area, index));
 
 /** The orders that the traffic reads, and one that courier-sim delivered, for the route. */
-async function prepare({ customer, owner }: Tokens, newOrder: (productId: string) => unknown) {
-  const create = async () => String((await call('/api/v1/orders', customer, 201, newOrder('REC-SETUP')))['orderId']);
-  const trackedOrder = await acceptedOrder({ customer, owner }, newOrder('REC-SETUP'));
+async function prepare({ customer, owner }: Tokens, newOrder: (index: number) => unknown) {
+  const create = () => createdOrder(customer, newOrder(SETUP_INDEX));
+  const trackedOrder = await acceptedOrder({ customer, owner }, newOrder(SETUP_INDEX));
   await call(`/api/v1/orders/${trackedOrder}/ready`, owner, 204);
   const pool: string[] = [];
   for (let i = 0; i < POOL_SIZE; i += 1) pool.push(await create());
@@ -95,7 +95,6 @@ async function main(): Promise<number> {
     customerToken,
     pool,
     trackedOrder,
-    runId: required('RUN_ID'),
     tunnel: required('GATEWAY') === 'tunnel',
     newOrder,
   });
@@ -118,7 +117,7 @@ async function main(): Promise<number> {
   // order-query-service lists an order a moment after its 201
   const compare = async () => {
     const listed = await listOrdersSince<ListedOrder>(baseUrl, owner, createdAt);
-    return reconcile(traffic.orders, listed.map(({ orderId, lines }) => ({ orderId, productId: lines[0]?.productId ?? '' })));
+    return reconcile(traffic.orders, listed.map(({ orderId, dropoff }) => ({ orderId, dropOff: dropOffKey(dropoff) })));
   };
   const orders = await pollUntil(compare, ({ lost }) => lost.length === 0, { timeoutMs: 60_000, intervalMs: 3000 });
 

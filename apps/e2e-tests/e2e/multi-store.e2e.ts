@@ -1,10 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DISPATCH_AREA } from '../src/lib/config.js';
 import { signInAt, tenantOf } from '../src/lib/gateway-session.js';
-import { randomPoint, type GeoPoint } from '../src/lib/geo.js';
+import { randomPoint } from '../src/lib/geo.js';
 import { sendJson, type ApiResponse } from '../src/lib/http.js';
-import { newOrderRequest } from '../src/lib/order-client.js';
+import { idempotencyHeader, newOrderRequest } from '../src/lib/order-client.js';
 import { pollUntil, type OrderPage, type OrderView } from '../src/lib/order-query-client.js';
+import { EL_VECINO, LA_ESPIGA, type Store } from '../src/lib/stores.js';
 import { TrackingClient } from '../src/lib/tracking-client.js';
 
 // One customer in two stores (BM-57), through Kong and with the tokens of the issuer of Compose (web profile):
@@ -17,17 +18,11 @@ const PROJECTION_TIMEOUT_MS = 10_000;
 const DELIVERY_TIMEOUT_MS = 40_000;
 const ORDERS = '/api/v1/orders';
 
-interface Store {
-  slug: string;
-  tenantId: string;
-  location: GeoPoint;
-}
-
 type User = 'demo-customer' | 'demo-customer-2' | 'demo-owner' | 'demo-owner-vecino';
 
 const tokens = {} as Record<User, string>;
-let espiga: Store;
-let vecino: Store;
+const espiga = LA_ESPIGA;
+const vecino = EL_VECINO;
 let startedAt: string;
 let inEspiga: string;
 let inVecino: string;
@@ -37,8 +32,8 @@ function send<T>(as: User, method: 'GET' | 'POST', path: string, body?: unknown,
 }
 
 async function buy(store: Store, headers = {}): Promise<string> {
-  const body = { tenantId: store.tenantId, ...newOrderRequest(store.location, randomPoint(DISPATCH_AREA)) };
-  const created = await send<{ orderId: string }>('demo-customer', 'POST', ORDERS, body, headers);
+  const body = newOrderRequest(randomPoint(DISPATCH_AREA), store);
+  const created = await send<{ orderId: string }>('demo-customer', 'POST', ORDERS, body, { ...idempotencyHeader(), ...headers });
   expect(created.status, `order in ${store.slug}`).toBe(201);
   return created.body?.orderId ?? '';
 }
@@ -80,14 +75,6 @@ beforeAll(async () => {
   for (const user of ['demo-customer', 'demo-customer-2', 'demo-owner', 'demo-owner-vecino'] as const) {
     tokens[user] = await signInAt(GATEWAY, user);
   }
-  const stores = (await send<{ items: Store[] }>('demo-customer', 'GET', '/api/v1/stores')).body?.items ?? [];
-  const bySlug = (slug: string): Store => {
-    const store = stores.find((candidate) => candidate.slug === slug);
-    if (!store) throw new Error(`GET /api/v1/stores has no ${slug}`);
-    return store;
-  };
-  espiga = bySlug('la-espiga');
-  vecino = bySlug('el-vecino');
 
   inEspiga = await buy(espiga);
   inVecino = await buy(vecino);

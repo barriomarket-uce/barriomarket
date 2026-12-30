@@ -16,7 +16,7 @@ describe('OrderClient', () => {
     const fetchMock = stubFetch(201, 'application/json', '{"orderId":"o-1","status":"CREATED"}');
     const client = new OrderClient('http://orders', 'tenant-1');
 
-    const response = await client.create(newOrderRequest({ lat: 1, lon: 2 }, { lat: 3, lon: 4 }), customer('customer-1'));
+    const response = await client.create(newOrderRequest({ lat: 3, lon: 4 }, { tenantId: 'tenant-1', sku: 'SKU-1' }), customer('customer-1'));
 
     expect(response.status).toBe(201);
     expect(response.body).toEqual({ orderId: 'o-1', status: 'CREATED' });
@@ -28,7 +28,13 @@ describe('OrderClient', () => {
     expect(headers['X-User-Groups']).toBe('CUSTOMER');
     expect(headers).not.toHaveProperty('X-Customer-Id');
     expect(headers['X-Correlation-Id']).toMatch(/^[0-9a-f-]{36}$/);
-    expect(JSON.parse(init.body as string)).toMatchObject({ tenantId: 'tenant-1', pickup: { lat: 1, lon: 2 } });
+    expect(headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
+    // No price and no place of pickup: they are of the server
+    expect(JSON.parse(init.body as string)).toEqual({
+      tenantId: 'tenant-1',
+      lines: [{ productId: 'SKU-1', quantity: 2 }],
+      deliveryAddress: { street: 'Av. Amazonas N24-03', reference: 'E2E', lat: 3, lon: 4 },
+    });
   });
 
   it('posts a step without a body and parses a problem detail', async () => {

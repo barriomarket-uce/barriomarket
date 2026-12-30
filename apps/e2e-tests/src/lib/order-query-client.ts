@@ -1,3 +1,4 @@
+import type { GeoPoint } from './geo.js';
 import { sendJson, type ApiResponse } from './http.js';
 import { identityHeaders, type Identity } from './order-client.js';
 
@@ -8,6 +9,12 @@ export interface OrderView {
   customerId: string;
   status: string;
   orderVersion: number;
+  lines: { productId: string; name: string; unitPrice: string; quantity: number }[];
+  deliveryFee: string;
+  discount: string;
+  total: string;
+  pickup: GeoPoint;
+  dropoff: GeoPoint;
   courierId: string | null;
   tripId: string | null;
   rejectionReason: string | null;

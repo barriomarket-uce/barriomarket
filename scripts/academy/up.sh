@@ -42,7 +42,6 @@ SMOKE_TENANTS=0
 # Set to 1 when order-query-service is deployed: the smoke test then reads the order it created
 SMOKE_ORDER_QUERY=0
 # Same for catalog-service
-SMOKE_CATALOG=0
 # Same for the web app
 SMOKE_WEB=0
 
@@ -479,9 +478,6 @@ else
     if [[ "$app" == "order-query-service" ]]; then
       SMOKE_ORDER_QUERY=1
     fi
-    if [[ "$app" == "catalog-service" ]]; then
-      SMOKE_CATALOG=1
-    fi
     if [[ "$app" == "web" ]]; then
       SMOKE_WEB=1
     fi
@@ -501,7 +497,7 @@ SMOKE="infra/k6/smoke.js"
 export COGNITO_REGION="$REGION" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID"
 export SMOKE_CUSTOMER_USERNAME=demo-customer SMOKE_CUSTOMER_PASSWORD
 export SMOKE_OWNER_USERNAME=demo-owner SMOKE_OWNER_PASSWORD
-export SMOKE_TENANTS SMOKE_ORDER_QUERY SMOKE_CATALOG SMOKE_WEB
+export SMOKE_TENANTS SMOKE_ORDER_QUERY SMOKE_WEB
 if [[ ! -f "${ROOT}/${SMOKE}" ]] || ! command -v k6 >/dev/null 2>&1; then
   warn "k6 or ${SMOKE} not available; smoke test skipped."
 elif ! kubectl -n bm-edge get svc kong-kong-proxy >/dev/null 2>&1; then

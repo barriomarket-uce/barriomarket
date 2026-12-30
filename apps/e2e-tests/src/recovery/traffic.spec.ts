@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { classify, networkFailure, reconcile, type Answer } from './traffic.js';
+import { DISPATCH_AREA } from '../lib/config.js';
+import { classify, dropOffKey, dropOffOf, networkFailure, reconcile, type Answer } from './traffic.js';
 
 const ID = '5e6f1c1a-3b1e-4f8e-9a55-0d9d3d1f2a10';
 const answer = (status: number, body: unknown, extra: Partial<Answer> = {}): Answer => ({
@@ -66,14 +67,14 @@ it('reconcile finds the lost, the duplicated and the ambiguous orders', () => {
     ['cut and created twice', undefined],
   ]);
   const listed = [
-    { productId: 'good', orderId: '1' },
-    { productId: 'twice', orderId: '3' },
-    { productId: 'twice', orderId: '9' },
-    { productId: 'other id', orderId: '8' },
-    { productId: 'cut but created', orderId: '5' },
-    { productId: 'cut and created twice', orderId: '6' },
-    { productId: 'cut and created twice', orderId: '7' },
-    { productId: 'of another run', orderId: '10' },
+    { dropOff: 'good', orderId: '1' },
+    { dropOff: 'twice', orderId: '3' },
+    { dropOff: 'twice', orderId: '9' },
+    { dropOff: 'other id', orderId: '8' },
+    { dropOff: 'cut but created', orderId: '5' },
+    { dropOff: 'cut and created twice', orderId: '6' },
+    { dropOff: 'cut and created twice', orderId: '7' },
+    { dropOff: 'of another run', orderId: '10' },
   ];
   expect(reconcile(sent, listed)).toEqual({
     accepted: 4,
@@ -82,4 +83,10 @@ it('reconcile finds the lost, the duplicated and the ambiguous orders', () => {
     ambiguousCreated: 2,
     ambiguousAbsent: 1,
   });
+});
+
+it('every order of a run has a point of its own, close to the center', () => {
+  const points = Array.from({ length: 5000 }, (_, index) => dropOffOf(DISPATCH_AREA, index));
+  expect(new Set(points.map(dropOffKey)).size).toBe(points.length);
+  expect(Math.abs((points.at(-1)?.lat ?? 0) - DISPATCH_AREA.centerLat)).toBeLessThan(0.006);
 });

@@ -27,11 +27,16 @@ test('a customer buys: store, product, cart, checkout and a pending order', asyn
   await page.getByText('Ver pedido (3 productos)').click();
   await expect(page.getByRole('main')).toContainText('Total$6,25');
   expect(requests).toHaveLength(1);
-  expect(requests[0]?.postDataJSON()).toMatchObject({ discount: 0, deliveryFee: 0.9, deliveryAddress: { reference: 'Portón verde' } });
+  expect(requests[0]?.postDataJSON()).toEqual({
+    tenantId: expect.any(String),
+    lines: [{ productId: 'SKU-TORTA-CHOCOLATE', quantity: 2 }, { productId: 'SKU-PAN-YUCA', quantity: 1 }],
+    deliveryAddress: { street: expect.any(String), reference: 'Portón verde', lat: expect.any(Number), lon: expect.any(Number) },
+  });
+  expect(requests[0]?.headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
   expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual(['bm.refresh-token']);
 });
 
-test('without an answer, it warns, keeps the cart and sends nothing else', async ({ page }) => {
+test('without an answer, it warns and keeps the cart, and trying again after a reload gives the same order', async ({ page }) => {
   await openStore(page);
   await page.getByRole('button', { name: add }).click();
   await goToCheckout(page);
@@ -39,22 +44,50 @@ test('without an answer, it warns, keeps the cart and sends nothing else', async
   let orderId = '';
   // The order arrives, and its answer is lost
   await page.route('**/api/v1/orders', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
+    if (route.request().method() !== 'POST' || orderId) return route.continue();
     orderId = (await (await route.fetch()).json()).orderId;
     await route.abort('connectionreset');
   });
   await orderButton(page).click();
-  await expect(page.getByRole('main')).toContainText('No sabemos si tu pedido llegó. Revísalo en Pedidos antes de volver a intentar.');
+  await expect(page.getByRole('main')).toContainText('No sabemos si tu pedido llegó. Puedes volver a intentar: no se creará dos veces.');
   await page.getByRole('link', { name: 'Volver' }).click();
   await expect(page.getByRole('main').getByRole('button', { name: /^Pan de yuca/ })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole('button', { name: 'Volver a intentar' })).toBeVisible();
-  await page.getByRole('link', { name: 'Ver mis pedidos' }).click();
-  await expect(async () => {
-    await page.getByRole('button', { name: 'Actualizar' }).click();
-    await expect(page.locator(`a[href$="id=${orderId}"]`)).toBeVisible({ timeout: 1_000 });
-  }).toPass(NEXT_READ);
+  const again = page.getByRole('button', { name: 'Volver a intentar' });
+  await expect(again).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Ver mis pedidos' })).toBeVisible();
   expect(requests).toHaveLength(1);
+
+  await page.reload();
+  await page.route('**/api/v1/stores/la-espiga', (route) => route.fulfill({ status: 503, json: { status: 503 } }));
+  await again.click();
+  await expect(page).toHaveURL(`/cliente/pedido?id=${orderId}`);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]?.postData()).toBe(requests[0]?.postData());
+  expect(requests[1]?.headers()['idempotency-key']).toBe(requests[0]?.headers()['idempotency-key']);
+});
+
+test('the rejections of the service keep the cart and explain', async ({ page }) => {
+  await openStore(page);
+  await page.getByRole('button', { name: add }).click();
+  await goToCheckout(page);
+  const rejections = [
+    [409, { code: 'STORE_CLOSED', opensAt: '2026-12-31T16:00:00Z' }, 'La tienda está cerrada. Abre el 31 dic a las 11:00.'],
+    [409, { code: 'PRODUCTS_UNAVAILABLE', unknownProducts: [], soldOutProducts: ['SKU-PAN-YUCA'] }, 'La tienda ya no tiene: Pan de yuca.'],
+    [503, { code: 'CATALOG_UNAVAILABLE' }, 'No pudimos confirmar los precios. Tu pedido no se creó'],
+  ] as const;
+  for (const [status, body, message] of rejections) {
+    await page.route('**/api/v1/orders', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status, contentType: 'application/problem+json', body: JSON.stringify({ status, ...body }) })
+        : route.continue(),
+    );
+    await orderButton(page).click();
+    await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();
+    await page.unroute('**/api/v1/orders');
+  }
+  await orderButton(page).click();
+  await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
 });
 
 test('without the store it sends no order, keeps the cart and can try again', async ({ page }) => {

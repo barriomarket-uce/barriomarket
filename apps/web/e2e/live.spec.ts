@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { asStore, courierMarker, NEXT_READ, openStore, placeIn, SERVER } from './customer';
 import { expect, test } from './fixtures';
 import { signIn as tokenOf } from '../scripts/order.mjs';
@@ -10,13 +9,8 @@ import { signIn as tokenOf } from '../scripts/order.mjs';
  */
 test('a real courier brings the order, and its route is kept', async ({ page }) => {
   test.setTimeout(120_000);
-  const area = JSON.parse(await readFile(new URL('../../e2e-tests/tracking-area.json', import.meta.url), 'utf8')) as {
-    centerLat: number;
-    centerLon: number;
-  };
-  const store = { lat: area.centerLat, lon: area.centerLon };
-  // About 420 m away, inside the area
-  const id = await placeIn(await tokenOf(SERVER, 'demo-customer'), store, { lat: store.lat + 0.003, lon: store.lon + 0.0025 });
+  // About 420 m away, inside the area of the courier
+  const id = await placeIn(await tokenOf(SERVER, 'demo-customer'), 'e2e-tracking', { lat: 0.003, lon: 0.0025 });
   const sockets: { url: string; closed: Promise<unknown> }[] = [];
   page.on('websocket', (socket) => sockets.push({ url: socket.url(), closed: socket.waitForEvent('close', { timeout: 0 }) }));
 
