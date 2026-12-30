@@ -95,7 +95,7 @@ and the context refuses to start if it is set with the `academy` profile.
 Behind Kong at `/api/v1/tenants` (plugins `bm-jwt`, `bm-claims`, `bm-rate-limit`, `bm-security-headers` and CORS). The
 identity comes from the headers Kong sets: `X-User-Id` (claim `sub`, required), `X-User-Groups`
 (claim `cognito:groups`) and `X-Tenant-Id` (claim `tenant_id`). `GLOBAL_ADMIN` tokens have no
-`tenant_id`, so `X-Tenant-Id` is optional here (order-command-service requires it).
+`tenant_id`, so `X-Tenant-Id` is optional here (the order services require it from a merchant).
 
 | Method and path | Groups | Result |
 |---|---|---|
@@ -242,7 +242,8 @@ npx nx run auth-tenant-service:docker-build       # image
 Integration tests (Docker required):
 
 - `FlywayMigrationIT`: the model belongs to `svc_auth` and the demo tenant is seeded from the
-  placeholder.
+  placeholder. The other two stores of the catalogue (`V3__seed_demo_stores.sql`) have the ids and names of
+  `apps/catalog-cms/src/seed/stores.json`.
 - `RepositoryIT`: round trip, optimistic locking, unique RUC and unique e-mail.
 - `TenantFlowIT`: HTTP API with Kong's headers, events on `tenant-events` read through the registry.
 - `AtomicityIT`: a failing outbox write or Cognito call leaves no row.

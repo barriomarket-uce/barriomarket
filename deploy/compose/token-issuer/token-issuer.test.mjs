@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createVerify } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { createIssuer, USERS } from './token-issuer.mjs';
+import { readFileSync } from 'node:fs';
+import { createIssuer, tenantsOf, USERS } from './token-issuer.mjs';
 
 const ISSUER = 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Test';
-const issuer = createIssuer({ issuer: ISSUER, clientId: 'client1', tenantId: 'tenant-1', password: 'right' });
+const STORES = JSON.parse(readFileSync(new URL('../../../apps/catalog-cms/src/seed/stores.json', import.meta.url), 'utf8'));
+const issuer = createIssuer({ issuer: ISSUER, clientId: 'client1', tenants: tenantsOf(STORES, 'tenant-1'), password: 'right' });
 let url;
 
 before(async () => {
@@ -43,6 +45,28 @@ test('the access token has the claims of Cognito and a valid signature', async (
   const [header, payload, signature] = token.split('.');
   assert.ok(createVerify('RSA-SHA256').update(`${header}.${payload}`).verify(issuer.publicKeyPem, signature, 'base64url'));
   assert.equal(claims(body.AuthenticationResult.IdToken).token_use, 'id');
+});
+
+test('each merchant has the tenant of their store, and a customer has none', async () => {
+  const expected = {
+    'demo-owner': 'tenant-1',
+    'demo-courier': 'tenant-1',
+    'demo-owner-vecino': STORES.find((s) => s.slug === 'el-vecino').tenantId,
+    'demo-owner-cuchara': STORES.find((s) => s.slug === 'la-cuchara').tenantId,
+    'demo-customer': undefined,
+    'demo-customer-2': undefined,
+  };
+  for (const [name, tenant] of Object.entries(expected)) {
+    const { AccessToken, IdToken } = (await signIn(name)).body.AuthenticationResult;
+    assert.equal(claims(AccessToken).tenant_id, tenant, name);
+    assert.equal('tenant_id' in claims(AccessToken), tenant !== undefined, name);
+    assert.equal(claims(IdToken)['custom:tenant_id'], tenant, name);
+  }
+  assert.equal(new Set(Object.values(USERS).map((u) => u.sub)).size, Object.keys(USERS).length);
+});
+
+test('a store that is not in the catalogue stops the issuer', () => {
+  assert.throws(() => createIssuer({ issuer: ISSUER, clientId: 'c', tenants: { 'la-espiga': 't' }, password: 'p' }), /el-vecino/);
 });
 
 test('a wrong password and an unknown user get the same answer', async () => {

@@ -10,8 +10,10 @@
 #      artifacts bucket's versioning, public access block and lifecycle rules.
 #   3. Initializes infra/terraform/envs/academy-persistent with the S3 backend
 #      (native S3 locking via use_lockfile) and applies it.
-#   4. Creates the Cognito seed users (idempotent, ADR-014): owner, staff, customer and
-#      courier of the demo tenant, plus one GLOBAL_ADMIN. Random passwords are stored in
+#   4. Creates the Cognito seed users (idempotent, ADR-014): owner, staff and courier of
+#      the demo tenant (La Espiga), the owners of the other two stores, a customer, who
+#      belongs to no tenant (BM-57), and one GLOBAL_ADMIN. In a lab bootstrapped before,
+#      the customer loses the tenant they had and keeps their password. Random passwords are stored in
 #      SSM Parameter Store (SecureString) or, if the lab denies it, in
 #      ~/.barriomarket/cognito-<account>.env (lib/seed-credentials.sh). They are never printed.
 #      The GLOBAL_ADMIN joins its group only after TOTP is set up with
@@ -50,7 +52,7 @@ ensure_bucket() {
   aws s3api wait bucket-exists --bucket "$bucket" --region "$REGION"
 }
 
-for cmd in aws terraform openssl; do
+for cmd in aws terraform openssl node; do
   command -v "$cmd" >/dev/null 2>&1 || fail "'$cmd' is not installed or not on PATH."
 done
 
@@ -108,9 +110,32 @@ declare -A SEED_GROUP=(
   [demo-staff]=TENANT_STAFF
   [demo-customer]=CUSTOMER
   [demo-courier]=COURIER
+  [demo-owner-vecino]=TENANT_OWNER
+  [demo-owner-cuchara]=TENANT_OWNER
   [bm-global-admin]=GLOBAL_ADMIN
 )
 ADMIN_USER="bm-global-admin"
+
+# Tenant of a store: its id in the seed of the catalogue.
+store_tenant() {
+  node -e '
+    const stores = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const id = stores.find((store) => store.slug === process.argv[1])?.tenantId;
+    if (!id) throw new Error("no tenantId for " + process.argv[1]);
+    process.stdout.write(id);
+  ' "$1" <"${ROOT}/apps/catalog-cms/src/seed/stores.json"
+}
+VECINO_TENANT_ID="$(store_tenant el-vecino)" || fail "El Vecino has no tenantId in the seed of the catalogue."
+CUCHARA_TENANT_ID="$(store_tenant la-cuchara)" || fail "La Cuchara has no tenantId in the seed of the catalogue."
+
+# A user that is not here has no tenant: customers and the administrator.
+declare -A SEED_TENANT=(
+  [demo-owner]="$DEMO_TENANT_ID"
+  [demo-staff]="$DEMO_TENANT_ID"
+  [demo-courier]="$DEMO_TENANT_ID"
+  [demo-owner-vecino]="$VECINO_TENANT_ID"
+  [demo-owner-cuchara]="$CUCHARA_TENANT_ID"
+)
 
 SEED_BACKEND="$(seed_store_backend)"
 if [[ "$SEED_BACKEND" == "ssm" ]]; then
@@ -123,6 +148,12 @@ cognito() { aws cognito-idp --region "$REGION" "$@"; }
 
 user_exists() {
   cognito admin-get-user --user-pool-id "$USER_POOL_ID" --username "$1" >/dev/null 2>&1
+}
+
+# Prints the tenant of a user; empty when they have none.
+user_tenant() {
+  cognito admin-get-user --user-pool-id "$USER_POOL_ID" --username "$1" \
+    --query "UserAttributes[?Name=='custom:tenant_id'].Value" --output text | tr -d '\r'
 }
 
 user_in_group() {
@@ -138,11 +169,21 @@ admin_has_totp() {
 for user in "${SEED_USERS[@]}"; do
   group="${SEED_GROUP[$user]}"
   attributes=("Name=email,Value=${user}@example.com" "Name=email_verified,Value=true")
-  [[ "$user" == "$ADMIN_USER" ]] || attributes+=("Name=custom:tenant_id,Value=${DEMO_TENANT_ID}")
+  tenant="${SEED_TENANT[$user]:-}"
+  [[ -z "$tenant" ]] || attributes+=("Name=custom:tenant_id,Value=${tenant}")
 
   if user_exists "$user"; then
     cognito admin-update-user-attributes --user-pool-id "$USER_POOL_ID" --username "$user" \
       --user-attributes "${attributes[@]}" >/dev/null
+    if [[ -z "$tenant" ]]; then
+      # An update does not remove what it leaves out
+      old_tenant="$(user_tenant "$user")"
+      if [[ -n "$old_tenant" ]]; then
+        cognito admin-delete-user-attributes --user-pool-id "$USER_POOL_ID" --username "$user" \
+          --user-attribute-names custom:tenant_id >/dev/null
+        log "Removed the tenant of ${user}."
+      fi
+    fi
   else
     cognito admin-create-user --user-pool-id "$USER_POOL_ID" --username "$user" \
       --user-attributes "${attributes[@]}" --message-action SUPPRESS >/dev/null
@@ -173,4 +214,4 @@ for user in "${SEED_USERS[@]}"; do
     cognito admin-add-user-to-group --user-pool-id "$USER_POOL_ID" --username "$user" --group-name "$group"
   fi
 done
-log "Seed users ready in tenant ${DEMO_TENANT_ID}: ${SEED_USERS[*]}."
+log "Seed users ready (demo tenant ${DEMO_TENANT_ID}): ${SEED_USERS[*]}."

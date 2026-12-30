@@ -613,6 +613,16 @@ async function run() {
     check('bm-admin token -> 200', admin.status === 200, `status ${admin.status}`);
     check('no tenant claim -> spoofed X-Tenant-Id removed', admin.body?.headers?.['x-tenant-id'] === undefined);
 
+    // A customer belongs to no tenant (BM-57), and cannot give themselves one
+    const customer = sign(accessClaims({ sub, tenant_id: undefined }));
+    for (const [method, path] of [['POST', '/api/v1/orders'], ['GET', '/api/v1/orders'], ['POST', `/api/v1/tracking/orders/${randomUUID()}/tickets`]]) {
+      const response = await fetch(`${PROXY}${path}`, { method, headers: { Authorization: `Bearer ${customer}`, 'X-Tenant-Id': TENANT } });
+      const sent = (await response.json().catch(() => undefined))?.headers ?? {};
+      check(`customer without tenant, ${method} ${path.replace(/[0-9a-f-]{36}/, '{id}')}: X-Tenant-Id removed`,
+        response.status === 200 && sent['x-user-id'] === sub && sent['x-user-groups'] === 'CUSTOMER' && sent['x-tenant-id'] === undefined,
+        `status ${response.status}, ${sent['x-tenant-id']}`);
+    }
+
     check('no token -> 401', (await call(undefined)).status === 401);
     const idToken = sign({ ...accessClaims(), token_use: 'id', aud: API_CLIENT, client_id: undefined }, idKey.privateKey, 'id-kid');
     check('ID token (ID-token key) -> 401', (await call(idToken)).status === 401);

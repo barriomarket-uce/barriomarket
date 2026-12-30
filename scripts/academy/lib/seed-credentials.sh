@@ -8,7 +8,7 @@
 # Requires ACCOUNT_ID and REGION in the caller.
 
 # shellcheck disable=SC2034 # used by the scripts that source this file
-SEED_USERS=(demo-owner demo-staff demo-customer demo-courier bm-global-admin)
+SEED_USERS=(demo-owner demo-staff demo-customer demo-courier demo-owner-vecino demo-owner-cuchara bm-global-admin)
 SEED_PARAM_PREFIX="/barriomarket/cognito"
 SEED_FILE_DIR="${HOME}/.barriomarket"
 

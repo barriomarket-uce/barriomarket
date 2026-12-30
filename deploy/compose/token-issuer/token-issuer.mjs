@@ -4,19 +4,29 @@
 // applications to it with the academy profile. The key pair is created on start and never leaves the
 // process; only the public key is written, for Kong.
 import { createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
-// The seed users of bootstrap.sh. The subs are fixed, so the orders of a user survive a restart.
+// The seed users of bootstrap.sh, plus demo-customer-2, who exists only here: the tests need two customers.
+// The subs are fixed, so the orders of a user survive a restart. store is the slug of the catalogue whose
+// tenant they work for; a customer and the administrator have none (BM-57).
 export const USERS = {
   'demo-customer': { sub: '10000000-0000-4000-8000-000000000001', group: 'CUSTOMER' },
-  'demo-owner': { sub: '10000000-0000-4000-8000-000000000002', group: 'TENANT_OWNER' },
-  'demo-staff': { sub: '10000000-0000-4000-8000-000000000003', group: 'TENANT_STAFF' },
-  'demo-courier': { sub: '10000000-0000-4000-8000-000000000004', group: 'COURIER' },
+  'demo-owner': { sub: '10000000-0000-4000-8000-000000000002', group: 'TENANT_OWNER', store: 'la-espiga' },
+  'demo-staff': { sub: '10000000-0000-4000-8000-000000000003', group: 'TENANT_STAFF', store: 'la-espiga' },
+  'demo-courier': { sub: '10000000-0000-4000-8000-000000000004', group: 'COURIER', store: 'la-espiga' },
   // Its TOTP is registered: Cognito answers with a challenge and no tokens
   'bm-global-admin': { sub: '10000000-0000-4000-8000-000000000005', group: 'GLOBAL_ADMIN', mfa: true },
+  'demo-owner-vecino': { sub: '10000000-0000-4000-8000-000000000006', group: 'TENANT_OWNER', store: 'el-vecino' },
+  'demo-owner-cuchara': { sub: '10000000-0000-4000-8000-000000000007', group: 'TENANT_OWNER', store: 'la-cuchara' },
+  'demo-customer-2': { sub: '10000000-0000-4000-8000-000000000008', group: 'CUSTOMER' },
 };
+
+/** Tenant of each store of the seed of the catalogue. The one without an id is the demo tenant (La Espiga). */
+export function tenantsOf(stores, demoTenantId) {
+  return Object.fromEntries(stores.map(({ slug, tenantId }) => [slug, tenantId ?? demoTenantId]));
+}
 
 const TARGET = 'AWSCognitoIdentityProviderService.';
 const MAX_BODY = 16 * 1024;
@@ -30,7 +40,10 @@ class CognitoError extends Error {
 
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-export function createIssuer({ issuer, clientId, tenantId, password, ttlSeconds = 3600 }) {
+export function createIssuer({ issuer, clientId, tenants, password, ttlSeconds = 3600 }) {
+  for (const [name, { store }] of Object.entries(USERS)) {
+    if (store && !tenants[store]) throw new Error(`No tenant for ${name}: the store ${store} is not in the catalogue`);
+  }
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const refreshTokens = new Map();
 
@@ -40,7 +53,9 @@ export function createIssuer({ issuer, clientId, tenantId, password, ttlSeconds 
   }
 
   function tokens({ username, originJti, authTime }) {
-    const { sub, group } = USERS[username];
+    const { sub, group, store } = USERS[username];
+    // Like the pre-token-generation Lambda: without a tenant there is no claim
+    const tenant = (claim) => (store ? { [claim]: tenants[store] } : {});
     const now = Math.floor(Date.now() / 1000);
     const common = {
       sub,
@@ -55,11 +70,11 @@ export function createIssuer({ issuer, clientId, tenantId, password, ttlSeconds 
     };
     return {
       AccessToken: sign(
-        { ...common, client_id: clientId, token_use: 'access', scope: 'aws.cognito.signin.user.admin', username, tenant_id: tenantId },
+        { ...common, client_id: clientId, token_use: 'access', scope: 'aws.cognito.signin.user.admin', username, ...tenant('tenant_id') },
         'dev-access',
       ),
       // Kong refuses it because of token_use
-      IdToken: sign({ ...common, aud: clientId, token_use: 'id', 'cognito:username': username, 'custom:tenant_id': tenantId }, 'dev-id'),
+      IdToken: sign({ ...common, aud: clientId, token_use: 'id', 'cognito:username': username, ...tenant('custom:tenant_id') }, 'dev-id'),
       ExpiresIn: ttlSeconds,
       TokenType: 'Bearer',
     };
@@ -147,14 +162,14 @@ export function createIssuer({ issuer, clientId, tenantId, password, ttlSeconds 
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { TOKEN_ISSUER, API_CLIENT_ID, DEMO_TENANT_ID, DEMO_PASSWORD, TOKEN_TTL_SECONDS, PUBLIC_KEY_FILE } = process.env;
-  for (const [name, value] of Object.entries({ TOKEN_ISSUER, API_CLIENT_ID, DEMO_TENANT_ID, DEMO_PASSWORD, PUBLIC_KEY_FILE })) {
+  const { TOKEN_ISSUER, API_CLIENT_ID, DEMO_TENANT_ID, DEMO_PASSWORD, TOKEN_TTL_SECONDS, PUBLIC_KEY_FILE, STORES_FILE } = process.env;
+  for (const [name, value] of Object.entries({ TOKEN_ISSUER, API_CLIENT_ID, DEMO_TENANT_ID, DEMO_PASSWORD, PUBLIC_KEY_FILE, STORES_FILE })) {
     if (!value) throw new Error(`${name} is required`);
   }
   const { server, publicKeyPem } = createIssuer({
     issuer: TOKEN_ISSUER,
     clientId: API_CLIENT_ID,
-    tenantId: DEMO_TENANT_ID,
+    tenants: tenantsOf(JSON.parse(readFileSync(STORES_FILE, 'utf8')), DEMO_TENANT_ID),
     password: DEMO_PASSWORD,
     ttlSeconds: Number(TOKEN_TTL_SECONDS || 3600),
   });

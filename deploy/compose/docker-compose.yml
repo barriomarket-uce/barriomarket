@@ -462,8 +462,11 @@ services:
       DEMO_PASSWORD: ${DEMO_PASSWORD:-barrio-local-1}
       TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-3600}
       PUBLIC_KEY_FILE: /keys/access.pem
+      STORES_FILE: /app/stores.json
     volumes:
       - ./token-issuer/token-issuer.mjs:/app/token-issuer.mjs:ro
+      # The tenants of the owners of the other stores
+      - ../../apps/catalog-cms/src/seed/stores.json:/app/stores.json:ro
       - token-issuer-key:/keys
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
