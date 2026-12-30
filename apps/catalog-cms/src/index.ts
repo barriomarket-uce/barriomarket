@@ -1,13 +1,16 @@
 import type { Core } from '@strapi/strapi';
 import { ensureAdministrator } from './admin-user';
+import { ChangeNotifier, notifyChanges } from './change-notice';
+import { registerReadToken } from './read-token';
 import { loadDemoStores } from './seed/load';
-import { demoTenantId } from './settings';
+import { catalogServiceLink, demoTenantId } from './settings';
 import { validateDocuments } from './validation/middleware';
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
     // Fails here, before the database is touched
     demoTenantId(process.env);
+    catalogServiceLink(process.env);
     validateDocuments(strapi);
   },
 
@@ -15,5 +18,8 @@ export default {
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await ensureAdministrator(strapi);
     await loadDemoStores(strapi, demoTenantId(process.env));
+    const link = catalogServiceLink(process.env);
+    await registerReadToken(strapi, link.readToken);
+    notifyChanges(strapi, new ChangeNotifier(link, strapi.log));
   },
 };
