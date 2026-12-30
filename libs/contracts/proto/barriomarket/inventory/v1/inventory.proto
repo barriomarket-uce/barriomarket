@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package barriomarket.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "InventoryProto";
+option java_package = "ec.barriomarket.contracts.inventory.v1";
+
+// InventoryService sets the stock of an order aside while it is paid, and settles it afterwards. An order has at
+// most one reservation, so every request identifies it by order.
+//
+// The three methods are idempotent: a repeated call changes nothing and gives the same answer. What the caller has
+// to handle comes in the result of the response; the status codes are for calls that could not be attended:
+//   - INVALID_ARGUMENT: an id that is not a UUID, or lines out of their limits. Do not repeat.
+//   - ALREADY_EXISTS: ReserveStock of an order that was reserved with another store or other lines. Do not repeat.
+//   - UNAVAILABLE: the service could not finish in time. The change may have been made: repeat the call, or release
+//     the order.
+//
+// Every call is answered in less than 3 seconds.
+service InventoryService {
+  // Sets the lines of an order aside for 15 minutes, all of them or none.
+  rpc ReserveStock(ReserveStockRequest) returns (ReserveStockResponse);
+
+  // Takes the units of a paid order out of the store. A reservation that expired or was released is not revived.
+  rpc ConfirmStock(ConfirmStockRequest) returns (ConfirmStockResponse);
+
+  // Gives the units of an order back, also after it was confirmed. An order without a reservation is recorded: if
+  // its reservation arrives later, it is refused.
+  rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
+}
+
+message StockLine {
+  // From 1 to 64 characters.
+  string sku = 1;
+  // From 1 to 9999.
+  int32 quantity = 2;
+}
+
+message ReserveStockRequest {
+  string order_id = 1;
+  string tenant_id = 2;
+  // From 1 to 100, without repeated SKUs. Their order does not matter.
+  repeated StockLine lines = 3;
+}
+
+enum ReserveResult {
+  RESERVE_RESULT_UNSPECIFIED = 0;
+  // The units are set aside until expires_at.
+  RESERVE_RESULT_RESERVED = 1;
+  // Nothing was set aside, and nothing was recorded: the order can be reserved again.
+  RESERVE_RESULT_INSUFFICIENT_STOCK = 2;
+  // A repeated call for an order whose stock was already confirmed.
+  RESERVE_RESULT_ALREADY_CONFIRMED = 3;
+  // The order was released, maybe before this call arrived. Nothing is set aside.
+  RESERVE_RESULT_RELEASED = 4;
+  // The reservation of the order expired. Nothing is set aside.
+  RESERVE_RESULT_EXPIRED = 5;
+}
+
+// A SKU without enough units.
+message Shortage {
+  string sku = 1;
+  int32 requested = 2;
+  // 0 also for a SKU that the store never registered.
+  int32 available = 3;
+}
+
+message ReserveStockResponse {
+  ReserveResult result = 1;
+  // With RESERVED and ALREADY_CONFIRMED. A repeated call gives the same time.
+  google.protobuf.Timestamp expires_at = 2;
+  // With INSUFFICIENT_STOCK, every SKU that falls short.
+  repeated Shortage shortages = 3;
+}
+
+message ConfirmStockRequest {
+  string order_id = 1;
+}
+
+enum ConfirmResult {
+  CONFIRM_RESULT_UNSPECIFIED = 0;
+  // The units left the store, by this call or an earlier one.
+  CONFIRM_RESULT_CONFIRMED = 1;
+  // The reservation had expired: the order has no stock.
+  CONFIRM_RESULT_EXPIRED = 2;
+  // The reservation had been released: the order has no stock.
+  CONFIRM_RESULT_RELEASED = 3;
+  // The order was never reserved.
+  CONFIRM_RESULT_NOT_FOUND = 4;
+}
+
+message ConfirmStockResponse {
+  ConfirmResult result = 1;
+}
+
+message ReleaseStockRequest {
+  string order_id = 1;
+}
+
+enum ReleaseResult {
+  RELEASE_RESULT_UNSPECIFIED = 0;
+  // The units are back, by this call or an earlier one.
+  RELEASE_RESULT_RELEASED = 1;
+  // The units were already back, because the reservation had expired.
+  RELEASE_RESULT_EXPIRED = 2;
+  // The order had no reservation. A later one will be refused.
+  RELEASE_RESULT_NOT_RESERVED = 3;
+}
+
+message ReleaseStockResponse {
+  ReleaseResult result = 1;
+}

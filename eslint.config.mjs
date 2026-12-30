@@ -11,6 +11,7 @@ const domainScopes = [
   'order',
   'payment',
   'catalog',
+  'inventory',
   'merchant',
   'fleet',
   'billing',

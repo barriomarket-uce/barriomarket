@@ -126,3 +126,15 @@ spec:
   replicas: 1
   config:
     retention.ms: -1
+---
+# StockReserved, StockConfirmed and StockReleased from inventory-service (key tenantId)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: inventory-events
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 6
+  replicas: 1

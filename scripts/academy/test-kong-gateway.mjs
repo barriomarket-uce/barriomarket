@@ -32,6 +32,8 @@
 // catalog-service (BM-56) has two protected paths and a public one for the photos, with the limit of the web. The
 // address that receives the change notices of Strapi has no route: the web takes it, and answers 404.
 //
+// inventory-service (BM-60) has only the reading and the adjustment of the merchant: its gRPC has no route.
+//
 // Requires Docker. Uses host port 18000 (Kong proxy) and one ephemeral port per echo
 // upstream, reached from the container through host.docker.internal.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -191,6 +193,23 @@ async function checkCatalog(token, spoofed) {
   }
 }
 
+async function checkInventory(token) {
+  const stock = '/api/v1/inventory/SKU-1';
+  const preflight = await fetch(`${PROXY}${stock}`, {
+    method: 'OPTIONS',
+    headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization,content-type' },
+  });
+  check(`CORS preflight of ${stock}`, preflight.status === 200 && preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+  for (const [method, path] of [
+    ['DELETE', stock],
+    ['POST', '/api/v1/inventory'],
+    ['POST', '/barriomarket.inventory.v1.InventoryService/ReserveStock'],
+  ]) {
+    const service = await serviceOf(method, path, token);
+    check(`${method} ${path} does not reach the inventory`, service === 'web', String(service));
+  }
+}
+
 async function checkWebRoute(token, spoofed) {
   const order = `/api/v1/orders/${randomUUID()}`;
   const tracking = `/api/v1/tracking/orders/${randomUUID()}`;
@@ -209,6 +228,8 @@ async function checkWebRoute(token, spoofed) {
     ['GET', '/api/v1/stores', 'catalog-service'],
     ['GET', '/api/v1/stores/la-espiga/menu', 'catalog-service'],
     ['GET', '/api/v1/products/SKU-PAN-YUCA', 'catalog-service'],
+    ['GET', '/api/v1/inventory', 'inventory-service'],
+    ['PUT', '/api/v1/inventory/SKU-PAN-YUCA', 'inventory-service'],
   ]) {
     const name = `${method} ${path.replace(/[0-9a-f-]{36}/, '{id}')}`;
     const [anonymous, served] = [await serviceOf(method, path), await serviceOf(method, path, token)];
@@ -271,6 +292,7 @@ async function checkRateLimits(token) {
       ['public configuration', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/config'],
       ['menu', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/stores/la-espiga/menu'],
       ['product', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/products/SKU-1'],
+      ['inventory', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/inventory'],
       ['photo', WEB_RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/catalog/photos/bread.webp'],
     ]) {
       const announced = (await quick(agent, path, headers, method)).headers.get('ratelimit-limit');
@@ -537,12 +559,14 @@ async function run() {
   const webEcho = await startEcho('web', WEB_HEADERS);
   const trackingEcho = await startTrackingEcho();
   const catalogEcho = await startEcho('catalog-service');
+  const inventoryEcho = await startEcho('inventory-service');
   const ports = {
     'order-command-service': echo.address().port,
     'order-query-service': queryEcho.address().port,
     'auth-tenant-service': tenantEcho.address().port,
     'tracking-service': trackingEcho.address().port,
     'catalog-service': catalogEcho.address().port,
+    'inventory-service': inventoryEcho.address().port,
     web: webEcho.address().port,
   };
   const retries = { silentIp: unusedAddress(), live: await startRecorder(), cut: await startRecorder(true), other: await startRecorder() };
@@ -712,6 +736,7 @@ async function run() {
     await checkPublicConfig(spoofed);
     await checkWebRoute(reader, spoofed);
     await checkCatalog(reader, spoofed);
+    await checkInventory(reader);
 
     const limitMs = IDLE_TIMEOUT_MS * IDLE_PERIODS;
     const [pinged, quiet] = await Promise.all([timeOpen('/idle/pinged', limitMs), timeOpen('/idle/quiet', limitMs)]);
@@ -734,6 +759,7 @@ async function run() {
     webEcho.close();
     trackingEcho.close();
     catalogEcho.close();
+    inventoryEcho.close();
     trackingEcho.closeAllConnections();
     for (const { server } of [retries.live, retries.cut, retries.other]) server.close();
     rmSync(dir, { recursive: true, force: true });

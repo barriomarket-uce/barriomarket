@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the five services with an
+# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the six services with an
 # API behind Kong (order-command-service, order-query-service, auth-tenant-service,
-# tracking-service and catalog-service), scanned with the official ZAP image pinned by version and digest.
+# tracking-service, catalog-service and inventory-service), scanned with the official ZAP image pinned by version and digest.
 #   - Left out: the WebSocket of tracking-service (/ws/v1/tracking). OpenAPI does not describe it and
 #     zap-api-scan.py does not test the messages of a WebSocket. The report says so.
 #   - Target: the NLB with --profile full, a kubectl port-forward to Kong with --profile
@@ -14,6 +14,8 @@
 #     not start without one, and fails if the order changed. auth-tenant-service gets no tenant id: with
 #     a real one, ZAP could create users in Cognito.
 #   - Catalog: catalog-service is scanned with a store, a product and a photo of the demonstration data.
+#   - Stock: inventory-service is scanned with a SKU that no store sells, so the scan never changes the stock of
+#     a real product. It leaves that row, and the ones of the values that ZAP tries, in the store of the user.
 #   - Rules: infra/zap/rules.tsv (a false positive is IGNOREd there with its justification).
 #   - Result: HTML and JSON reports per API in ~/.bm-academy/zap/<timestamp>/ (outside the
 #     repository); zap-report.mjs fails if any High alert lacks a justified IGNORE.
@@ -29,7 +31,7 @@ RULES="${ROOT}/infra/zap/rules.tsv"
 
 PROFILE="integration"
 SEED_USER="demo-owner"
-APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service,catalog-service"
+APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service,catalog-service,inventory-service"
 # The ones that get the id of a delivered order
 ORDER_APIS="order-command-service,order-query-service,tracking-service"
 
@@ -54,7 +56,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,22p' "$0"
+      sed -n '2,24p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -163,6 +165,7 @@ for api in "${SELECTED[@]}"; do
     photo="$(node "${ROOT}/infra/zap/catalog-photo.mjs" "$GATEWAY" SKU-PAN-YUCA)" || fail "Could not read a photo of the catalog."
     copy_args+=("file=${photo}")
   fi
+  if [[ "$api" == "inventory-service" ]]; then copy_args+=("sku=SKU-ZAP"); fi
   node "${ROOT}/infra/zap/openapi-copy.mjs" "${copy_args[@]}"
   log "Scanning ${api} ..."
   status=0
