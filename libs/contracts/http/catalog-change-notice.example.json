@@ -1,0 +1,6 @@
+{
+  "key": "example-key-only-for-the-tests-0123456789",
+  "timestamp": "1767225600",
+  "body": "{\"changes\":1}",
+  "signature": "sha256=b57316837480d94437eae736ac2c88b5b31f96690a02f29bf7e8c9f56f178b4f"
+}

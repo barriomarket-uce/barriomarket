@@ -200,7 +200,7 @@ describe('panel', () => {
       expect((await panel.publish('store', documentId, { deliveryFee })).status).toBe(200);
       expect(await attached()).toEqual(before);
     }
-    const { status } = await panel.request('POST', `/content-manager/collection-types/api::store.store/${documentId}/actions/unpublish`, {});
+    const { status } = await panel.unpublish('store', documentId);
     expect(status).toBe(200);
     expect((await panel.publish('store', documentId)).status).toBe(200);
     // The way back, from each category to its store

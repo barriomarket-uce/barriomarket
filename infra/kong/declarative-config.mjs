@@ -23,6 +23,10 @@ export const ROUTES = [
   { service: 'auth-tenant-service', path: '/api/v1/config', pathType: 'Exact', methods: ['GET', 'OPTIONS'], ...withoutToken, corsOrigins: DEV_ORIGINS },
   { service: 'tracking-service', path: '/api/v1/tracking', pathType: 'Prefix', methods: ['GET', 'POST', 'OPTIONS'], ...withToken },
   { service: 'tracking-service', path: '/ws/v1/tracking', pathType: 'Exact', methods: ['GET'], ...withoutToken },
+  { service: 'catalog-service', path: '/api/v1/stores', pathType: 'Prefix', methods: ['GET', 'OPTIONS'], ...withToken },
+  { service: 'catalog-service', path: '/api/v1/products', pathType: 'Prefix', methods: ['GET', 'OPTIONS'], ...withToken },
+  // An img element does not send the token. The limit of the web: a menu is one file per product
+  { service: 'catalog-service', path: '/api/v1/catalog/photos', pathType: 'Prefix', methods: ['GET'], ...withoutToken, plugins: [stripIdentity, webRateLimit, securityHeaders] },
   // Without methods, or it would win over the API routes that list none. Its own limit: a page is many files (ADR-010)
   { service: 'web', path: '/', pathType: 'Prefix', methods: [], ...withoutToken, plugins: [stripIdentity, webRateLimit] },
 ];
@@ -65,8 +69,11 @@ export function declarativeConfig({ upstreams, issuer, publicKey, apiClientId, a
       routes: [],
     };
     services.set(route.service, service);
+    const name = route.public ? `${route.service}-public` : route.service;
+    const sameName = service.routes.filter((other) => other.name === name || other.name.startsWith(`${name}-path-`)).length;
     service.routes.push({
-      name: route.public ? `${route.service}-public` : route.service,
+      // An Ingress can have several paths, and here each one is a route
+      name: sameName === 0 ? name : `${name}-path-${sameName + 1}`,
       paths: kongPaths(route.path, route.pathType),
       ...(route.methods.length > 0 ? { methods: route.methods } : {}),
       strip_path: false,

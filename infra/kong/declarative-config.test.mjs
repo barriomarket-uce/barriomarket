@@ -51,7 +51,7 @@ test('every route of the API has the security headers, and the web keeps the one
   assert.deepEqual(config, { replace: { headers }, add: { headers } });
 });
 
-test('only the web has the higher rate limit, and no route is without one', () => {
+test('only the web and the photos have the higher rate limit, and no route is without one', () => {
   const { services } = declarativeConfig({
     upstreams: Object.fromEntries(ROUTES.map(({ service }) => [service, 'http://x'])),
     issuer: 'i',
@@ -63,8 +63,25 @@ test('only the web has the higher rate limit, and no route is without one', () =
     routes.map(({ name, plugins }) => [name, plugins.filter((plugin) => plugin.name === 'rate-limiting').map(({ config }) => config)]),
   );
   assert.equal(limits.length, ROUTES.length);
+  // Numbered only from the second path of an Ingress: the other names are the ones of the cluster
+  assert.deepEqual(
+    limits.map(([name]) => name).sort(),
+    [
+      'auth-tenant-service',
+      'auth-tenant-service-public',
+      'catalog-service',
+      'catalog-service-path-2',
+      'catalog-service-public',
+      'order-command-service',
+      'order-query-service',
+      'tracking-service',
+      'tracking-service-public',
+      'web-public',
+    ],
+  );
+  const files = ['web-public', 'catalog-service-public'];
   for (const [name, configs] of limits) {
-    assert.deepEqual(configs, [{ second: name === 'web-public' ? 1000 : 100, policy: 'local', limit_by: 'ip' }], name);
+    assert.deepEqual(configs, [{ second: files.includes(name) ? 1000 : 100, policy: 'local', limit_by: 'ip' }], name);
   }
 });
 
@@ -119,4 +136,13 @@ test('the settings of Kong come from the cluster values and none is optional', (
     KONG_UNTRUSTED_LUA_SANDBOX_REQUIRES: 'cjson.safe',
   });
   assert.throws(() => clusterKongEnv('env:\n  headers: "x"\n'), /env.router_flavor is not set/);
+});
+
+// A wrong port is easy to miss: the changes still show, but only when the cache expires
+test('Strapi sends its change notices to the Service of catalog-service', () => {
+  const service = readFileSync(new URL('templates/service.yaml', CHART), 'utf8');
+  const [, port] = /- name: http\n\s+port: (\d+)/.exec(service);
+  const { catalogServiceUrl } = parse(readFileSync(new URL('../helm/catalog-cms/values.yaml', import.meta.url), 'utf8'));
+  const url = new URL(catalogServiceUrl);
+  assert.deepEqual([url.hostname, url.port || '80'], ['catalog-service', port]);
 });

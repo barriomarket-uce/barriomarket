@@ -23,6 +23,14 @@
         "command": "vitest run --config vitest.e2e.config.ts"
       }
     },
+    "catalog-freshness": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "tsx src/catalog/freshness.ts"
+      }
+    },
     "load-verify": {
       "executor": "nx:run-commands",
       "cache": false,

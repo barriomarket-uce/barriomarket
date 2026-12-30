@@ -1,0 +1,325 @@
+openapi: 3.1.0
+info:
+  title: catalog-service
+  version: v1
+  contact:
+    name: BarrioMarket
+    url: https://github.com/barriomarket-uce/barriomarket
+  description: >-
+    Published stores, menus and products (REQ-06). They are edited in Strapi, and a published change shows here in
+    less than a second. Any role can read them. When Strapi fails, the answers come from the last copy. Errors use
+    RFC 9457 problem details.
+servers:
+  - url: /
+    description: Behind the Kong gateway
+security:
+  - cognitoAccessToken: []
+tags:
+  - name: stores
+    description: Stores and their menus
+  - name: products
+    description: Products and their photos
+paths:
+  /api/v1/stores:
+    get:
+      tags: [stores]
+      operationId: listStores
+      summary: List the stores
+      description: Every published store, by name. There are no pages.
+      responses:
+        "200":
+          description: The stores
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoreList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/stores/{slug}:
+    get:
+      tags: [stores]
+      operationId: getStore
+      summary: Read a store with its opening hours
+      description: One published store. A day without slots is closed.
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: The store
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Store" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/stores/{slug}/menu:
+    get:
+      tags: [stores]
+      operationId: getMenu
+      summary: Read the menu of a store
+      description: >-
+        The categories in the order that the store gives them, with their products by name. Sold out products are
+        here too, with available false. A category without products is not.
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: The menu
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Menu" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/products/{sku}:
+    get:
+      tags: [products]
+      operationId: getProduct
+      summary: Read a product
+      description: One published product, with its category and its store. A SKU belongs to one store only.
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          description: Code of the product. It is the productId of an order.
+          schema: { type: string, minLength: 1, maxLength: 64 }
+          example: SKU-PAN-YUCA
+      responses:
+        "200":
+          description: The product
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/catalog/photos/{file}:
+    get:
+      tags: [products]
+      operationId: getPhoto
+      summary: Get the photo of a product
+      description: >-
+        Public, because an img element does not send the token. Only the photos of published products. Use the whole
+        photoUrl of the product: it changes with the photo, so a browser can keep each address.
+      security: []
+      parameters:
+        - name: file
+          in: path
+          required: true
+          description: Name of the file, from photoUrl
+          schema: { type: string, maxLength: 255 }
+          example: photo.webp
+        - name: v
+          in: query
+          required: false
+          description: Version of the photo. It has no effect on the answer.
+          schema: { type: string, maxLength: 32 }
+      responses:
+        "200":
+          description: The photo
+          headers:
+            Cache-Control:
+              description: One year
+              schema: { type: string, example: "public, max-age=31536000, immutable" }
+          content:
+            image/webp: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/avif: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  parameters:
+    Slug:
+      name: slug
+      in: path
+      required: true
+      description: Identifier of the store in the addresses
+      schema: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$", maxLength: 255 }
+      example: la-espiga
+  headers:
+    NoStore:
+      description: The answer is not kept
+      schema: { type: string, example: no-store }
+  responses:
+    Unauthorized:
+      description: Missing or invalid access token (answered by Kong)
+    TooManyRequests:
+      description: Too many requests from the same IP (answered by Kong)
+    NotFound:
+      description: It does not exist or is not published
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/ProblemDetail" } } }
+    Unavailable:
+      description: Strapi does not answer and there is no copy. Try again after Retry-After.
+      headers:
+        Retry-After:
+          description: Seconds to wait
+          schema: { type: integer, example: 1 }
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/ProblemDetail" } } }
+  schemas:
+    StoreList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/StoreSummary" }
+    StoreSummary:
+      type: object
+      additionalProperties: false
+      required: [slug, tenantId, name, description, neighbourhood, location, deliveryFee, open, opensAt]
+      properties:
+        slug: { type: string, example: la-espiga }
+        tenantId:
+          type: string
+          format: uuid
+          description: Tenant of the store. An order to this store uses it.
+        name: { type: string, example: Panadería La Espiga }
+        description: { type: [string, "null"], example: "Pan, dulces y café recién hechos, a toda hora." }
+        neighbourhood: { type: [string, "null"], example: "Batán Alto, Quito" }
+        location: { $ref: "#/components/schemas/Location" }
+        deliveryFee: { $ref: "#/components/schemas/Money" }
+        open: { type: boolean, description: If the store is open at the time of the answer }
+        opensAt:
+          type: [string, "null"]
+          format: date-time
+          description: Next opening. Null when the store is open or has no opening hours.
+          example: "2026-12-30T07:00:00-05:00"
+    Store:
+      type: object
+      additionalProperties: false
+      required: [slug, tenantId, name, description, neighbourhood, location, deliveryFee, open, opensAt, schedule]
+      properties:
+        slug: { type: string, example: la-espiga }
+        tenantId:
+          type: string
+          format: uuid
+          description: Tenant of the store. An order to this store uses it.
+        name: { type: string, example: Panadería La Espiga }
+        description: { type: [string, "null"] }
+        neighbourhood: { type: [string, "null"], example: "Batán Alto, Quito" }
+        location: { $ref: "#/components/schemas/Location" }
+        deliveryFee: { $ref: "#/components/schemas/Money" }
+        open: { type: boolean, description: If the store is open at the time of the answer }
+        opensAt:
+          type: [string, "null"]
+          format: date-time
+          description: Next opening. Null when the store is open or has no opening hours.
+          example: "2026-12-30T07:00:00-05:00"
+        schedule: { $ref: "#/components/schemas/Schedule" }
+    Schedule:
+      type: object
+      description: >-
+        Hours of continental Ecuador. A slot that ends at 24:00 goes on in the one that starts at 00:00 of the next day.
+      additionalProperties: false
+      required: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+      properties:
+        monday: { $ref: "#/components/schemas/Slots" }
+        tuesday: { $ref: "#/components/schemas/Slots" }
+        wednesday: { $ref: "#/components/schemas/Slots" }
+        thursday: { $ref: "#/components/schemas/Slots" }
+        friday: { $ref: "#/components/schemas/Slots" }
+        saturday: { $ref: "#/components/schemas/Slots" }
+        sunday: { $ref: "#/components/schemas/Slots" }
+    Slots:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        required: [opensAt, closesAt]
+        properties:
+          opensAt: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", example: "08:00" }
+          closesAt: { type: string, pattern: "^(([01]\\d|2[0-3]):[0-5]\\d|24:00)$", example: "24:00" }
+    Location:
+      type: object
+      additionalProperties: false
+      required: [lat, lon]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90, example: -0.18229 }
+        lon: { type: number, minimum: -180, maximum: 180, example: -78.47344 }
+    Money:
+      type: string
+      description: Decimal string with scale 2 (USD)
+      pattern: "^\\d+\\.\\d{2}$"
+      example: "0.90"
+    Menu:
+      type: object
+      additionalProperties: false
+      required: [store, categories]
+      properties:
+        store: { $ref: "#/components/schemas/StoreSummary" }
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, products]
+            properties:
+              id: { type: string }
+              name: { type: string, example: Panes }
+              products:
+                type: array
+                minItems: 1
+                items: { $ref: "#/components/schemas/Product" }
+    Product:
+      type: object
+      additionalProperties: false
+      required: [sku, name, description, price, available, photoUrl]
+      properties:
+        sku: { type: string, maxLength: 64, example: SKU-PAN-YUCA }
+        name: { type: string, example: Pan de yuca }
+        description: { type: [string, "null"] }
+        price: { $ref: "#/components/schemas/Money" }
+        available: { type: boolean, description: False when it is sold out }
+        photoUrl: { $ref: "#/components/schemas/PhotoUrl" }
+    ProductDetail:
+      type: object
+      additionalProperties: false
+      required: [sku, name, description, price, available, photoUrl, category, store]
+      properties:
+        sku: { type: string, maxLength: 64, example: SKU-PAN-YUCA }
+        name: { type: string, example: Pan de yuca }
+        description: { type: [string, "null"] }
+        price: { $ref: "#/components/schemas/Money" }
+        available: { type: boolean, description: False when it is sold out }
+        photoUrl: { $ref: "#/components/schemas/PhotoUrl" }
+        category:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string, example: Panes }
+        store: { $ref: "#/components/schemas/StoreSummary" }
+    PhotoUrl:
+      type: [string, "null"]
+      description: Address of the photo on this same host
+      pattern: "^/api/v1/catalog/photos/[^/]+$"
+      example: "/api/v1/catalog/photos/bread_1a2b3c4d5e.webp?v=mjx3k0ab"
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type: { type: string, example: "about:blank" }
+        title: { type: string, example: Store not found }
+        status: { type: integer, example: 404 }
+        detail: { type: string }
+  securitySchemes:
+    cognitoAccessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito access token, verified by Kong

@@ -3,13 +3,13 @@
 #   docker compose --profile infra up -d                       # PostGIS, Kafka (+ topics), Apicurio, Redis, Mosquitto, DynamoDB Local
 #   docker compose --profile infra --profile apps up -d --build
 #   docker compose --profile infra --profile apps --profile web up -d --build --wait   # web on http://localhost:8088
-#   docker compose --profile infra --profile catalog up -d --build --wait   # catalog editor on http://localhost:1337/admin
-#   docker compose --profile infra --profile apps --profile web --profile catalog down -v
+#   docker compose --profile infra --profile apps --profile web down -v
 #
 # Ports on the host: 5432 PostGIS, 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
 # 8000 DynamoDB Local, 8081 order-command-service, 8082 fleet-dispatch-engine, 8083 auth-tenant-service,
-# 8084 order-query-service, 8086 tracking-service, 8088 Kong (web profile: web app, API and sign-in),
-# 1337 catalog-cms (catalog profile, only from this computer; CATALOG_CMS_PORT changes it).
+# 8084 order-query-service, 8086 tracking-service, 8087 catalog-service (9091 gRPC), 8088 Kong (web profile: web
+# app, API and sign-in), 1338 catalog-cms (only from this computer: http://localhost:1338/admin; CATALOG_CMS_PORT
+# changes it).
 # RabbitMQ and Mailpit are added with their first consumer.
 name: barriomarket
 
@@ -355,10 +355,9 @@ services:
       retries: 10
 
   # ------------------------------------------------------------------ catalog
-  # Strapi, the editor of the stores and their products (apps/catalog-cms). Its own profile: nothing else
-  # uses it yet, so the E2E and load tests do not wait for it. Development credentials only.
+  # Strapi, the editor of the stores and their products (apps/catalog-cms). Development credentials only.
   catalog-cms:
-    profiles: [catalog]
+    profiles: [apps]
     build:
       context: ../..
       dockerfile: apps/catalog-cms/Dockerfile
@@ -366,8 +365,8 @@ services:
     restart: unless-stopped
     # Same limit as in the Helm values
     mem_limit: 512m
-    # CATALOG_CMS_PORT: another port when this one is taken (the SDK of Razer listens on it)
-    ports: ["127.0.0.1:${CATALOG_CMS_PORT:-1337}:1337"]
+    # 1338 on the host: the SDK of Razer listens on 1337
+    ports: ["127.0.0.1:${CATALOG_CMS_PORT:-1338}:1337"]
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
@@ -384,6 +383,9 @@ services:
       ADMIN_JWT_SECRET: local-admin-jwt-secret
       TRANSFER_TOKEN_SALT: local-transfer-token-salt
       ENCRYPTION_KEY: local-encryption-key
+      CATALOG_READ_TOKEN: local-catalog-read-token-0000000000
+      CATALOG_NOTICE_KEY: local-catalog-notice-key-0000000000
+      CATALOG_SERVICE_URL: http://catalog-service:8080
     volumes:
       - catalog-uploads:/app/public/uploads
     depends_on:
@@ -394,6 +396,34 @@ services:
       interval: 10s
       timeout: 5s
       start_period: 120s
+      retries: 10
+
+  # Stores, menus and products of Strapi, with copies in Redis
+  catalog-service:
+    profiles: [apps]
+    build:
+      context: ../..
+      dockerfile: apps/catalog-service/Dockerfile
+    image: barriomarket/catalog-service:local
+    restart: unless-stopped
+    # Same limit as in the Helm values
+    mem_limit: 192m
+    ports: ["8087:8080", "9091:9090"]
+    environment:
+      REDIS_ADDR: redis:6379
+      STRAPI_URL: http://catalog-cms:1337
+      # The same two of catalog-cms
+      CATALOG_READ_TOKEN: local-catalog-read-token-0000000000
+      CATALOG_NOTICE_KEY: local-catalog-notice-key-0000000000
+    # catalog-cms is not listed: the service starts without it and answers 503 until it is there
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck:
+      # Image without a shell and without wget
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:8080/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
       retries: 10
 
   # ------------------------------------------------------------------ web

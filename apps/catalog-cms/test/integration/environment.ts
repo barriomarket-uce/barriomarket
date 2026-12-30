@@ -10,6 +10,8 @@ import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainer
 const PROJECT = join(import.meta.dirname, '../..');
 const REPOSITORY = join(PROJECT, '../..');
 export const DEMO_TENANT_ID = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90';
+export const READ_TOKEN = randomBytes(24).toString('hex');
+export const NOTICE_KEY = randomBytes(24).toString('hex');
 const ADMIN = { email: 'admin@barriomarket.test', password: `Aa1-${randomBytes(12).toString('hex')}` };
 
 /** The database of Compose: the same image, the schemas of infra/sql and the development passwords. */
@@ -99,6 +101,10 @@ export class StrapiProcess {
         ADMIN_EMAIL: ADMIN.email,
         ADMIN_PASSWORD: ADMIN.password,
         DEMO_TENANT_ID,
+        // Nobody listens there: the notices of the tests that do not look at them are lost
+        CATALOG_SERVICE_URL: 'http://127.0.0.1:9',
+        CATALOG_READ_TOKEN: READ_TOKEN,
+        CATALOG_NOTICE_KEY: NOTICE_KEY,
         ...SECRETS,
         ...env,
       },
@@ -211,6 +217,10 @@ export class Panel {
 
   publish(type: string, documentId: string, data: object = {}): Promise<PanelResponse> {
     return this.request('POST', Panel.path(type, `/${documentId}/actions/publish`), data);
+  }
+
+  unpublish(type: string, documentId: string): Promise<PanelResponse> {
+    return this.request('POST', Panel.path(type, `/${documentId}/actions/unpublish`), {});
   }
 
   bulkPublish(type: string, documentIds: string[]): Promise<PanelResponse> {

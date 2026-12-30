@@ -61,7 +61,7 @@ La comparación usa el código de `qa` en `2ed2bb6` (cierre de H2) e incluye BM-
 | Administrador | 0 | 11 | 1 | 3 | 15 |
 | **Total** | **8** | **57** | **11** | **8** | **84** |
 
-De las 57 incompletas, 28 no tienen hoy ningún endpoint. De las 26 piezas P0, 4 están cubiertas, 21 incompletas y 1 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
+De las 57 incompletas, 24 no tienen hoy ningún endpoint. De las 26 piezas P0, 4 están cubiertas, 21 incompletas y 1 en conflicto. Las rutas de las tablas llevan el prefijo `/api/v1`.
 
 Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mismo PR.
 
@@ -84,12 +84,12 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 |---|---|---|---|---|
 | CUS-01 · Bienvenida · P2 | Local | No necesita backend | Cubierto | — |
 | CUS-02 · Elegir dirección · P0 | Mapas | — | Incompleto | Geocodificación y `coverageCheck`. Hoy el radio de 3 km es fijo en el motor. |
-| CUS-03 · Inicio · P0 | catalog, order-query | `GET /orders` (pedido activo) | Incompleto | La lista de tiendas llega en BM-59. Faltan tiendas cercanas, categorías, promos y favoritos (`homeFeed` en el diseño, sin BFF). |
+| CUS-03 · Inicio · P0 | catalog, order-query | `GET /orders` (pedido activo), `GET /stores` (BM-56) | Incompleto | Falta construir la lista de tiendas (BM-59). Faltan tiendas cercanas, categorías, promos y favoritos (`homeFeed` en el diseño, sin BFF). |
 | CUS-03.m1 · Mis direcciones (sheet) · P0 | auth-tenant | — | Incompleto | No existen direcciones guardadas en ningún servicio. |
 | CUS-04 · Búsqueda · P1 | catalog | — | Incompleto | `search(q)`. |
-| CUS-05 · Listado por categoría · P1 | catalog (Strapi) | — | Incompleto | `stores(category, filters)`, abierto o cerrado, distancia. |
-| CUS-06 · Tienda · P0 | catalog, inventory | — | Incompleto | `store(slug)` y `menu(storeId)`. Sin catálogo no hay `productId` ni precio reales. Construida con un catálogo de demostración, que la app indica (BM-42). |
-| CUS-07 · Detalle de producto (sheet) · P0 | catalog, inventory | — | Incompleto | `product(id)` con opciones. `POST /orders` tampoco acepta opciones ni nota: la hoja no las muestra (BM-42). |
+| CUS-05 · Listado por categoría · P1 | catalog (Strapi) | `GET /stores` (BM-56) | Incompleto | Falta construirla (BM-59). La API da si está abierta, cuándo abre y la ubicación, para calcular la distancia. No hay categorías de tienda ni filtros. |
+| CUS-06 · Tienda · P0 | catalog, inventory | `GET /stores/{slug}`, `GET /stores/{slug}/menu` (BM-56) | Incompleto | Construida con un catálogo de demostración, que la app indica (BM-42). Falta que lea la API (BM-59) y el stock (BM-60). |
+| CUS-07 · Detalle de producto (sheet) · P0 | catalog, inventory | `GET /products/{sku}` (BM-56) | Incompleto | Falta que lea la API (BM-59). El catálogo no tiene opciones, y `POST /orders` tampoco acepta opciones ni nota: la hoja no las muestra (BM-42). |
 | CUS-08 · Carrito · P0 | Local, fleet | — | Incompleto | Falta `deliveryQuote` (diseñado como gRPC `QuoteDelivery`). El carrito es local, por usuario, en `sessionStorage`; el envío es fijo, $0,90 (BM-42). |
 | CUS-08.m1 · Cambiar de tienda (diálogo) · P0 | Local | No necesita backend | Cubierto | — |
 | CUS-09 · Checkout · P0 | order-command | `POST /orders` | Incompleto | Construida para una sola tienda (decisión 1), con direcciones y pago de demostración (BM-42). La API no acepta efectivo, propina ni tarifa de servicio, y no tiene `Idempotency-Key`. |
@@ -140,7 +140,7 @@ Al cambiar un endpoint o construir una pantalla, se actualiza su fila en el mism
 | MER-05 · Ajustar tiempo de preparación (modal) · P1 | order-command | — | Incompleto | PREPARING, tiempo estimado y evento `PrepTimeChanged`. |
 | MER-06 · Ticket e impresora · P1 | Local (Electron) | Datos de `GET /orders/{id}` | Cubierto | Impresión ESC/POS local. El nombre del cliente depende de MER-03. |
 | MER-07 · Historial de pedidos · P1 | order-query | `GET /orders` (estado, fechas, paginación) | Incompleto | Construida con rango y estado, uno a la vez (BM-43). Falta buscar por cliente o producto, las columnas de cliente y pago, el total de pedidos y el CSV. |
-| MER-08 · Catálogo · P0 | catalog (Strapi) | — | Incompleto | Ver productos y marcar agotados llega en BM-63. |
+| MER-08 · Catálogo · P0 | catalog (Strapi) | `GET /stores/{slug}/menu` (BM-56), solo lectura | Incompleto | Ver productos y marcar agotados llega en BM-63. No hay endpoint para marcarlos. |
 | MER-09 · Editor de producto · P1 | catalog (Strapi) | — | Incompleto | Se edita en el panel de Strapi, que no se publica en Internet; la web no edita productos. Sin variantes en el Sprint 4, y con el IVA incluido en el precio (ADR-017). |
 | MER-10 · Importar menú con IA · P1 | ai-vision, RabbitMQ, catalog | — | Incompleto | OCR del menú (REQ-25). |
 | MER-11 · Inventario · P2 | inventory | — | Incompleto | Ver y ajustar el stock llega en BM-63. Mínimos, después. |

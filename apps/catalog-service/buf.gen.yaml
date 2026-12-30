@@ -1,0 +1,12 @@
+# TypeScript code of the gRPC contract. The result is in the repository; the lint target fails when it is not the
+# one of the .proto (scripts/generate.mjs).
+version: v2
+plugins:
+  - local: [node, ../../node_modules/ts-proto/protoc-gen-ts_proto]
+    out: src/adapters/grpc/generated
+    opt:
+      - env=node
+      - esModuleInterop=true
+      - importSuffix=.js
+      - outputJsonMethods=false
+      - outputServices=grpc-js

@@ -30,6 +30,7 @@
         "production",
         "^production",
         "{workspaceRoot}/apps/auth-tenant-service/openapi.yaml",
+        "{workspaceRoot}/apps/catalog-service/openapi.yaml",
         "{workspaceRoot}/apps/order-command-service/openapi.yaml",
         "{workspaceRoot}/apps/order-query-service/openapi.yaml",
         "{workspaceRoot}/apps/tracking-service/openapi.yaml"

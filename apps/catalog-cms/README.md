@@ -1,25 +1,25 @@
 # catalog-cms
 
 Strapi 5 Community, the editor of the stores and their products (REQ-06). It is a part of `catalog-service`, not
-another service: the public API of the catalog arrives with BM-56. The decisions are in
+another service: [`apps/catalog-service`](../catalog-service/README.md) has the public API. The decisions are in
 [ADR-018](../../docs/adr/ADR-018-strapi-catalogo.md).
 
 ## Start it
 
 ```powershell
-docker compose -f deploy/compose/docker-compose.yml --profile infra --profile catalog up -d --build --wait postgres catalog-cms
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait postgres catalog-cms
 ```
 
-- Panel: <http://localhost:1337/admin>
+- Panel: <http://localhost:1338/admin>
 - Development user: `admin@barriomarket.example`, password `Barrio-local-1`
-- If port 1337 is taken, set `CATALOG_CMS_PORT` before the command.
+- If port 1338 is taken, set `CATALOG_CMS_PORT` before the command.
 
 The first start loads three stores, with their categories, products and photos. After that, the content belongs to
 the editors: no start changes it again. To load it again, delete the database and the photos (this also deletes the
 data of the other services):
 
 ```powershell
-docker compose -f deploy/compose/docker-compose.yml --profile infra --profile catalog down -v
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
 ```
 
 ## In AWS
@@ -33,6 +33,19 @@ kubectl -n bm-apps get secret catalog-cms -o jsonpath='{.data.ADMIN_PASSWORD}' |
 ```
 
 The edits made there are lost with `down.sh`.
+
+## Link with catalog-service
+
+Both have the same two secrets: `CATALOG_READ_TOKEN` and `CATALOG_NOTICE_KEY`. In AWS they are in the Secret
+`catalog-link`, which `up.sh` creates once.
+
+- **Read token** (`src/read-token.ts`): on every start, Strapi has one API token named `catalog-service` with that
+  value. It only reads stores, categories and products. Strapi can only create random tokens, so this uses its
+  internal token service. An integration test fails if an update of Strapi changes it.
+- **Change notice** (`src/change-notice.ts`): after a change is saved, Strapi sends a signed notice to
+  `CATALOG_SERVICE_URL`. The editor does not wait for it. The format is in
+  [`libs/contracts/http`](../../libs/contracts/http/catalog-change-notice.md).
+- Replacing only the file of a photo, in the media library, sends no notice: it shows in 60 seconds at most.
 
 ## Editing
 

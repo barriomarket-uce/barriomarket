@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the four services with an
-# API behind Kong (order-command-service, order-query-service, auth-tenant-service and
-# tracking-service), scanned with the official ZAP image pinned by version and digest.
+# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the five services with an
+# API behind Kong (order-command-service, order-query-service, auth-tenant-service,
+# tracking-service and catalog-service), scanned with the official ZAP image pinned by version and digest.
 #   - Left out: the WebSocket of tracking-service (/ws/v1/tracking). OpenAPI does not describe it and
 #     zap-api-scan.py does not test the messages of a WebSocket. The report says so.
 #   - Target: the NLB with --profile full, a kubectl port-forward to Kong with --profile
@@ -13,6 +13,7 @@
 #     (infra/zap/delivered-order.mjs). That status is final, so their commands answer 409. The scan does
 #     not start without one, and fails if the order changed. auth-tenant-service gets no tenant id: with
 #     a real one, ZAP could create users in Cognito.
+#   - Catalog: catalog-service is scanned with a store, a product and a photo of the demonstration data.
 #   - Rules: infra/zap/rules.tsv (a false positive is IGNOREd there with its justification).
 #   - Result: HTML and JSON reports per API in ~/.bm-academy/zap/<timestamp>/ (outside the
 #     repository); zap-report.mjs fails if any High alert lacks a justified IGNORE.
@@ -28,7 +29,7 @@ RULES="${ROOT}/infra/zap/rules.tsv"
 
 PROFILE="integration"
 SEED_USER="demo-owner"
-APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service"
+APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service,catalog-service"
 # The ones that get the id of a delivered order
 ORDER_APIS="order-command-service,order-query-service,tracking-service"
 
@@ -53,7 +54,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,21p' "$0"
+      sed -n '2,22p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -157,7 +158,11 @@ for api in "${SELECTED[@]}"; do
   [[ -f "$spec" ]] || fail "OpenAPI not found: apps/${api}/openapi.yaml"
   # The copy points at the target and, for the services with orders, names the delivered one
   copy_args=("$spec" "${WORK}/${api}.yaml" "$TARGET")
-  if uses_order "$api"; then copy_args+=("$ORDER_ID"); fi
+  if uses_order "$api"; then copy_args+=("orderId=${ORDER_ID}"); fi
+  if [[ "$api" == "catalog-service" ]]; then
+    photo="$(node "${ROOT}/infra/zap/catalog-photo.mjs" "$GATEWAY" SKU-PAN-YUCA)" || fail "Could not read a photo of the catalog."
+    copy_args+=("file=${photo}")
+  fi
   node "${ROOT}/infra/zap/openapi-copy.mjs" "${copy_args[@]}"
   log "Scanning ${api} ..."
   status=0

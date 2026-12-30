@@ -4,6 +4,7 @@ import { accessToken, expect, test } from './fixtures';
 /** Service, and the operation that proves that its own document is on the screen. */
 const APIS = [
   ['auth-tenant-service', '/api/v1/tenants/{tenantId}'],
+  ['catalog-service', '/api/v1/stores/{slug}/menu'],
   ['order-command-service', '/api/v1/orders/{orderId}/acceptance'],
   ['order-query-service', '/api/v1/orders/{orderId}'],
   ['tracking-service', '/api/v1/tracking/orders/{orderId}/track'],
@@ -40,7 +41,7 @@ async function listOrders(page: Page): Promise<string> {
 }
 
 for (const address of ['/docs/api', '/docs/api/']) {
-  test(`${address} shows the four APIs, from its own address and without errors`, async ({ page, baseURL }) => {
+  test(`${address} shows the five APIs, from its own address and without errors`, async ({ page, baseURL }) => {
     const errors: string[] = [];
     const elsewhere: string[] = [];
     page.on('console', (message) => {

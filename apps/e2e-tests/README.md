@@ -21,6 +21,7 @@ for `qa → main` (`.github/workflows/e2e-tests.yml` and `load-tests.yml`); see
 | `test` | unit tests of the helpers (`src/**/*.spec.ts`); depends on `typecheck` | no |
 | `e2e` | E2E cases (`e2e/*.e2e.ts`); JUnit report in `reports/e2e-junit.xml` | yes |
 | `load-verify` | checks the dispatch and projection side of a k6 run (`src/load/verify-dispatch.ts`) | yes |
+| `catalog-freshness` | 20 changes of price in Strapi, and the time until each one shows through Kong (`src/catalog`) | yes |
 
 These folders have no target: they act on a cluster, so only their script of `scripts/academy` runs them, after it checks
 which cluster it is.
@@ -35,8 +36,8 @@ which cluster it is.
 
 Their limits are in the `evaluate.ts` of each folder. The scripts end with 0 (passed), 1 (failed) or 2 (not valid). `deploy/kind` has a local cluster to try them.
 
-`e2e` and `load-verify` are not part of the `affected` CI job (it runs `lint test integration-test
-build` only). Neither target starts the stack or the simulator: they expect them running.
+`e2e`, `load-verify` and `catalog-freshness` are not part of the `affected` CI job (it runs `lint test integration-test
+build` only). No target starts the stack or the simulator: they expect them running.
 
 ## E2E cases
 
@@ -82,10 +83,13 @@ the case started, so it does not depend on data written by other tests.
   read the route (BM-47), which has every position received live, and the other customer gets `404`. The history is
   written in the background, so the case asks again for up to 10 s. It takes about 23 s: two legs of 10 s, the
   assignment, the close and the history. The latency that the client sees is logged, not checked.
+- **(k) (l) (m) Catalog** (`e2e/catalog.e2e.ts`): through Kong, with the Strapi of Compose. The three demonstration stores,
+  a menu, a product and its photo without a token; `401` without a token on the others; and the address of the change
+  notices is not public. They need the `web` profile.
 
 ## Identity
 
-There is no Kong in Docker Compose, so the tests send the headers Kong would set from the Cognito
+Except for the catalog, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
 access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
 `tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. `OrderClient` takes the
 identity per call: by default the customer (`CUSTOMER`) creates and cancels, the owner
@@ -120,7 +124,29 @@ third courier-sim runs its only courier, with legs of 10 s and a position every 
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
 | `ORDER_QUERY_METRICS_URL` | `http://localhost:8084/actuator/prometheus` (`load-verify`) |
 | `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
+| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to m) |
 | `VERIFY_TIMEOUT_MS` | `60000`: how long `load-verify` waits for the assignments |
+
+## Freshness of the catalog
+
+`catalog-freshness` publishes 20 prices of one product, one after another, and measures from the answer of Strapi to the
+new price through Kong. Every one must take less than 1 second. It writes a report with the 20 measures in `reports/`
+(`REPORT_DIR`), and the price ends as it was, also after an error or Ctrl+C. It never prints passwords or tokens.
+
+With Docker Compose (`infra`, `apps` and `web` profiles):
+
+```powershell
+$env:BASE_URL = 'http://localhost:8088'
+$env:STRAPI_URL = 'http://localhost:1338'
+$env:STRAPI_ADMIN_EMAIL = 'admin@barriomarket.example'; $env:STRAPI_ADMIN_PASSWORD = 'Barrio-local-1'
+$env:COGNITO_ENDPOINT = 'http://localhost:8088/dev/cognito/'; $env:COGNITO_CLIENT_ID = 'localapiclient0000000000001'
+$env:CATALOG_USERNAME = 'demo-customer'; $env:CATALOG_PASSWORD = 'barrio-local-1'
+npx nx run e2e-tests:catalog-freshness
+```
+
+In AWS the variables are the same: `BASE_URL` is the address of Kong, `STRAPI_URL` a port-forward to
+`svc/catalog-cms`, the administrator comes from the Secret `catalog-cms`, and `COGNITO_REGION` replaces
+`COGNITO_ENDPOINT`. `CATALOG_SKU` and `CHANGES` change the product and the number of changes.
 
 ## Run locally (PowerShell)
 

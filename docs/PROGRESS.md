@@ -10,15 +10,15 @@
 
 - **Documento Fuente:** Propuesta de Arquitectura v1.3 (`BM-ARCH-PROP-001`) — 28/12/2026
 - **Estado Global:** H3 cerrado; Sprint 4 (H4) en curso (0/25 Requerimientos Completados). H0 cerrado sin video propio; H1 cerrado en infraestructura; H2 cerrado el 2026-12-24 (`prod-rc/01`) y H3 el 2026-12-28 (`prod-rc/06`), cada uno con su ciclo de PROD.
-- **Alcance:** 13 servicios ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). Existen 6, contando Kong.
+- **Alcance:** 13 servicios ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). Existen 7, contando Kong.
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-55-strapi-catalog` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-56-catalog-service` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-55 (Strapi), probado en Compose y en kind, sin AWS. Sigue BM-56 (`catalog-service`). BM-54 (Kong al drenar) está en `qa` (PR #54) y pendiente de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-56 (`catalog-service`), probado en Compose y en kind, sin AWS. Sigue BM-57 (compra en varias tiendas). BM-54 (Kong al drenar, PR #54) y BM-55 (Strapi, PR #55) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-28
+- **Última Actualización:** 2026-12-29
 
 ### Decisiones pendientes
 
@@ -960,6 +960,22 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Encontrado, sin arreglar:** `up.sh` cambia las contraseñas de base de datos de los demás servicios en cada ejecución. Con `--apps`, los que no se vuelven a desplegar se quedan con la anterior.
   - **Para BM-56:** filtrar los productos cuya tienda no está publicada o que se quedaron sin categoría.
   - **Para BM-64:** sumar los 192 MiB de Strapi a la capacidad del clúster.
+- 2026-12-29: **`catalog-service`: tiendas, menú y productos por Kong** (`feat/BM-56-catalog-service`, BM-56). BM-55 está en `qa` (PR #55). Probado en Compose y en kind, sin AWS. REQ-02 y REQ-06 siguen sin marcar: falta la evidencia en AWS.
+  - **Qué hay:** `apps/catalog-service`, el primer servicio en Node. REST por Kong, gRPC interno para BM-58 y copias en Redis. Decisiones en [ADR-018](adr/ADR-018-strapi-catalogo.md).
+  - **Medida del criterio (Compose, por Kong):** 20 cambios de precio publicados en Strapi, desde que Strapi responde hasta que el precio sale por la API. **Mediana 40 ms y máximo 80 ms, con un límite de 1 s para cada uno.** Se repite con `npx nx run e2e-tests:catalog-freshness`, que también sirve en AWS (BM-65).
+  - **Caídas:** con Strapi caído o colgado se responde con la última copia y solo espera la primera petición, 2 s. Con Redis caído o colgado se lee Strapi. Probado con Redis real y un Strapi simulado, por HTTP y por gRPC.
+  - **En kind, con 2 réplicas:** `catalog-service` está listo 8 s antes de que se cree el pod de Strapi. Diez cambios de precio se vieron en los dos pods en 57 a 113 ms. El Secret `catalog-link` no cambia al repetir su paso de `up.sh`. El smoke pasa entero por el Kong del clúster. La primera prueba encontró un error que Compose no podía mostrar: el aviso iba al puerto 8080 y el Service escucha en el 80. Corregido, con una prueba que lo vigila.
+  - **Memoria** (límite 192 MiB, request 96 MiB): 78 MiB al arrancar y 136 de pico con unas 1.700 peticiones por segundo durante 30 s.
+  - **Kong:** 122 comprobaciones en local. Las tres rutas nuevas no cambian los nombres de las que ya existían. La ruta del aviso no sale por Kong.
+  - **OWASP ZAP** de la API nueva, en Compose: 0 High y 0 Medium. Queda el Low 100001, ya conocido.
+  - **Compose:** `catalog-cms` y `catalog-service` están en el perfil `apps` y desaparece el perfil `catalog`. Strapi escucha en el puerto 1338 del equipo.
+  - **CI:** una ejecución en la rama, frente a la media de las 6 anteriores de `qa`. E2E: 14,0 min frente a 11,8 (+2,2). Carga: 8,9 min frente a 6,2 (+2,8). Casi todo es construir y arrancar los dos contenedores nuevos.
+  - **Pendiente antes del próximo ciclo:** `academy-publish` con la imagen nueva. `up.sh` completo no se ha ejecutado.
+  - **Para BM-58:** la consulta gRPC admite 100 SKU como máximo, y hoy un pedido no limita sus líneas.
+  - **Para BM-59:**
+    - si Strapi está caído, una foto que el navegador no tenga guardada responde 503: la web necesita una imagen de reserva;
+    - la cabecera `Cross-Origin-Resource-Policy: same-origin` de Kong impide que `localhost:3000` muestre las fotos de `localhost:8088`. En la web publicada no pasa, porque comparten dirección.
+  - **Límite conocido:** reemplazar solo el archivo de una foto no genera aviso. Se ve en 60 s como máximo.
 
 ---
 
@@ -1032,13 +1048,13 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: Auth/Tenant, Order Command/Query y API Gateway. Catalog y Payment pasaron a H4. Pedido de punta a punta en local y en AWS Academy.
 
-- [ ] **[REQ-02] Lenguajes & Frameworks:** Java 21 + Spring Boot 3.5 (Order, Payment, Inventory, Auth), Go 1.27 (Fleet, Tracking), Node 22 + TS (Catalog), Python 3.12 (Notification, Reporting, IA); interoperabilidad por contratos `.proto`/Avro. | Branch: `feat/BM-23-order-command-service` · `feat/BM-24-fleet-dispatch-engine` | Evidencia: `EV-H2-01`, `EV-H2-02` | **Estado: en curso** — hecho (BM-23): primer runtime en CI. `order-command-service` usa Java 21 + Spring Boot 3.5.16 (3.3 perdió el soporte OSS en junio de 2025) con Maven Wrapper 3.9.16; los contratos Avro van en `libs/contracts/avro/order`. CI con `actions/setup-java` (temurin, `.java-version`) y `nx affected -t lint test integration-test build`. Hecho (BM-24): segundo runtime, Go 1.27 en `fleet-dispatch-engine` (`go.work`, `@nx-go/nx-go`, `actions/setup-go` v7.1.0 y `-race` en CI con `--configuration=ci`). BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): imágenes multi-arquitectura (amd64 + arm64) de los dos runtimes publicadas en ECR y ejecutándose en EKS en QA. Faltan Node y Python, y el SBOM.
+- [ ] **[REQ-02] Lenguajes & Frameworks:** Java 21 + Spring Boot 3.5 (Order, Payment, Inventory, Auth), Go 1.27 (Fleet, Tracking), Node 22 + TS (Catalog), Python 3.12 (Notification, Reporting, IA); interoperabilidad por contratos `.proto`/Avro. | Branch: `feat/BM-23-order-command-service` · `feat/BM-24-fleet-dispatch-engine` | Evidencia: `EV-H2-01`, `EV-H2-02` | **Estado: en curso** — hecho (BM-23): primer runtime en CI. `order-command-service` usa Java 21 + Spring Boot 3.5.16 (3.3 perdió el soporte OSS en junio de 2025) con Maven Wrapper 3.9.16; los contratos Avro van en `libs/contracts/avro/order`. CI con `actions/setup-java` (temurin, `.java-version`) y `nx affected -t lint test integration-test build`. Hecho (BM-24): segundo runtime, Go 1.27 en `fleet-dispatch-engine` (`go.work`, `@nx-go/nx-go`, `actions/setup-go` v7.1.0 y `-race` en CI con `--configuration=ci`). BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): imágenes multi-arquitectura (amd64 + arm64) de los dos runtimes publicadas en ECR y ejecutándose en EKS en QA. BM-56: tercer runtime, Node 22 en `catalog-service`, sin desplegar todavía en AWS. Faltan Python y el SBOM.
   - [ ] QA: compilación y tests de los cuatro runtimes en CI.
   - [ ] PROD: imágenes multi-arquitectura con SBOM de los cuatro runtimes ejecutándose en EKS.
 - [ ] **[REQ-04] Microservicios (≥ 10):** 13 servicios independientes por Bounded Context ([ADR-016](adr/ADR-016-recorte-13-servicios.md)), cada uno con pipeline, imagen y Helm release propios (`infra/helm/bm-service`). | Branch: `feat/<nombre-microservicio>` (una rama por servicio) | Evidencia: `EV-H2-01`, `EV-H2-02` | **Estado: en curso** — hecho (BM-23): `order-command-service` con su proyecto Nx, Dockerfile, target `docker-push` y values de Helm propios (`infra/helm/values/academy/order-command-service.yaml`). BM-24: `fleet-dispatch-engine` con proyecto Nx, Dockerfile distroless, target `docker-push` y values propios. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): los dos servicios se despliegan en QA como releases de Helm separados. BM-33: `auth-tenant-service` (tercer servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/auth-tenant-service.yaml`); su despliegue en QA queda para BM-35. BM-34: `order-query-service` (cuarto servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/order-query-service.yaml`); despliegue en QA en BM-35. BM-35: los 4 servicios de H2 se despliegan en QA como releases de Helm separados (sesión 5). Faltan los demás servicios y la prueba de apagar un servicio no crítico.
   - [ ] QA: los servicios del hito se despliegan por separado; apagar un servicio no crítico (p. ej. Reporting) no afecta Order ni Fleet.
   - [ ] PROD: 13 Helm releases independientes en `bm-apps`, cada uno con su versión.
-  - Inventario de los 13 servicios (existen 6: del 1 al 4, el 8 y el 9):
+  - Inventario de los 13 servicios (existen 7: del 1 al 4 y del 7 al 9):
     - [ ] 1. `api-gateway` (Kong, config. declarativa) — `infra/kong-gateway`
     - [ ] 2. `auth-tenant-service` (Java 21) — `feat/auth-tenant-service`
     - [ ] 3. `order-command-service` (Java 21) — `feat/BM-23-order-command-service` (en curso)
@@ -1088,7 +1104,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 
 > Entregable verificable: catálogo con Strapi, Inventory, Payment y compra completa (Sprint 4); Notification, Reporting, n8n (HU-03) e IA/VLM (Sprint 5).
 
-- [ ] **[REQ-06] AWS & PaaS:** AWS + Strapi (Headless CMS) en EKS con esquema `catalog` en la RDS, publicado por `catalog-service`. Sin factura electrónica ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). | Branch: `feat/catalog-service` | Evidencia: `EV-H4-01`
+- [ ] **[REQ-06] AWS & PaaS:** AWS + Strapi (Headless CMS) en EKS con esquema `catalog` en la RDS, publicado por `catalog-service`. Sin factura electrónica ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). | Branch: `feat/BM-55-strapi-catalog` · `feat/BM-56-catalog-service` | Evidencia: `EV-H4-01` | **Estado: en curso** — hecho: Strapi con las tiendas (BM-55) y `catalog-service` con el aviso firmado y la caché (BM-56), en Compose y en kind. Falta comprobarlo en QA y en PROD.
   - [ ] QA: webhook de Strapi invalida la caché Redis `catalog:{tenantId}` en < 1 s.
   - [ ] PROD: catálogo servido desde Strapi a través del gateway.
 - [ ] **[REQ-20] Automatización:** n8n en EKS (modo regular, esquema `n8n` en la RDS) con el workflow HU-03 (reporte diario 23:00 con las ventas de `reporting-service`, por GraphQL; el canal se decide en el Sprint 5) y, opcional, `tenant-onboarding` (alta de tiendas), versionados en `apps/n8n-orchestrator/workflows/`. | Branch: `feat/n8n-orchestrator` | Evidencia: `EV-H4-02`
@@ -1230,7 +1246,7 @@ Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección
 | [ADR-017](adr/ADR-017-flujo-de-compra.md) | Flujo de compra: pedido calculado por el servidor, stock reservado y pago simulado | Aceptada | REQ-04, REQ-05, REQ-06, REQ-11, REQ-15, REQ-16 |
 | [ADR-018](adr/ADR-018-strapi-catalogo.md) | Strapi como editor del catálogo | Aceptada | REQ-06, REQ-09, REQ-11 |
 
-Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0; ADR-014 se agrega en H2 (BM-29) y pasa a Aceptada en BM-33, con la verificación en vivo de BM-32 como fundamento. ADR-015 se agrega al iniciar H3 (BM-39). ADR-016 y ADR-017 se agregan al iniciar H4 (BM-53). ADR-018 se agrega con Strapi (BM-55).
+Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0; ADR-014 se agrega en H2 (BM-29) y pasa a Aceptada en BM-33, con la verificación en vivo de BM-32 como fundamento. ADR-015 se agrega al iniciar H3 (BM-39). ADR-016 y ADR-017 se agregan al iniciar H4 (BM-53). ADR-018 se agrega con Strapi (BM-55) y se amplía con la caché, el aviso y las fotos (BM-56).
 
 ---
 
