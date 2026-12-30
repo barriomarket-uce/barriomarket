@@ -1006,9 +1006,11 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | rama 3 | 180 de 180 | 0,073 s | 49 ms |
 
     El límite falla a veces en este equipo, también en `qa`, donde la recogida es al azar. En las corridas con detalle hay pausas sueltas de 2 a 4 s y el resto va normal. No se encontró su causa.
+  - **Load Tests en CI, sobre la rama** (run 52724273754, primer intento): 181 de 181 asignados, p99 de despacho de 0,189 s y p95 del retraso de la proyección de 165 ms. En `qa` (`f2bcff1`, run 52681627485, segundo intento): 180 de 180, 0,137 s y 79 ms. Las dos cumplen. E2E Tests sobre la rama (run 52724269337) pasa: 22 casos de servicios y 141 de la web.
   - **Ráfaga** (75 repartidores que aceptan y 15 que rechazan): con la pila limpia, p99 de 0,197 s en `qa` y 0,277 s en la rama, y 150 de 150 asignados en las dos. En `qa` con la pila ya usada, 2,470 s. Con la recogida fija hay más ofertas rechazadas (305 contra 55), porque los mismos repartidores quedan siempre cerca de la tienda.
   - **Build:** Maven sale de la caché compartida entre imágenes. En `f2bcff1`, Load Tests falló al primer intento por eso (`bin/mvn: not found`) y pasó al segundo. La carrera no apareció sola en 5 intentos en local; se forzó con una copia lenta, falla antes del arreglo y pasa después.
   - **Functional Tests** también falló al primer intento en `f2bcff1` y pasó al segundo: el contenedor de Kafka de prueba dio "Text file busy". No se toca.
+  - **Functional Tests en el PR** falló una vez (run 52719600772, 92 de 93): `UnfinishedStubbingException` en `TenantEventsConsumerIT`. El consumidor seguía leyendo eventos de otras clases y llamaba al spy mientras la prueba lo preparaba. Ahora la prueba detiene el contenedor, prepara el spy y lo arranca. El mismo choque era posible en `FleetEventsConsumerIT` y en `ProjectionConsumerIT` de `order-query-service`, y se corrigió igual. En `AtomicityIT` no: nada llama a su spy desde otro hilo. Las tres pasan 10 veces seguidas.
   - **Sin probar:** `pod-recovery.sh` y los demás scripts que actúan sobre un clúster, y un escaneo ZAP nuevo.
   - **Para BM-59:** la web sigue con su catálogo de demostración; el total que muestra después de comprar ya es el del servidor.
 
