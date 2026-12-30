@@ -111,6 +111,7 @@ public abstract class AbstractIntegrationTest {
                 "DB_PORT", POSTGRES.getMappedPort(5432),
                 "spring.kafka.bootstrap-servers", bootstrapServers(),
                 "spring.kafka.producer.properties.schema.registry.url", registryUrl(),
+                "spring.kafka.consumer.properties.schema.registry.url", registryUrl(),
                 "outbox.relay.initial-delay-ms", 0,
                 "inventory.expiration.enabled", false,
                 "grpc.server.port", 0,
@@ -152,10 +153,11 @@ public abstract class AbstractIntegrationTest {
         }
     }
 
-    /** Same topic and partitions as infra/k8s/academy/kafka.yaml. */
+    /** Same topics and partitions as infra/k8s/academy/kafka.yaml. */
     private static void createTopics() {
         try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers()))) {
-            admin.createTopics(List.of(new NewTopic("inventory-events", 6, (short) 1))).all().get();
+            admin.createTopics(List.of(new NewTopic("inventory-events", 6, (short) 1),
+                    new NewTopic("order-events", 6, (short) 1))).all().get();
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());
         } catch (InterruptedException e) {
