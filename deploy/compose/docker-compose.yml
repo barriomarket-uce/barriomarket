@@ -200,6 +200,7 @@ services:
       SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
       # No depends_on: the service starts and stays ready without the engine
       FLEET_GRPC_TARGET: dns:///fleet-dispatch-engine:9090
+      CATALOG_GRPC_TARGET: dns:///catalog-service:9090
     depends_on:
       postgres: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }

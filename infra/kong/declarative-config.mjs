@@ -36,7 +36,7 @@ export function corsConfig(origins, isPublic = false) {
   return {
     origins,
     methods: isPublic ? ['GET', 'OPTIONS'] : ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    headers: [...(isPublic ? [] : ['Authorization']), 'Content-Type', 'X-Correlation-Id'],
+    headers: [...(isPublic ? [] : ['Authorization']), 'Content-Type', 'X-Correlation-Id', ...(isPublic ? [] : ['Idempotency-Key'])],
     exposed_headers: [...(isPublic ? [] : ['Location']), 'X-Correlation-Id'],
     credentials: false,
     max_age: 600,
