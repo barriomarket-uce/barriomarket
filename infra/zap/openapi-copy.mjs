@@ -2,10 +2,42 @@
 //   - The server is the gateway: they declare the relative "/", which ZAP cannot reach.
 //   - The values given are the examples of the path parameters with that name. Without them ZAP sends the name
 //     of the parameter, and the services answer 404 before they read anything.
-// Usage: node infra/zap/openapi-copy.mjs <openapi.yaml> <copy.yaml> <http://gateway> [parameter=value...]
+//   - A name with the prefix "body." is a property of the request bodies.
+// Usage: node infra/zap/openapi-copy.mjs <openapi.yaml> <copy.yaml> <http://gateway> [[body.]parameter=value...]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isMap, parseDocument, visit } from 'yaml';
+
+const BODY = 'body.';
+
+/** Sets the example of every path parameter with that name. */
+function setInPaths(spec, name, value) {
+  let found = 0;
+  visit(spec, {
+    Map(_key, node) {
+      if (!isMap(node) || node.get('name') !== name || node.get('in') !== 'path') return;
+      node.set('example', value);
+      found += 1;
+    },
+  });
+  return found;
+}
+
+/** Sets the example of a property in the schema of every request body that has it. */
+function setInBodies(spec, property, value) {
+  let found = 0;
+  visit(spec, {
+    Pair(_key, pair) {
+      if (pair.key?.value !== 'requestBody') return;
+      const reference = pair.value.getIn(['content', 'application/json', 'schema', '$ref']);
+      const path = [...String(reference).split('/').slice(1), 'properties', property];
+      if (!spec.hasIn(path)) return;
+      spec.setIn([...path, 'example'], value);
+      found += 1;
+    },
+  });
+  return found;
+}
 
 export function scanCopy(text, target, examples = {}) {
   const spec = parseDocument(text);
@@ -15,15 +47,8 @@ export function scanCopy(text, target, examples = {}) {
   }
   spec.setIn(['servers', 0, 'url'], `${target}/`);
   for (const [name, value] of Object.entries(examples)) {
-    let found = 0;
-    visit(spec, {
-      Map(_key, node) {
-        if (!isMap(node) || node.get('name') !== name || node.get('in') !== 'path') return;
-        node.set('example', value);
-        found += 1;
-      },
-    });
-    if (found === 0) throw new Error(`the spec has no ${name} in its paths`);
+    const found = name.startsWith(BODY) ? setInBodies(spec, name.slice(BODY.length), value) : setInPaths(spec, name, value);
+    if (found === 0) throw new Error(`the spec has no ${name}${name.startsWith(BODY) ? '' : ' in its paths'}`);
   }
   return spec.toString();
 }

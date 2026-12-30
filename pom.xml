@@ -29,6 +29,7 @@
     <module>apps/auth-tenant-service</module>
     <module>apps/order-query-service</module>
     <module>apps/inventory-service</module>
+    <module>apps/payment-service</module>
   </modules>
 
   <properties>

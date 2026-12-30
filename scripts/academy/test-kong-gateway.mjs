@@ -34,6 +34,8 @@
 //
 // inventory-service (BM-60) has only the reading and the adjustment of the merchant: its gRPC has no route.
 //
+// payment-service (BM-61) has only the payment of an order and its reading.
+//
 // Requires Docker. Uses host port 18000 (Kong proxy) and one ephemeral port per echo
 // upstream, reached from the container through host.docker.internal.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -210,6 +212,23 @@ async function checkInventory(token) {
   }
 }
 
+async function checkPayments(token) {
+  const payments = '/api/v1/payments';
+  const preflight = await fetch(`${PROXY}${payments}`, {
+    method: 'OPTIONS',
+    headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' },
+  });
+  check(`CORS preflight of ${payments}`, preflight.status === 200 && preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+  for (const [method, path] of [
+    ['DELETE', `${payments}/${randomUUID()}`],
+    ['PUT', `${payments}/${randomUUID()}`],
+    ['GET', '/actuator/prometheus'],
+  ]) {
+    const service = await serviceOf(method, path, token);
+    check(`${method} ${path.replace(/[0-9a-f-]{36}/, '{id}')} does not reach the payments`, service === 'web', String(service));
+  }
+}
+
 async function checkWebRoute(token, spoofed) {
   const order = `/api/v1/orders/${randomUUID()}`;
   const tracking = `/api/v1/tracking/orders/${randomUUID()}`;
@@ -230,6 +249,8 @@ async function checkWebRoute(token, spoofed) {
     ['GET', '/api/v1/products/SKU-PAN-YUCA', 'catalog-service'],
     ['GET', '/api/v1/inventory', 'inventory-service'],
     ['PUT', '/api/v1/inventory/SKU-PAN-YUCA', 'inventory-service'],
+    ['POST', '/api/v1/payments', 'payment-service'],
+    ['GET', `/api/v1/payments/${randomUUID()}`, 'payment-service'],
   ]) {
     const name = `${method} ${path.replace(/[0-9a-f-]{36}/, '{id}')}`;
     const [anonymous, served] = [await serviceOf(method, path), await serviceOf(method, path, token)];
@@ -293,6 +314,7 @@ async function checkRateLimits(token) {
       ['menu', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/stores/la-espiga/menu'],
       ['product', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/products/SKU-1'],
       ['inventory', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/inventory'],
+      ['payment', RATE_LIMIT_PER_SECOND, 'GET', `/api/v1/payments/${randomUUID()}`],
       ['photo', WEB_RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/catalog/photos/bread.webp'],
     ]) {
       const announced = (await quick(agent, path, headers, method)).headers.get('ratelimit-limit');
@@ -560,6 +582,7 @@ async function run() {
   const trackingEcho = await startTrackingEcho();
   const catalogEcho = await startEcho('catalog-service');
   const inventoryEcho = await startEcho('inventory-service');
+  const paymentEcho = await startEcho('payment-service');
   const ports = {
     'order-command-service': echo.address().port,
     'order-query-service': queryEcho.address().port,
@@ -567,6 +590,7 @@ async function run() {
     'tracking-service': trackingEcho.address().port,
     'catalog-service': catalogEcho.address().port,
     'inventory-service': inventoryEcho.address().port,
+    'payment-service': paymentEcho.address().port,
     web: webEcho.address().port,
   };
   const retries = { silentIp: unusedAddress(), live: await startRecorder(), cut: await startRecorder(true), other: await startRecorder() };
@@ -737,6 +761,7 @@ async function run() {
     await checkWebRoute(reader, spoofed);
     await checkCatalog(reader, spoofed);
     await checkInventory(reader);
+    await checkPayments(reader);
 
     const limitMs = IDLE_TIMEOUT_MS * IDLE_PERIODS;
     const [pinged, quiet] = await Promise.all([timeOpen('/idle/pinged', limitMs), timeOpen('/idle/quiet', limitMs)]);
@@ -760,6 +785,7 @@ async function run() {
     trackingEcho.close();
     catalogEcho.close();
     inventoryEcho.close();
+    paymentEcho.close();
     trackingEcho.closeAllConnections();
     for (const { server } of [retries.live, retries.cut, retries.other]) server.close();
     rmSync(dir, { recursive: true, force: true });

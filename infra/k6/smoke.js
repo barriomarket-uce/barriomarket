@@ -25,9 +25,12 @@
 //     without token -> 200; the stores without token -> 401;
 //   - with SMOKE_INVENTORY=1 (inventory-service deployed): GET /api/v1/inventory with the owner token -> 200 with
 //     the stock of the store, and with the customer token -> 403;
+//   - with SMOKE_PAYMENT=1 (payment-service deployed): the customer pays another order with a test card -> 201 (404
+//     until its event arrives), repeats it -> 200 with the same payment, and cancels it: the payment ends refunded.
+//     The owner -> 403;
 //   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page, its CSP and the
 //     limit of bm-rate-limit-web, a path under /api/ that no service has -> 404 and not the page, and
-//     /docs/api -> 200 with the openapi.yaml of its six services (REQ-21);
+//     /docs/api -> 200 with the openapi.yaml of its seven services (REQ-21);
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
@@ -35,7 +38,7 @@
 //   COGNITO_CLIENT_ID (bm-api), COGNITO_ENDPOINT (only for a local gateway), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
 //   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0),
 //   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10), CATALOG_WAIT_S (120), SMOKE_INVENTORY (0),
-//   SMOKE_WEB (0).
+//   SMOKE_PAYMENT (0), PAYMENT_WAIT_S (20), SMOKE_WEB (0).
 //   up.sh passes BURST_SIZE=150 in QA: kubectl port-forward on Windows refuses part of 300
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
@@ -51,8 +54,10 @@ const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
 const SMOKE_TENANTS = __ENV.SMOKE_TENANTS === '1';
 const SMOKE_ORDER_QUERY = __ENV.SMOKE_ORDER_QUERY === '1';
 const SMOKE_INVENTORY = __ENV.SMOKE_INVENTORY === '1';
+const SMOKE_PAYMENT = __ENV.SMOKE_PAYMENT === '1';
 const SMOKE_WEB = __ENV.SMOKE_WEB === '1';
 const ORDER_QUERY_WAIT_S = Number(__ENV.ORDER_QUERY_WAIT_S || 10);
+const PAYMENT_WAIT_S = Number(__ENV.PAYMENT_WAIT_S || 20);
 
 export const options = {
   vus: 1,
@@ -128,6 +133,11 @@ const STEPS = {
   catalog_no_token: 'GET stores without token',
   inventory_owner: 'GET inventory (TENANT_OWNER)',
   inventory_customer: 'GET inventory (CUSTOMER)',
+  payment_owner: 'pay an order (TENANT_OWNER)',
+  payment: 'pay an order (CUSTOMER)',
+  payment_again: 'pay it again (CUSTOMER)',
+  payment_cancel: 'cancel the paid order (CUSTOMER)',
+  payment_refund: 'GET payment of the cancelled order (CUSTOMER)',
   web_page: 'GET /login (web)',
   web_unknown_api: 'GET unknown API path (web)',
   web_api_docs: 'GET /docs/api (web)',
@@ -154,6 +164,62 @@ function checkSecurityHeaders(name, response) {
   const { 'X-Content-Type-Options': options, 'Cross-Origin-Resource-Policy': policy } = response.headers;
   const ok = check(response, { [`${name}: security headers, once`]: () => options === 'nosniff' && policy === 'same-origin' });
   if (!ok) console.error(`${name}: X-Content-Type-Options: ${options ?? 'absent'}, Cross-Origin-Resource-Policy: ${policy ?? 'absent'}`);
+}
+
+function pay(orderId, token, name) {
+  // The test card that is approved (apps/payment-service/README.md)
+  const card = { number: '4242424242424242', cvc: '123', expiry: '12/40' };
+  return http.post(`${BASE_URL}/api/v1/payments`, JSON.stringify({ orderId, card }), {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    tags: { name },
+    responseCallback: http.expectedStatuses({ min: 200, max: 499 }),
+  });
+}
+
+/** Repeats a request every 250 ms while it is not over. */
+function poll(request, isPending, seconds) {
+  let response = request();
+  for (let waited = 0; isPending(response) && waited < seconds; waited += 0.25) {
+    sleep(0.25);
+    response = request();
+  }
+  return response;
+}
+
+function smokePayment(customer, owner, tenantId) {
+  const created = postOrder(newOrderHeaders(customer.access), orderBody(tenantId, 'k6 smoke payment'), 'payment-order');
+  if (!check(created, { 'payment: order -> 201': (r) => r.status === 201 })) return;
+  const orderId = created.json('orderId');
+
+  const byOwner = pay(orderId, owner.access, 'payment-owner');
+  record('payment_owner', byOwner);
+  check(byOwner, { 'payment: TENANT_OWNER -> 403': (r) => r.status === 403 });
+
+  // Eventual consistency: 404 until payment-service has the order
+  const paid = poll(() => pay(orderId, customer.access, 'payment'), (r) => r.status === 404, PAYMENT_WAIT_S);
+  record('payment', paid);
+  check(paid, { 'payment: approved card -> 201': (r) => r.status === 201 && r.json('code') === 'PAYMENT_APPROVED' });
+
+  const again = pay(orderId, customer.access, 'payment-again');
+  record('payment_again', again);
+  check(again, {
+    'payment: again -> 200 with the same payment': (r) => r.status === 200 && r.json('paymentId') === paid.json('paymentId'),
+  });
+
+  const cancelled = http.post(`${BASE_URL}/api/v1/orders/${orderId}/cancellation`, JSON.stringify({ reason: 'k6 smoke' }), {
+    headers: { Authorization: `Bearer ${customer.access}`, 'Content-Type': 'application/json' },
+    tags: { name: 'payment-cancel' },
+    responseCallback: http.expectedStatuses({ min: 200, max: 499 }),
+  });
+  record('payment_cancel', cancelled);
+  check(cancelled, { 'payment: cancel the order -> 204': (r) => r.status === 204 });
+  const refunded = poll(
+    () => get(`/api/v1/payments/${orderId}`, customer.access, 'payment-refund'),
+    (r) => r.status === 200 && r.json('code') !== 'PAYMENT_REFUNDED',
+    PAYMENT_WAIT_S,
+  );
+  record('payment_refund', refunded);
+  check(refunded, { 'payment: the cancelled order is refunded': (r) => r.status === 200 && r.json('code') === 'PAYMENT_REFUNDED' });
 }
 
 export default function smoke({ customer, owner, tenantId }) {
@@ -243,6 +309,8 @@ export default function smoke({ customer, owner, tenantId }) {
     check(asCustomer, { 'inventory: CUSTOMER -> 403': (r) => r.status === 403 });
   }
 
+  if (SMOKE_PAYMENT) smokePayment(customer, owner, tenantId);
+
   if (SMOKE_WEB) {
     const page = get('/login', null, 'web-page');
     record('web_page', page);
@@ -265,8 +333,8 @@ export default function smoke({ customer, owner, tenantId }) {
     const specs = list.status === 200 ? list.json() : [];
     check(docs, {
       'web: /docs/api -> 200 with Swagger UI': (r) => r.status === 200 && r.body.includes('/docs/api/swagger-ui-bundle.js'),
-      'web: /docs/api has the six APIs': () =>
-        specs.length === 6 &&
+      'web: /docs/api has the seven APIs': () =>
+        specs.length === 7 &&
         specs.every(({ name, url }) => {
           const spec = get(url, null, 'web-api-docs');
           return spec.status === 200 && spec.body.startsWith('openapi: 3.1') && spec.body.includes(`title: ${name}`);

@@ -19,8 +19,8 @@ function* objects(value) {
   for (const child of Object.values(value)) yield* objects(child);
 }
 
-test('zap-scan.sh scans the six APIs, and three of them with an order', () => {
-  assert.deepEqual(list('APIS'), ['order-command-service', 'order-query-service', 'auth-tenant-service', 'tracking-service', 'catalog-service', 'inventory-service']);
+test('zap-scan.sh scans the seven APIs, and three of them with an order', () => {
+  assert.deepEqual(list('APIS'), ['order-command-service', 'order-query-service', 'auth-tenant-service', 'tracking-service', 'catalog-service', 'inventory-service', 'payment-service']);
   assert.deepEqual(list('ORDER_APIS'), ['order-command-service', 'order-query-service', 'tracking-service']);
 });
 
@@ -64,6 +64,20 @@ test('inventory-service: the product is one that no store sells', () => {
   const { parameters } = copy.paths['/api/v1/inventory/{sku}'].put;
   assert.equal(parameters.find(({ name }) => name === 'sku').example, 'SKU-ZAP');
   assert.ok(!readFileSync(new URL('../../apps/catalog-cms/src/seed/stores.json', import.meta.url), 'utf8').includes('SKU-ZAP'));
+});
+
+test('payment-service: the order is the example of the path and of the body, and nothing else changes', () => {
+  assert.ok(script.includes('copy_args+=("orderId=${PAID_ORDER_ID}" "body.orderId=${PAID_ORDER_ID}")'));
+  const expected = parse(specOf('payment-service'));
+  expected.servers[0].url = `${TARGET}/`;
+  expected.paths['/api/v1/payments/{orderId}'].get.parameters.find(isOrderId).example = ORDER;
+  expected.components.schemas.PaymentRequest.properties.orderId.example = ORDER;
+  assert.deepEqual(parse(scanCopy(specOf('payment-service'), TARGET, { orderId: ORDER, 'body.orderId': ORDER })), expected);
+});
+
+test('refuses a property that no request body has', () => {
+  assert.throws(() => scanCopy(specOf('payment-service'), TARGET, { 'body.amount': '1.00' }), /no body.amount/);
+  assert.throws(() => scanCopy(specOf('catalog-service'), TARGET, { 'body.orderId': ORDER }), /no body.orderId/);
 });
 
 test('refuses a spec without the relative server', () => {

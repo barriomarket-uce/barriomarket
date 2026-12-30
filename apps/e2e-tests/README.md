@@ -122,10 +122,15 @@ Compose. No test buys in La Cuchara, which has a timetable.
 - **(w) (x) (y) Stock of a store** (`e2e/inventory.e2e.ts`, BM-60): through Kong, with a token. The owner and the staff read
   the stock of their store, and a customer, a courier and no token do not. Only the owner adjusts it, from 0 to 9999, and
   only in their store, whatever `X-Tenant-Id` the request brings. It leaves the units as they were. It needs the `web` profile.
+- **(z) to (ad) Payment** (`e2e/payment.e2e.ts`, BM-61): through Kong, with a token. `demo-customer` pays the total of an order,
+  and four more requests at once give the same payment. After a decline another card can be tried, and a real number is refused. The
+  order of another customer looks like one that does not exist, and the other groups get `403`. A cancelled order and a
+  rejected one are refunded. With the card that gives no answer, the payment is in process until the service resolves it. They
+  need the `web` profile. The races and the crashes are in the integration tests of `payment-service`.
 
 ## Identity
 
-Except for cases k to r and t to y, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
+Except for cases k to r and t to ad, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
 access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
 `tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. Neither has a customer (BM-57), whose orders carry the store in
 the body. `OrderClient` takes the

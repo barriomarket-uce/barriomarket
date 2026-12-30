@@ -8,6 +8,7 @@ const APIS = [
   ['inventory-service', '/api/v1/inventory/{sku}'],
   ['order-command-service', '/api/v1/orders/{orderId}/acceptance'],
   ['order-query-service', '/api/v1/orders/{orderId}'],
+  ['payment-service', '/api/v1/payments/{orderId}'],
   ['tracking-service', '/api/v1/tracking/orders/{orderId}/track'],
 ] as const;
 
@@ -42,7 +43,7 @@ async function listOrders(page: Page): Promise<string> {
 }
 
 for (const address of ['/docs/api', '/docs/api/']) {
-  test(`${address} shows the six APIs, from its own address and without errors`, async ({ page, baseURL }) => {
+  test(`${address} shows the seven APIs, from its own address and without errors`, async ({ page, baseURL }) => {
     const errors: string[] = [];
     const elsewhere: string[] = [];
     page.on('console', (message) => {

@@ -41,6 +41,14 @@ Cada servicio se prueba como caja negra contra contenedores reales con Testconta
   - Cada fila de la tabla de estados de ADR-017, una vez y con ocho repeticiones simultáneas. Confirmar contra vencer, liberar contra confirmar y liberar contra reservar, en los dos órdenes.
   - Respuesta en menos de 3 s con el pool ocupado, una fila de stock bloqueada, las dos cosas a la vez y PostgreSQL congelado.
   - Las llamadas concurrentes repiten ante `UNAVAILABLE`, como hará quien use el servicio: en un equipo lento, una espera puede agotar su plazo.
+- `payment-service` (BM-61): dos instancias sobre los mismos PostgreSQL y Kafka. Las carreras se ordenan con señales en la pasarela, no con plazos fijos.
+  - 40 solicitudes a la vez para un pedido: un solo cobro. Falla si se quitan el índice único y el bloqueo.
+  - Cobrar y cancelar a la vez, en los dos órdenes: nunca queda dinero cobrado de un pedido cancelado.
+  - Cada fila de la tabla de caídas de ADR-017, el cobro que llega después de la anulación y el que entra justo antes.
+  - Reembolso repetido y reembolso que falla y se recupera; eventos repetidos, atrasados, desordenados y saltados.
+  - Serie aleatoria con la semilla impresa: lo cobrado menos lo reembolsado en la pasarela coincide con los pagos.
+  - Plazos: pasarela que no responde, pool ocupado, pedido bloqueado y PostgreSQL congelado, antes y después del cobro.
+  - Datos de la tarjeta: solicitudes válidas, no válidas y mal formadas, con los logs en INFO y en DEBUG. Se buscan en respuestas, logs, métricas, tablas y eventos. Un control demuestra que la búsqueda encuentra.
 
 ### Contrato gRPC (BM-45)
 
@@ -70,6 +78,11 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(w)** el dueño y el personal leen el stock de su tienda; cliente y repartidor, 403; sin token, 401 (BM-60).
 - **(x)** cada dueño ve y ajusta solo su tienda, aunque envíe otro `X-Tenant-Id`.
 - **(y)** el dueño fija lo disponible de 0 a 9999; repetirlo no cambia nada y fuera de rango es 400.
+- **(z)** el cliente paga el total de su pedido una vez, aunque lo pida cuatro más (BM-61).
+- **(aa)** tras un rechazo se puede intentar con otra tarjeta, y solo valen las de prueba.
+- **(ab)** el pedido de otro cliente se ve igual que uno que no existe; dueño, personal y repartidor, 403.
+- **(ac)** un pedido cancelado o rechazado se reembolsa y ya no se puede pagar.
+- **(ad)** una tarjeta que no responde deja el pago en proceso, y se resuelve sin el cliente.
 
 **Tiendas de prueba:** `apps/e2e-tests/test-stores.json`. Las agrega `deploy/compose/docker-compose.e2e.yml`, que además usa un proyecto de Compose y unos volúmenes propios. Existen solo ahí: no están en la imagen de Strapi, en Helm ni en el Compose normal. Ninguna prueba compra en La Cuchara, que tiene horario.
 
@@ -251,6 +264,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 - **Imagen:** `ghcr.io/zaproxy/zaproxy:2.17.1`, fijada por digest en `scripts/academy/zap-scan.sh`.
 - **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los cuatro servicios publicados por Kong: `order-command-service`, `order-query-service`, `auth-tenant-service` y `tracking-service` (BM-50). Los specs declaran el servidor relativo `/`; `infra/zap/openapi-copy.mjs` escribe una copia apuntando al objetivo.
   - Desde entonces se suman `catalog-service` (BM-56) e `inventory-service` (BM-60). Este último se escanea con el SKU `SKU-ZAP`, que ninguna tienda vende: el `PUT` nunca cambia el stock de un producto real. Todavía no se ha escaneado.
+  - `payment-service` (BM-61) se escanea como `demo-customer`, con un pedido suyo ya pagado: cada cobro responde 409. El script lo comprueba antes y, si recibe otra cosa, no escanea. Se probó en local contra el Kong de Compose: sin alertas altas ni medias y sin ningún cobro.
 - **Fuera del alcance:** el WebSocket de `tracking-service` (`/ws/v1/tracking`). No está en su OpenAPI, y `zap-api-scan.py` no prueba mensajes de WebSocket. Su ticket de un solo uso y el acceso a pedidos ajenos los cubren las pruebas del servicio y la E2E (j).
 - **Pedido real:** antes de escanear, el script pide por la API el pedido `DELIVERED` más reciente de la tienda y lo pone como ejemplo de `orderId` en la copia (`infra/zap/delivered-order.mjs`). Sin él, ZAP envía el texto `orderId` y el servicio responde 404 sin leer nada, como pasó en los ciclos de H2.
   - `DELIVERED` es un estado final: los cinco comandos de `order-command-service` responden 409. Al terminar, el script comprueba que el estado y `orderVersion` son los mismos; si cambiaron, falla.
