@@ -26,7 +26,11 @@
       "executor": "nx:run-commands",
       "cache": true,
       "dependsOn": ["typecheck"],
-      "inputs": ["default", "{workspaceRoot}/apps/e2e-tests/dispatch-area.json"],
+      "inputs": [
+        "default",
+        "{workspaceRoot}/apps/e2e-tests/*-area.json",
+        "{workspaceRoot}/apps/e2e-tests/test-stores.json"
+      ],
       "options": { "cwd": "{projectRoot}", "command": "node node_modules/vitest/vitest.mjs run" }
     },
     "build": {

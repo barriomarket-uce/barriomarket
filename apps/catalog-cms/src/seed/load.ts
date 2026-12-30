@@ -20,7 +20,7 @@ type Create = (uid: string, data: Record<string, unknown>, status?: 'published')
  * Loads the demonstration stores once. It is one transaction: if the process stops halfway there is nothing in
  * the database, and the next start loads everything. After that no start reads or changes the content again.
  */
-export async function loadDemoStores(strapi: Core.Strapi, demoTenantId: string): Promise<void> {
+export async function loadDemoStores(strapi: Core.Strapi, demoTenantId: string, testStoresFile?: string): Promise<void> {
   const markers = strapi.store({ type: 'app', name: 'catalog', key: 'seed' });
   const done = (await markers.get({})) as Marker | null;
   if (done) {
@@ -28,7 +28,7 @@ export async function loadDemoStores(strapi: Core.Strapi, demoTenantId: string):
     return;
   }
 
-  const stores = planStores(demoTenantId);
+  const stores = planStores(demoTenantId, testStoresFile);
   await strapi.db.transaction(async () => {
     const photos = new Map<string, number>();
     const demoStores: string[] = [];

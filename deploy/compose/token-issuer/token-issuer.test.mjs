@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createVerify } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { createIssuer, tenantsOf, USERS } from './token-issuer.mjs';
+import { createIssuer, tenantsOf, USERS, usersOfTestStores } from './token-issuer.mjs';
 
 const ISSUER = 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Test';
 const STORES = JSON.parse(readFileSync(new URL('../../../apps/catalog-cms/src/seed/stores.json', import.meta.url), 'utf8'));
@@ -63,6 +63,18 @@ test('each merchant has the tenant of their store, and a customer has none', asy
     assert.equal(claims(IdToken)['custom:tenant_id'], tenant, name);
   }
   assert.equal(new Set(Object.values(USERS).map((u) => u.sub)).size, Object.keys(USERS).length);
+});
+
+test('the test stores add an owner and a member of the staff each, and nothing without them', () => {
+  const testStores = JSON.parse(readFileSync(new URL('../../../apps/e2e-tests/test-stores.json', import.meta.url), 'utf8'));
+  const users = usersOfTestStores(testStores);
+  assert.equal(Object.keys(users).length, testStores.length * 2);
+  assert.deepEqual(users['owner-e2e-reuse'], { sub: '20000000-0000-4000-8000-000000000001', group: 'TENANT_OWNER', store: 'e2e-reuse' });
+  assert.equal(users['staff-e2e-closed'].group, 'TENANT_STAFF');
+  const subs = Object.values({ ...USERS, ...users }).map((u) => u.sub);
+  assert.equal(new Set(subs).size, subs.length);
+  assert.deepEqual(usersOfTestStores([]), {});
+  createIssuer({ issuer: ISSUER, clientId: 'c', password: 'p', tenants: tenantsOf([...STORES, ...testStores], 't'), users: { ...USERS, ...users } });
 });
 
 test('a store that is not in the catalogue stops the issuer', () => {

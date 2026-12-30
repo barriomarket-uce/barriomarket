@@ -16,6 +16,7 @@
         "{workspaceRoot}/infra/helm/bm-service/templates/service.yaml",
         "{workspaceRoot}/infra/helm/catalog-cms/values.yaml",
         "{workspaceRoot}/deploy/compose/token-issuer/**/*",
+        "{workspaceRoot}/apps/e2e-tests/test-stores.json",
         "{workspaceRoot}/apps/catalog-cms/src/seed/stores.json"
       ],
       "options": {
