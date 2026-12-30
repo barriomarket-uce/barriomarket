@@ -118,7 +118,7 @@ describe('HU-01 order to courier assignment', () => {
     expect(assigned.value['courierId']).toEqual(expect.stringMatching(/^sim-courier-\d{3}$/));
 
     // BM-34: the read model shows the assignment to the customer within the same 5 s budget (eventual
-    // consistency: poll), and another customer of the tenant gets 404, not 403.
+    // consistency: poll), and another customer gets 404, not 403.
     const view = await reads.waitFor(
       orderId,
       customer(),

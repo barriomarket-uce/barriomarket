@@ -14,7 +14,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
 import { acceptedOrder, call, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
-import { listOrdersSince, required, signIn } from '../lib/gateway-session.js';
+import { listOrdersSince, required, signIn, tenantOf } from '../lib/gateway-session.js';
 import { isReplaced, kubectl, listPods } from '../lib/kube.js';
 import { pollUntil } from '../lib/order-query-client.js';
 import { evaluate, SERVICES, type Profile, type Step, type StepKind } from './evaluate.js';
@@ -39,10 +39,10 @@ interface ListedOrder {
   lines: { productId: string }[];
 }
 
-const newOrder = (productId: string) => orderOf(productId, CENTER, CENTER);
+const newOrderIn = (tenantId: string) => (productId: string) => orderOf(tenantId, productId, CENTER, CENTER);
 
 /** The orders that the traffic reads, and one that courier-sim delivered, for the route. */
-async function prepare({ customer, owner }: Tokens) {
+async function prepare({ customer, owner }: Tokens, newOrder: (productId: string) => unknown) {
   const create = async () => String((await call('/api/v1/orders', customer, 201, newOrder('REC-SETUP')))['orderId']);
   const trackedOrder = await acceptedOrder({ customer, owner }, newOrder('REC-SETUP'));
   await call(`/api/v1/orders/${trackedOrder}/ready`, owner, 204);
@@ -88,7 +88,8 @@ async function main(): Promise<number> {
   const baseUrl = required('BASE_URL');
   const customerToken = await signIn(required('PROD_LOAD_CUSTOMER_USERNAME'), required('PROD_LOAD_CUSTOMER_PASSWORD'));
   const owner = await signIn(required('PROD_LOAD_OWNER_USERNAME'), required('PROD_LOAD_OWNER_PASSWORD'));
-  const { pool, trackedOrder, createdAt } = await prepare({ customer: customerToken, owner });
+  const newOrder = newOrderIn(tenantOf(owner));
+  const { pool, trackedOrder, createdAt } = await prepare({ customer: customerToken, owner }, newOrder);
   const traffic = new Traffic({
     baseUrl,
     customerToken,

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { sendJson, type ApiResponse } from './http.js';
-import type { Identity } from './order-client.js';
+import { identityHeaders, type Identity } from './order-client.js';
 
 export const TRACKING_SUBPROTOCOL = 'bm.tracking.v1';
 
@@ -61,7 +61,7 @@ export class TrackingClient {
   private headers(as?: Identity): Record<string, string> {
     if (typeof this.caller !== 'string') return { Authorization: `Bearer ${this.caller.accessToken}` };
     if (as === undefined) throw new Error('Without Kong, the call needs the identity of the user');
-    return { 'X-Tenant-Id': this.caller, 'X-User-Id': as.userId, 'X-User-Groups': as.groups.join(',') };
+    return identityHeaders(as, this.caller);
   }
 
   async ticket(orderId: string, as?: Identity): Promise<ApiResponse<TrackingTicket>> {

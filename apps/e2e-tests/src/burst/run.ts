@@ -12,7 +12,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
 import { acceptedOrder, acceptedOrders, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
-import { listOrdersSince, required, signIn } from '../lib/gateway-session.js';
+import { listOrdersSince, required, signIn, tenantOf } from '../lib/gateway-session.js';
 import { randomPoint } from '../lib/geo.js';
 import { addHistograms, counterValue, histogramSince, parseHistogram, type Histogram } from '../lib/histogram.js';
 import { pollUntil, type OrderView } from '../lib/order-query-client.js';
@@ -66,7 +66,7 @@ async function runRound(kind: RoundKind, size: number, tokens: Tokens): Promise<
   const baseUrl = required('BASE_URL');
   // The clock of the server may differ from this one: the ids tell which orders are of the round
   const from = new Date(Date.now() - 5 * 60_000).toISOString();
-  const orderIds = await acceptedOrders(size, PREPARATION_RATE, () => acceptedOrder(tokens, orderOf(`BURST-${required('RUN_ID')}`, randomPoint(area), randomPoint(area))));
+  const orderIds = await acceptedOrders(size, PREPARATION_RATE, () => acceptedOrder(tokens, orderOf(tenantOf(tokens.owner), `BURST-${required('RUN_ID')}`, randomPoint(area), randomPoint(area))));
   await sleep(PAUSE_MS);
   const before = await scrape();
   const startedAt = performance.now();

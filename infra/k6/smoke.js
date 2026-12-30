@@ -1,7 +1,8 @@
 // Smoke test of an AWS Academy environment through Kong (ADR-014), run by scripts/academy/up.sh
 // after the microservices are deployed. In QA a failure is a warning; in PROD it fails up.sh.
 //
-// Signs in two seed users of the demo tenant with Cognito InitiateAuth (bm-api client) and checks:
+// Signs in the customer and the owner of the demo tenant with Cognito InitiateAuth (bm-api client) and checks:
+//   - the token of the customer has no tenant_id and the one of the owner has it (BM-57); the orders name that store;
 //   - HU-01 commands through Kong: create (CUSTOMER) -> 201, then payment-confirmation,
 //     acceptance and ready (TENANT_OWNER) -> 204;
 //   - no token -> 401; an ID token -> 401 (Kong only holds the access-token key);
@@ -16,8 +17,7 @@
 //   - with SMOKE_ORDER_QUERY=1 (order-query-service deployed): GET /api/v1/orders/{id} of the order
 //     just created, with the customer token, polled for up to ORDER_QUERY_WAIT_S (10) seconds because
 //     the read model is eventually consistent -> 200 with the customer as owner of the order. The
-//     cross-tenant 404 is not checked: every seed user belongs to the demo tenant, so there is no
-//     owner of another tenant to sign in with (covered by the IT and E2E tests instead);
+//     cross-tenant 404 is not checked: it needs the owner of another store, and the E2E tests cover it;
 //   - with SMOKE_CATALOG=1 (catalog-service deployed): GET /api/v1/stores with the customer token, polled for up to
 //     CATALOG_WAIT_S (120) seconds because Strapi loads the stores on its first start -> 200 with stores; the
 //     menu of the first one -> 200; one photo without token -> 200; the stores without token -> 401;
@@ -36,9 +36,8 @@
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
 import { check, sleep } from 'k6';
-import encoding from 'k6/encoding';
 import { Counter, Gauge } from 'k6/metrics';
-import { env, signIn } from './lib/gateway.js';
+import { claims, env, signIn } from './lib/gateway.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
 const RATE_LIMIT_PER_SECOND = 100; // infra/kong/gateway-plugins.mjs
@@ -60,9 +59,7 @@ export const options = {
   thresholds: { checks: ['rate==1'] },
 };
 
-function claims(token) {
-  return JSON.parse(encoding.b64decode(token.split('.')[1], 'rawurl', 's'));
-}
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export function setup() {
   const customer = signIn('SMOKE_CUSTOMER_USERNAME', 'SMOKE_CUSTOMER_PASSWORD');
@@ -72,11 +69,12 @@ export function setup() {
   check(customerClaims, {
     'customer token: token_use=access': (c) => c.token_use === 'access',
     'customer token: group CUSTOMER': (c) => (c['cognito:groups'] || []).includes('CUSTOMER'),
-    'customer token: tenant_id claim': (c) => typeof c.tenant_id === 'string' && c.tenant_id.length > 0,
+    // They buy in any store (BM-57). If it fails, repeat scripts/academy/bootstrap.sh: it removes the old tenant
+    'customer token: no tenant_id claim': (c) => c.tenant_id === undefined,
   });
   check(ownerClaims, {
     'owner token: group TENANT_OWNER': (c) => (c['cognito:groups'] || []).includes('TENANT_OWNER'),
-    'owner token: same tenant as the customer': (c) => c.tenant_id === customerClaims.tenant_id,
+    'owner token: tenant_id claim': (c) => UUID.test(c.tenant_id),
   });
   return { customer, owner, tenantId: ownerClaims.tenant_id };
 }
@@ -99,13 +97,14 @@ function get(path, token, name) {
   });
 }
 
-const ORDER = {
+const orderFor = (tenantId) => ({
+  tenantId,
   lines: [{ productId: 'SKU-SMOKE-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
   deliveryFee: 1.5,
   discount: 0,
   pickup: { lat: -0.1807, lon: -78.4678 },
   deliveryAddress: { street: 'Av. Amazonas N24-03', reference: 'k6 smoke', lat: -0.1865, lon: -78.4805 },
-};
+});
 
 // One gauge per step with the last HTTP status, so handleSummary can print what was observed.
 const STEPS = {
@@ -153,7 +152,8 @@ function checkSecurityHeaders(name, response) {
 }
 
 export default function smoke({ customer, owner, tenantId }) {
-  const created = post('/api/v1/orders', customer.access, ORDER, 'create');
+  const order = orderFor(tenantId);
+  const created = post('/api/v1/orders', customer.access, order, 'create');
   record('create', created);
   if (!check(created, { 'create -> 201': (r) => r.status === 201 })) return;
   checkNoServerHeaders('create', created);
@@ -170,13 +170,13 @@ export default function smoke({ customer, owner, tenantId }) {
     check(response, { [`${step} -> 204`]: (r) => r.status === 204 });
   }
 
-  const anonymous = post('/api/v1/orders', null, ORDER, 'no-token');
+  const anonymous = post('/api/v1/orders', null, order, 'no-token');
   record('no_token', anonymous);
   check(anonymous, { 'no token -> 401': (r) => r.status === 401 });
   checkNoServerHeaders('no token', anonymous);
   checkSecurityHeaders('no token', anonymous);
 
-  const withIdToken = post('/api/v1/orders', customer.id, ORDER, 'id-token');
+  const withIdToken = post('/api/v1/orders', customer.id, order, 'id-token');
   record('id_token', withIdToken);
   check(withIdToken, { 'ID token -> 401': (r) => r.status === 401 });
 

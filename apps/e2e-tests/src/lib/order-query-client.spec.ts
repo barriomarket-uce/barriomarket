@@ -44,7 +44,7 @@ describe('OrderQueryClient', () => {
     expect(url).toBe('http://query/api/v1/orders/o-1');
     expect(init.method).toBe('GET');
     const headers = init.headers as Record<string, string>;
-    expect(headers['X-Tenant-Id']).toBe('t-1');
+    expect(headers).not.toHaveProperty('X-Tenant-Id');
     expect(headers['X-User-Id']).toBe('c-1');
     expect(headers['X-User-Groups']).toBe('CUSTOMER');
   });
@@ -56,7 +56,9 @@ describe('OrderQueryClient', () => {
     const response = await new OrderQueryClient('http://query', 't-1').list(owner(), { status: 'ASSIGNED', limit: '5' });
 
     expect(response.body?.items).toHaveLength(1);
-    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('http://query/api/v1/orders?status=ASSIGNED&limit=5');
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://query/api/v1/orders?status=ASSIGNED&limit=5');
+    expect((init.headers as Record<string, string>)['X-Tenant-Id']).toBe('t-1');
   });
 
   it('waits through 404 until the projection reaches the expected state', async () => {

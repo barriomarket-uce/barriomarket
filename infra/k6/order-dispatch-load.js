@@ -17,6 +17,7 @@
 // (k6-summary.json, relative to the working directory: run k6 from the repository root).
 import http from 'k6/http';
 import { check } from 'k6';
+import { sha256 } from 'k6/crypto';
 import { Counter } from 'k6/metrics';
 
 // Same dispatch area as courier-sim and the E2E tests (single source: apps/e2e-tests/dispatch-area.json)
@@ -38,6 +39,11 @@ if (!Number.isInteger(RATE) || RATE < 1) {
 if (!/^[1-9][0-9]*(ms|s|m)$/.test(TIME_UNIT)) {
   throw new Error(`TIME_UNIT must be a k6 duration such as 1s, 4s or 500ms: ${TIME_UNIT}`);
 }
+
+// The start of every tenant of this run, which tells its events apart. A tenant is a UUID, so it cannot carry
+// RUN_ID as text. Same rule as tenantPrefix in apps/e2e-tests/src/load/run-tenants.ts.
+const RUN_HASH = sha256(RUN_ID, 'hex');
+const TENANT_PREFIX = `${RUN_HASH.slice(0, 8)}-${RUN_HASH.slice(8, 12)}-`;
 
 const flowsCompleted = new Counter('flows_completed');
 const flowsFailed = new Counter('flows_failed');
@@ -75,17 +81,12 @@ function randomPoint() {
 export default function orderFlow() {
   // One tenant per flow spreads the orders over the 6 partitions; the prefix lets the verifier
   // pick the events of this run.
-  const tenantId = `load-${RUN_ID}-${crypto.randomUUID()}`;
-  const identity = (userId, group) => ({
-    'X-Tenant-Id': tenantId,
-    'X-User-Id': userId,
-    'X-User-Groups': group,
-    'Content-Type': 'application/json',
-  });
-  const customerHeaders = identity('load-customer', 'CUSTOMER');
-  const ownerHeaders = identity('load-owner', 'TENANT_OWNER');
+  const tenantId = TENANT_PREFIX + crypto.randomUUID().slice(TENANT_PREFIX.length);
+  const customerHeaders = { 'X-User-Id': 'load-customer', 'X-User-Groups': 'CUSTOMER', 'Content-Type': 'application/json' };
+  const ownerHeaders = { 'X-Tenant-Id': tenantId, 'X-User-Id': 'load-owner', 'X-User-Groups': 'TENANT_OWNER' };
   const dropOff = randomPoint();
   const body = JSON.stringify({
+    tenantId,
     lines: [{ productId: 'SKU-LOAD-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
     deliveryFee: 1.5,
     discount: 0,
