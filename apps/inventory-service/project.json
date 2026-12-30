@@ -1,0 +1,78 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "inventory-service",
+  "projectType": "application",
+  "sourceRoot": "apps/inventory-service/src",
+  "tags": ["scope:inventory", "type:app", "lang:java"],
+  "implicitDependencies": ["contracts-proto"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/openapi.yaml",
+        "{workspaceRoot}/.spectral.yaml",
+        { "externalDependencies": ["@stoplight/spectral-cli"] }
+      ],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "spectral lint openapi.yaml --ruleset ../../.spectral.yaml --fail-severity hint"
+      }
+    },
+    "build": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "javaShared", "protoContracts", "{workspaceRoot}/libs/contracts/avro/inventory/**/*"],
+      "outputs": ["{projectRoot}/target/inventory-service-*.jar"],
+      "options": {
+        "task": "package -B -DskipTests"
+      }
+    },
+    "test": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["build"],
+      "inputs": ["default", "javaShared", "protoContracts", "{workspaceRoot}/libs/contracts/avro/inventory/**/*"],
+      "outputs": [
+        "{projectRoot}/target/surefire-reports",
+        "{projectRoot}/target/site/jacoco",
+        "{projectRoot}/target/jacoco.exec"
+      ],
+      "options": {
+        "task": "test -B"
+      }
+    },
+    "integration-test": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["test"],
+      "inputs": [
+        "default",
+        "javaShared",
+        "protoContracts",
+        "{workspaceRoot}/libs/contracts/avro/inventory/**/*",
+        "{workspaceRoot}/infra/sql/bm-schemas.sql",
+        "{workspaceRoot}/apps/catalog-cms/src/seed/stores.json"
+      ],
+      "outputs": ["{projectRoot}/target/failsafe-reports"],
+      "options": {
+        "task": "verify -B -DskipUnitTests"
+      }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/inventory-service/Dockerfile -t barriomarket/inventory-service:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/inventory-service/Dockerfile -t ${ECR_REGISTRY}/barriomarket/inventory-service:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}

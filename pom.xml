@@ -28,6 +28,7 @@
     <module>apps/order-command-service</module>
     <module>apps/auth-tenant-service</module>
     <module>apps/order-query-service</module>
+    <module>apps/inventory-service</module>
   </modules>
 
   <properties>

@@ -1,0 +1,129 @@
+# inventory-service. Environment variables: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD (Secret
+# db-inventory-service in EKS), KAFKA_BOOTSTRAP_SERVERS, SCHEMA_REGISTRY_URL and DEMO_TENANT_ID (from the persistent
+# Terraform stack, passed by scripts/academy/up.sh).
+# Profiles: local (Docker Compose) and academy (EKS + RDS). DB_USER and DB_PASSWORD have defaults only in the local
+# profile; DEMO_TENANT_ID has none, so the service fails to start when it is missing.
+
+spring:
+  application:
+    name: inventory-service
+  datasource:
+    # socketTimeout frees the connections of a database that stops answering
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=inventory-service&currentSchema=inventory&connectTimeout=2&socketTimeout=10
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      # 13 services share one db.t4g.micro (about 80 connections in total)
+      maximum-pool-size: 5
+      minimum-idle: 1
+      # Part of the time of a call (grpc.server.call-timeout)
+      connection-timeout: 1000
+      validation-timeout: 500
+  flyway:
+    schemas: inventory
+    default-schema: inventory
+    # The schema and its owner role are created by infra/sql/bm-schemas.sql
+    create-schemas: false
+    placeholders:
+      # Id of the demonstration tenant, whose stock V2 seeds (the custom:tenant_id of the Cognito seed users)
+      demo_tenant_id: ${DEMO_TENANT_ID}
+  jackson:
+    deserialization:
+      # 1.5 units is an error, not 1
+      accept-float-as-int: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        linger.ms: 0
+        request.timeout.ms: 5000
+        # A relay cycle waits at most max.block.ms + delivery.timeout.ms (< outbox.relay.transaction-timeout)
+        delivery.timeout.ms: 15000
+        max.block.ms: 5000
+        schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
+        # inventory-events carries several record types
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+        # Apicurio runs in memory and is empty after every cycle
+        auto.register.schemas: true
+        avro.use.logical.type.converters: true
+  task:
+    scheduling:
+      pool:
+        # Relay, outbox cleanup and expiration: with Kafka down the relay keeps its thread for seconds
+        size: 3
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: 8080
+  shutdown: graceful
+
+grpc:
+  server:
+    port: 9090
+    # Every call is answered within this time, from its arrival: waiting for a connection, for a lock and the work.
+    # The callers use a deadline of 3 s. A call out of time is UNAVAILABLE, and can be repeated
+    call-timeout: 2500ms
+    max-calls: 100
+    # The clients reconnect through the Service and spread over the replicas
+    max-connection-age: 5m
+    max-connection-grace: 10s
+    shutdown-grace: 5s
+
+inventory:
+  reservation-time-to-live: 15m
+  # Whole seconds. Cancels a statement that waits for a lock
+  transaction-timeout: 2s
+  expiration:
+    enabled: true
+    fixed-delay-ms: 5000
+    max-per-pass: 500
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        # Kafka is not part of readiness: the outbox absorbs a broker outage
+        readiness:
+          include: readinessState, db
+  metrics:
+    tags:
+      application: inventory-service
+
+outbox:
+  relay:
+    enabled: true
+    fixed-delay-ms: 500
+    batch-size: 100
+    transaction-timeout: 30s
+  cleanup:
+    retention: 7d
+    batch-size: 1000
+    fixed-delay-ms: 3600000
+
+# Trace of every line in the plain-text logs (the ECS logs of the academy profile carry the whole MDC)
+logging:
+  pattern:
+    correlation: "[corr=%X{correlationId:-} order=%X{orderId:-} tenant=%X{tenantId:-}] "
+
+springdoc:
+  api-docs:
+    version: openapi_3_1
+  writer-with-order-by-keys: true
+  # Responses are declared on each operation; do not add the generic advice responses
+  override-with-generic-response: false
+  swagger-ui:
+    path: /swagger-ui.html
