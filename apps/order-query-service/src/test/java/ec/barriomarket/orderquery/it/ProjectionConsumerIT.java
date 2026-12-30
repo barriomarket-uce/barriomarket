@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -91,12 +92,14 @@ class ProjectionConsumerIT extends AbstractIntegrationTest {
     @Test
     @Order(2)
     void aTransientErrorIsRetriedUntilTheEventIsProjected() {
-        startConsumers();
+        // Mockito cannot stub the spy while a consumer calls it with the events of other tests
+        registry.getListenerContainers().forEach(MessageListenerContainer::stop);
         String tenant = UUID.randomUUID().toString();
         String orderId = UUID.randomUUID().toString();
         DataAccessResourceFailureException down = new DataAccessResourceFailureException("database down");
         doThrow(down).doThrow(down).doThrow(down).doCallRealMethod()
                 .when(store).lockOrCreate(eq(orderId), any(), any());
+        startConsumers();
 
         events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", Instant.now()));
 
