@@ -41,7 +41,6 @@ APPS="$ALL_APPS"
 SMOKE_TENANTS=0
 # Set to 1 when order-query-service is deployed: the smoke test then reads the order it created
 SMOKE_ORDER_QUERY=0
-# Same for catalog-service
 # Same for the web app
 SMOKE_WEB=0
 
