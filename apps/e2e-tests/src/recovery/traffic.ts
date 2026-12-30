@@ -1,9 +1,19 @@
 // Constant traffic through Kong for the pod recovery test. Every answer is checked by its content: a pod that
 // takes the address of another one could answer 200 with something else.
+import type { DispatchArea } from '../lib/config.js';
+import type { GeoPoint } from '../lib/geo.js';
+import { idempotencyHeader } from '../lib/order-client.js';
 import { PROBES, RATES, type Probe, type Reconciliation, type Sample } from './evaluate.js';
 
 const TIMEOUT_MS = 5000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Of the orders that the test makes before the traffic. */
+export const SETUP_INDEX = 0;
+
+/** Every order goes to another point, some 11 cm away: it tells the orders apart, also the ones without an answer. */
+export const dropOffOf = ({ centerLat, centerLon }: DispatchArea, index: number): GeoPoint => ({ lat: centerLat + index * 1e-6, lon: centerLon });
+export const dropOffKey = ({ lat }: GeoPoint): string => lat.toFixed(6);
 
 export interface Target {
   baseUrl: string;
@@ -12,11 +22,10 @@ export interface Target {
   pool: string[];
   /** A delivered order, with its route. */
   trackedOrder: string;
-  runId: string;
   /** Kong is behind a port-forward: without an HTTP answer, the tunnel failed and not a service. */
   tunnel: boolean;
-  /** Body of a new order with this product. */
-  newOrder(productId: string): unknown;
+  /** Body of a new order, delivered at the point of this index. */
+  newOrder(index: number): unknown;
 }
 
 export interface Answer {
@@ -62,12 +71,12 @@ export function classify(probe: Probe, answer: Answer, orderId = ''): Pick<Sampl
 
 export class Traffic {
   readonly samples: Sample[] = [];
-  /** Product of every order sent, with the id of its 201. */
+  /** Point of every order sent, with the id of its 201. */
   readonly orders = new Map<string, string | undefined>();
   private readonly startedAt = performance.now();
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly pending = new Set<Promise<void>>();
-  private next = 0;
+  private next = SETUP_INDEX + 1;
 
   constructor(private readonly target: Target) {}
 
@@ -99,11 +108,12 @@ export class Traffic {
   }
 
   private async send(probe: Probe): Promise<void> {
-    const { baseUrl, customerToken, pool, trackedOrder, runId } = this.target;
+    const { baseUrl, customerToken, pool, trackedOrder } = this.target;
     const sentAt = this.now();
     const index = this.next++;
     const orderId = probe === 'track' ? trackedOrder : (pool[index % pool.length] ?? '');
-    const product = `REC-${runId}-${index}`;
+    const order = probe === 'create' ? this.target.newOrder(index) : undefined;
+    const dropOff = order === undefined ? '' : dropOffKey((order as { deliveryAddress: GeoPoint }).deliveryAddress);
     const path = {
       web: '/login',
       read: `/api/v1/orders/${orderId}`,
@@ -112,15 +122,15 @@ export class Traffic {
     }[probe];
     const headers: Record<string, string> = probe === 'web' ? {} : { Authorization: `Bearer ${customerToken}` };
     if (probe === 'create') {
-      headers['Content-Type'] = 'application/json';
-      this.orders.set(product, undefined);
+      Object.assign(headers, { 'Content-Type': 'application/json' }, idempotencyHeader());
+      this.orders.set(dropOff, undefined);
     }
     let result: Pick<Sample, 'outcome' | 'detail'>;
     try {
       const response = await fetch(`${baseUrl}${path}`, {
         method: probe === 'create' ? 'POST' : 'GET',
         headers,
-        body: probe === 'create' ? JSON.stringify(this.target.newOrder(product)) : undefined,
+        body: order === undefined ? undefined : JSON.stringify(order),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       const answer: Answer = {
@@ -130,7 +140,7 @@ export class Traffic {
         text: await response.text(),
       };
       result = classify(probe, answer, orderId);
-      if (probe === 'create' && result.outcome === 'ok') this.orders.set(product, String(json(answer)['orderId']));
+      if (probe === 'create' && result.outcome === 'ok') this.orders.set(dropOff, String(json(answer)['orderId']));
     } catch (error) {
       result = networkFailure(error, this.target.tunnel);
     }
@@ -145,20 +155,20 @@ export function networkFailure(error: unknown, tunnel: boolean): Pick<Sample, 'o
   return { outcome: tunnel ? 'tunnel' : 'error', detail: cause?.code ?? 'network' };
 }
 
-/** Compares what was sent with what the API lists. listed: product and id of each order of the run. */
-export function reconcile(sent: ReadonlyMap<string, string | undefined>, listed: readonly { productId: string; orderId: string }[]): Reconciliation {
+/** Compares what was sent with what the API lists. listed: point and id of each order of the run. */
+export function reconcile(sent: ReadonlyMap<string, string | undefined>, listed: readonly { dropOff: string; orderId: string }[]): Reconciliation {
   const found = new Map<string, string[]>();
-  for (const { productId, orderId } of listed) found.set(productId, [...(found.get(productId) ?? []), orderId]);
+  for (const { dropOff, orderId } of listed) found.set(dropOff, [...(found.get(dropOff) ?? []), orderId]);
   const result: Reconciliation = { accepted: 0, lost: [], duplicated: [], ambiguousCreated: 0, ambiguousAbsent: 0 };
-  for (const [product, id] of sent) {
-    const ids = found.get(product) ?? [];
-    if (ids.length > 1 || (id !== undefined && ids.length === 1 && ids[0] !== id)) result.duplicated.push(product);
+  for (const [dropOff, id] of sent) {
+    const ids = found.get(dropOff) ?? [];
+    if (ids.length > 1 || (id !== undefined && ids.length === 1 && ids[0] !== id)) result.duplicated.push(dropOff);
     if (id === undefined) {
       if (ids.length > 0) result.ambiguousCreated += 1;
       else result.ambiguousAbsent += 1;
     } else {
       result.accepted += 1;
-      if (ids.length === 0) result.lost.push(product);
+      if (ids.length === 0) result.lost.push(dropOff);
     }
   }
   return result;

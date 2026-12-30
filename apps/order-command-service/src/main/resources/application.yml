@@ -100,6 +100,15 @@ fleet:
     # Of each attempt; there are two at most
     deadline: 1s
 
+# gRPC client of catalog-service (prices, delivery fee and place of the store of a new order). Not part of the
+# readiness: without it only the new orders wait or answer 503.
+catalog:
+  grpc:
+    target: ${CATALOG_GRPC_TARGET:dns:///localhost:9091}
+    # Of each attempt; there are two at most. catalog-service may need 2.5 s: 2 s of a slow Strapi, when it has no
+    # copy, and 250 ms for each of two commands of Redis
+    deadline: 3s
+
 outbox:
   relay:
     enabled: true

@@ -210,7 +210,7 @@ Un cliente compra en varias tiendas, así que **`CUSTOMER` no pertenece a un ten
 - Al cancelar, el motor de despacho recibe el tenant **del pedido**, no el de quien llama.
 - Kong no cambia: ya borraba el `X-Tenant-Id` del cliente y solo lo escribe si existe la claim.
 - **Usuarios semilla:** `demo-customer` queda sin tenant. `bootstrap.sh` se lo quita si ya lo tenía, sin tocar su contraseña. Se agregan `demo-owner-vecino` y `demo-owner-cuchara`, dueños de las otras dos tiendas del catálogo, cuyos tenants siembra `auth-tenant-service` con los ids de `stores.json`. El emisor de Compose tiene los mismos usuarios y, además, `demo-customer-2`, que solo existe ahí.
-- **Hueco hasta BM-58:** `order-command-service` trata un tenant desconocido como activo, así que acepta un `tenantId` inventado. BM-58 lo cierra al consultar el catálogo.
+- **Tienda inventada:** `order-command-service` trata un tenant desconocido como activo, pero desde BM-58 el pedido necesita que la tienda esté en el catálogo; si no, responde 404 ([ADR-017](ADR-017-flujo-de-compra.md#implementación-bm-58)).
 
 ## Alternativas consideradas
 

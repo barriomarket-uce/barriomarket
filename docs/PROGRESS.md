@@ -14,11 +14,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-57-multi-store-customers` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-58-server-priced-orders` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-57 (compra en varias tiendas), probado en Compose, sin AWS. Sigue BM-58 (pedido calculado por el servidor). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55) y BM-56 (`catalog-service`, PR #56) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-58 (pedido calculado por el servidor), probado en Compose, sin AWS. Sigue BM-59 (pantallas con varias tiendas). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56) y BM-57 (compra en varias tiendas, PR #57) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-29
+- **Última Actualización:** 2026-12-30
 
 ### Decisiones pendientes
 
@@ -987,6 +987,32 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Obligatorio en BM-58:** rechazar una tienda que no existe. Hoy un tenant desconocido se trata como activo, así que un cliente puede enviar un `tenantId` inventado. Se cierra al consultar el catálogo.
   - **Para BM-59:** la lista de pedidos de la web debe mostrar el nombre de cada tienda, a partir del `tenantId`.
   - **Límite conocido:** un dueño o empleado que además sea cliente no lista sus compras en otras tiendas, aunque puede abrirlas. Hoy no existe ese usuario; se decide si algún día la API permite tener los dos roles.
+- 2026-12-30: **El servidor calcula el pedido** (`feat/BM-58-server-priced-orders`, BM-58). BM-57 está en `qa` (PR #57). Probado en Compose, sin AWS. No se marca ningún REQ.
+  - **Regla:** el cliente envía tienda, SKU, cantidades y dirección. Nombre, precio, envío y recogida salen del catálogo por gRPC. Cada rechazo tiene un `code`, y `Idempotency-Key` es obligatoria. Detalle en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-58).
+  - **Cierra** lo obligatorio que dejó BM-57: una tienda que no está en el catálogo responde 404.
+  - **Contratos:** cambian el cuerpo y las cabeceras de `POST /api/v1/orders`. `catalog.proto`, los eventos y el gRPC de despacho no cambian. Migración `V4`: dos columnas en `orders`.
+  - **Tiendas de prueba:** cuatro, solo con `docker-compose.e2e.yml`, que usa el proyecto `barriomarket-e2e`. No están en el seed ni en el Compose normal.
+  - **Pruebas:** E2E de servicios, 22 casos; E2E de la web, sin fallos; 52 de integración de `order-command-service`; `smoke.js` completo y versiones cortas de `prod-load.js` y `hpa-load.js` por Kong.
+  - **Despacho, medido en local** (200 repartidores; límite de p99 < 1 s; pila limpia, salvo la marcada):
+
+    | Corrida | Asignados | p99 de despacho | p95 del retraso de la proyección |
+    |---|---|---|---|
+    | `qa` 1 | 181 de 181 | 0,260 s | 91 ms |
+    | `qa` 2 (pila ya usada) | 180 de 180 | **1,778 s** | 122 ms |
+    | `qa` 3 | 181 de 181 | **2,048 s** | 95 ms |
+    | `qa` 4 | 181 de 181 | 0,068 s | 48 ms |
+    | rama 1 | 180 de 180 | **1,420 s** | 143 ms |
+    | rama 2 | 181 de 181 | **1,897 s** | 85 ms |
+    | rama 3 | 180 de 180 | 0,073 s | 49 ms |
+
+    El límite falla a veces en este equipo, también en `qa`, donde la recogida es al azar. En las corridas con detalle hay pausas sueltas de 2 a 4 s y el resto va normal. No se encontró su causa.
+  - **Load Tests en CI, sobre la rama** (run 52724273754, primer intento): 181 de 181 asignados, p99 de despacho de 0,189 s y p95 del retraso de la proyección de 165 ms. En `qa` (`f2bcff1`, run 52681627485, segundo intento): 180 de 180, 0,137 s y 79 ms. Las dos cumplen. E2E Tests sobre la rama (run 52724269337) pasa: 22 casos de servicios y 141 de la web.
+  - **Ráfaga** (75 repartidores que aceptan y 15 que rechazan): con la pila limpia, p99 de 0,197 s en `qa` y 0,277 s en la rama, y 150 de 150 asignados en las dos. En `qa` con la pila ya usada, 2,470 s. Con la recogida fija hay más ofertas rechazadas (305 contra 55), porque los mismos repartidores quedan siempre cerca de la tienda.
+  - **Build:** Maven sale de la caché compartida entre imágenes. En `f2bcff1`, Load Tests falló al primer intento por eso (`bin/mvn: not found`) y pasó al segundo. La carrera no apareció sola en 5 intentos en local; se forzó con una copia lenta, falla antes del arreglo y pasa después.
+  - **Functional Tests** también falló al primer intento en `f2bcff1` y pasó al segundo: el contenedor de Kafka de prueba dio "Text file busy". No se toca.
+  - **Functional Tests en el PR** falló una vez (run 52719600772, 92 de 93): `UnfinishedStubbingException` en `TenantEventsConsumerIT`. El consumidor seguía leyendo eventos de otras clases y llamaba al spy mientras la prueba lo preparaba. Ahora la prueba detiene el contenedor, prepara el spy y lo arranca. El mismo choque era posible en `FleetEventsConsumerIT` y en `ProjectionConsumerIT` de `order-query-service`, y se corrigió igual. En `AtomicityIT` no: nada llama a su spy desde otro hilo. Las tres pasan 10 veces seguidas.
+  - **Sin probar:** `pod-recovery.sh` y los demás scripts que actúan sobre un clúster, y un escaneo ZAP nuevo.
+  - **Para BM-59:** la web sigue con su catálogo de demostración; el total que muestra después de comprar ya es el del servidor.
 
 ---
 

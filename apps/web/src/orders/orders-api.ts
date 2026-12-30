@@ -1,15 +1,12 @@
 import type { ApiClient } from '../api/api-client';
 import type { GeoPoint } from '../shop/catalog';
-import { type Cents, toAmount } from '../shop/money';
-import { InvalidOrderError, type Order, type OrderLine, parseOrder, parseOrderId } from './order';
+import { InvalidOrderError, type Order, parseOrder, parseOrderId } from './order';
 
 const WRITE_TIMEOUT_MS = 15_000;
 const READ_TIMEOUT_MS = 10_000;
 
 export interface NewOrder {
-  lines: OrderLine[];
-  deliveryFee: Cents;
-  pickup: GeoPoint;
+  lines: { productId: string; quantity: number }[];
   street: string;
   /** Empty when the user wrote none */
   reference: string;
@@ -36,16 +33,20 @@ export interface OrderFilter {
 export class OrdersApi {
   constructor(private readonly api: Pick<ApiClient, 'request'>) {}
 
-  /** tenantId: the store that receives it. Gives the id of the order, or undefined if it was created but the answer cannot be read. */
-  async create(tenantId: string, order: NewOrder): Promise<string | undefined> {
-    const response = await this.post('/api/v1/orders', {
-      tenantId,
-      lines: order.lines.map(({ productId, name, quantity, unitPrice }) => ({ productId, name, quantity, unitPrice: toAmount(unitPrice) })),
-      deliveryFee: toAmount(order.deliveryFee),
-      discount: 0,
-      pickup: order.pickup,
-      deliveryAddress: { street: order.street, ...(order.reference && { reference: order.reference }), ...order.dropoff },
-    });
+  /**
+   * tenantId: the store that receives it. key: the same one repeats the request, and never creates a second order.
+   * Gives the id of the order, or undefined if it was created but the answer cannot be read.
+   */
+  async create(tenantId: string, order: NewOrder, key: string): Promise<string | undefined> {
+    const response = await this.post(
+      '/api/v1/orders',
+      {
+        tenantId,
+        lines: order.lines.map(({ productId, quantity }) => ({ productId, quantity })),
+        deliveryAddress: { street: order.street, ...(order.reference && { reference: order.reference }), ...order.dropoff },
+      },
+      { 'Idempotency-Key': key },
+    );
     const body = (await response.json().catch(() => undefined)) as { orderId?: unknown } | undefined;
     return parseOrderId(typeof body?.orderId === 'string' ? body.orderId : null);
   }
@@ -91,10 +92,10 @@ export class OrdersApi {
     };
   }
 
-  private post(path: string, body?: unknown): Promise<Response> {
+  private post(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
     return this.api.request(path, {
       method: 'POST',
-      ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      ...(body !== undefined && { headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
     });
   }

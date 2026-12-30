@@ -17,7 +17,7 @@
 // How responses are classified (the REQ-08 PROD limit is < 0.1 % errors, about 6 of 6,000):
 //   - Only the requests of the scenarios carry the tag phase:load, and the thresholds use the
 //     tagged submetrics. Cognito sign-in and the setup (read pool and its polling) are tagged
-//     phase:setup and never count.
+//     phase:setup and never count. Neither does the wait for the catalog, which prices the orders.
 //   - No 404 is expected: the read model is eventually consistent, so setup() creates the read
 //     pool and polls each order until order-query-service returns 200 before the load starts;
 //     reads by id only use that pool. A listing never answers 404. The owner acts on orders of
@@ -36,11 +36,11 @@
 //   (only for a local gateway),
 //   PROD_LOAD_CUSTOMER_USERNAME / PROD_LOAD_CUSTOMER_PASSWORD, PROD_LOAD_OWNER_USERNAME /
 //   PROD_LOAD_OWNER_PASSWORD, SCALE (1; 0.2 in QA), DURATION (2m), POOL_SIZE (20), RUN_ID (random),
-//   K6_SUMMARY_PATH (prod-load-summary.json, relative to the working directory).
+//   CATALOG_WAIT_S (120), K6_SUMMARY_PATH (prod-load-summary.json, relative to the working directory).
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
-import { headers, metricValue, orderBody, signIn, tenantOf, thresholdsPassed } from './lib/gateway.js';
+import { headers, metricValue, newOrderHeaders, orderBody, signIn, tenantOf, thresholdsPassed, waitForCatalog } from './lib/gateway.js';
 import { isUnmeasured, proxyLatencyMs } from './lib/kong-latency.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
@@ -103,7 +103,7 @@ export const options = {
     kong_proxy_latency_unmeasured: ['count==0'],
   },
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
-  setupTimeout: '120s',
+  setupTimeout: '240s',
 };
 
 /**
@@ -127,12 +127,13 @@ export function setup() {
   const customer = signIn('PROD_LOAD_CUSTOMER_USERNAME', 'PROD_LOAD_CUSTOMER_PASSWORD').access;
   const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access;
   const tenantId = tenantOf(owner);
+  waitForCatalog(BASE_URL, customer, tenantId);
   const setupTags = (name) => ({ name, phase: 'setup' });
 
   const pool = [];
   for (let i = 0; i < POOL_SIZE; i += 1) {
     const created = http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), {
-      headers: headers(customer, true),
+      headers: newOrderHeaders(customer),
       tags: setupTags('pool-create'),
     });
     if (created.status !== 201) fail(`read pool: create returned ${created.status}`);
@@ -181,14 +182,14 @@ export function list({ customer, owner }) {
 
 export function create({ customer, tenantId }) {
   const response = observe(
-    http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), { headers: headers(customer, true), tags: { name: 'create' } }),
+    http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), { headers: newOrderHeaders(customer), tags: { name: 'create' } }),
   );
   check(response, { 'create -> 201': (r) => r.status === 201 });
 }
 
 export function flow({ customer, owner, tenantId }) {
   const created = observe(
-    http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), { headers: headers(customer, true), tags: { name: 'flow-create' } }),
+    http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), { headers: newOrderHeaders(customer), tags: { name: 'flow-create' } }),
   );
   if (!check(created, { 'flow create -> 201': (r) => r.status === 201 })) {
     flowsFailed.add(1);

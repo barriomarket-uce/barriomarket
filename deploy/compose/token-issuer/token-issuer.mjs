@@ -28,6 +28,18 @@ export function tenantsOf(stores, demoTenantId) {
   return Object.fromEntries(stores.map(({ slug, tenantId }) => [slug, tenantId ?? demoTenantId]));
 }
 
+/** An owner and a member of the staff of each test store: owner-<slug> and staff-<slug>. */
+export function usersOfTestStores(stores) {
+  return Object.fromEntries(
+    stores.flatMap(({ slug }, index) => [
+      [`owner-${slug}`, { sub: testSub(index * 2 + 1), group: 'TENANT_OWNER', store: slug }],
+      [`staff-${slug}`, { sub: testSub(index * 2 + 2), group: 'TENANT_STAFF', store: slug }],
+    ]),
+  );
+}
+
+const testSub = (number) => `20000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
+
 const TARGET = 'AWSCognitoIdentityProviderService.';
 const MAX_BODY = 16 * 1024;
 
@@ -40,8 +52,8 @@ class CognitoError extends Error {
 
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-export function createIssuer({ issuer, clientId, tenants, password, ttlSeconds = 3600 }) {
-  for (const [name, { store }] of Object.entries(USERS)) {
+export function createIssuer({ issuer, clientId, tenants, password, ttlSeconds = 3600, users = USERS }) {
+  for (const [name, { store }] of Object.entries(users)) {
     if (store && !tenants[store]) throw new Error(`No tenant for ${name}: the store ${store} is not in the catalogue`);
   }
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -53,7 +65,7 @@ export function createIssuer({ issuer, clientId, tenants, password, ttlSeconds =
   }
 
   function tokens({ username, originJti, authTime }) {
-    const { sub, group, store } = USERS[username];
+    const { sub, group, store } = users[username];
     // Like the pre-token-generation Lambda: without a tenant there is no claim
     const tenant = (claim) => (store ? { [claim]: tenants[store] } : {});
     const now = Math.floor(Date.now() / 1000);
@@ -90,10 +102,10 @@ export function createIssuer({ issuer, clientId, tenants, password, ttlSeconds =
       if (AuthFlow === 'USER_PASSWORD_AUTH') {
         const username = String(AuthParameters.USERNAME ?? '').toLowerCase();
         // The same answer for an unknown user (prevent_user_existence_errors of the pool)
-        if (!Object.hasOwn(USERS, username) || AuthParameters.PASSWORD !== password) {
+        if (!Object.hasOwn(users, username) || AuthParameters.PASSWORD !== password) {
           throw new CognitoError('NotAuthorizedException', 'Incorrect username or password.');
         }
-        if (USERS[username].mfa) {
+        if (users[username].mfa) {
           return { ChallengeName: 'SOFTWARE_TOKEN_MFA', ChallengeParameters: { USER_ID_FOR_SRP: username }, Session: randomUUID() };
         }
         const session = { username, originJti: randomUUID(), authTime: Math.floor(Date.now() / 1000) };
@@ -162,14 +174,19 @@ export function createIssuer({ issuer, clientId, tenants, password, ttlSeconds =
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { TOKEN_ISSUER, API_CLIENT_ID, DEMO_TENANT_ID, DEMO_PASSWORD, TOKEN_TTL_SECONDS, PUBLIC_KEY_FILE, STORES_FILE } = process.env;
+  const { TOKEN_ISSUER, API_CLIENT_ID, DEMO_TENANT_ID, DEMO_PASSWORD, TOKEN_TTL_SECONDS, PUBLIC_KEY_FILE, STORES_FILE, TEST_STORES_FILE } =
+    process.env;
   for (const [name, value] of Object.entries({ TOKEN_ISSUER, API_CLIENT_ID, DEMO_TENANT_ID, DEMO_PASSWORD, PUBLIC_KEY_FILE, STORES_FILE })) {
     if (!value) throw new Error(`${name} is required`);
   }
+  const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+  // Only docker-compose.e2e.yml sets it
+  const testStores = TEST_STORES_FILE ? read(TEST_STORES_FILE) : [];
   const { server, publicKeyPem } = createIssuer({
     issuer: TOKEN_ISSUER,
     clientId: API_CLIENT_ID,
-    tenants: tenantsOf(JSON.parse(readFileSync(STORES_FILE, 'utf8')), DEMO_TENANT_ID),
+    tenants: tenantsOf([...read(STORES_FILE), ...testStores], DEMO_TENANT_ID),
+    users: { ...USERS, ...usersOfTestStores(testStores) },
     password: DEMO_PASSWORD,
     ttlSeconds: Number(TOKEN_TTL_SECONDS || 3600),
   });

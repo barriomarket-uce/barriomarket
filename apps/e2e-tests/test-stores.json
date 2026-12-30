@@ -1,0 +1,158 @@
+[
+  {
+    "slug": "e2e-reuse",
+    "tenantId": "e2e00000-0000-4000-8000-000000000001",
+    "name": "Tienda de prueba: un repartidor",
+    "description": "En el centro de reuse-area.json.",
+    "neighbourhood": "Quito",
+    "location": { "lat": -0.28, "lon": -78.54 },
+    "deliveryFee": 1.25,
+    "schedule": {
+      "monday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "tuesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "wednesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "thursday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "friday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "saturday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "sunday": [{ "opensAt": "00:00", "closesAt": "24:00" }]
+    },
+    "categories": [
+      {
+        "name": "Panes",
+        "products": [
+          {
+            "sku": "SKU-E2E-REUSE-PAN",
+            "name": "Pan de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 1.5,
+            "photo": "roll"
+          },
+          {
+            "sku": "SKU-E2E-REUSE-TORTA",
+            "name": "Torta de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 4.75,
+            "photo": "cake"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "e2e-tracking",
+    "tenantId": "e2e00000-0000-4000-8000-000000000002",
+    "name": "Tienda de prueba: seguimiento",
+    "description": "En el centro de tracking-area.json.",
+    "neighbourhood": "Quito",
+    "location": { "lat": -0.05, "lon": -78.44 },
+    "deliveryFee": 1.25,
+    "schedule": {
+      "monday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "tuesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "wednesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "thursday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "friday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "saturday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "sunday": [{ "opensAt": "00:00", "closesAt": "24:00" }]
+    },
+    "categories": [
+      {
+        "name": "Panes",
+        "products": [
+          {
+            "sku": "SKU-E2E-TRACKING-PAN",
+            "name": "Pan de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 1.5,
+            "photo": "roll"
+          },
+          {
+            "sku": "SKU-E2E-TRACKING-TORTA",
+            "name": "Torta de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 4.75,
+            "photo": "cake"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "e2e-no-couriers",
+    "tenantId": "e2e00000-0000-4000-8000-000000000003",
+    "name": "Tienda de prueba: sin repartidores",
+    "description": "Lejos de todos los repartidores simulados.",
+    "neighbourhood": "Quito",
+    "location": { "lat": -0.1, "lon": -78.55 },
+    "deliveryFee": 1.25,
+    "schedule": {
+      "monday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "tuesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "wednesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "thursday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "friday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "saturday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "sunday": [{ "opensAt": "00:00", "closesAt": "24:00" }]
+    },
+    "categories": [
+      {
+        "name": "Panes",
+        "products": [
+          {
+            "sku": "SKU-E2E-NO-COURIERS-PAN",
+            "name": "Pan de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 1.5,
+            "photo": "roll"
+          },
+          {
+            "sku": "SKU-E2E-NO-COURIERS-TORTA",
+            "name": "Torta de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 4.75,
+            "photo": "cake"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "e2e-closed",
+    "tenantId": "e2e00000-0000-4000-8000-000000000004",
+    "name": "Tienda de prueba: siempre cerrada",
+    "description": "Sin horario ningún día.",
+    "neighbourhood": "Quito",
+    "location": { "lat": -0.18, "lon": -78.47 },
+    "deliveryFee": 1.25,
+    "schedule": {
+      "monday": [],
+      "tuesday": [],
+      "wednesday": [],
+      "thursday": [],
+      "friday": [],
+      "saturday": [],
+      "sunday": []
+    },
+    "categories": [
+      {
+        "name": "Panes",
+        "products": [
+          {
+            "sku": "SKU-E2E-CLOSED-PAN",
+            "name": "Pan de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 1.5,
+            "photo": "roll"
+          },
+          {
+            "sku": "SKU-E2E-CLOSED-TORTA",
+            "name": "Torta de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 4.75,
+            "photo": "cake"
+          }
+        ]
+      }
+    ]
+  }
+]

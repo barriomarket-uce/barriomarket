@@ -10,6 +10,7 @@ describe('loadConfig', () => {
       orderQueryBaseUrl: DEFAULTS.ORDER_QUERY_BASE_URL,
       tenantsBaseUrl: DEFAULTS.TENANTS_BASE_URL,
       trackingBaseUrl: DEFAULTS.TRACKING_BASE_URL,
+      catalogBaseUrl: DEFAULTS.CATALOG_BASE_URL,
       kafkaBrokers: ['localhost:29092'],
       schemaRegistryUrl: DEFAULTS.SCHEMA_REGISTRY_URL,
       fleetMetricsUrl: DEFAULTS.FLEET_METRICS_URL,

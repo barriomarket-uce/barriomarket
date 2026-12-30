@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, TRACKING_AREA, TRACKING_COURIER_ID } from '../src/lib/config.js';
 import { randomPoint } from '../src/lib/geo.js';
 import { customer, newOrderRequest, OrderClient, staff } from '../src/lib/order-client.js';
 import { OrderQueryClient, pollUntil } from '../src/lib/order-query-client.js';
+import { TRACKING_STORE } from '../src/lib/stores.js';
 import { liveLatencies, TRACKING_SUBPROTOCOL, TrackingClient, type TrackingSession } from '../src/lib/tracking-client.js';
 
 // HU-02: the live position, from the telemetry of courier-sim over MQTT to the WebSocket of the client.
@@ -42,13 +42,12 @@ beforeAll(async () => {
 
 describe('HU-02 live tracking', () => {
   it('(j) shows the courier live and then the route, to the customer and the store and to nobody else', { timeout: 90_000 }, async () => {
-    const tenantId = randomUUID();
+    const { tenantId } = TRACKING_STORE;
     const orders = new OrderClient(config.orderBaseUrl, tenantId);
     const reads = new OrderQueryClient(config.orderQueryBaseUrl, tenantId);
     const tracking = new TrackingClient(config.trackingBaseUrl, tenantId);
 
-    const center = { lat: TRACKING_AREA.centerLat, lon: TRACKING_AREA.centerLon };
-    const created = await orders.create(newOrderRequest(center, randomPoint(TRACKING_AREA)));
+    const created = await orders.create(newOrderRequest(randomPoint(TRACKING_AREA), TRACKING_STORE));
     expect(created.status, 'POST /api/v1/orders').toBe(201);
     const orderId = created.body?.orderId ?? '';
 

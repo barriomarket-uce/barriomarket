@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DISPATCH_AREA, loadConfig, REUSE_AREA, REUSE_COURIER_ID, type DispatchArea } from '../src/lib/config.js';
+import { DISPATCH_AREA, loadConfig, REUSE_AREA, REUSE_COURIER_ID } from '../src/lib/config.js';
 import { CourierStateReader } from '../src/lib/courier-state.js';
 import { EventCollector, type CollectedEvent } from '../src/lib/event-collector.js';
 import { randomPoint } from '../src/lib/geo.js';
 import { customer, newOrderRequest, OrderClient, owner, type OrderStep } from '../src/lib/order-client.js';
 import { OrderQueryClient, type OrderView } from '../src/lib/order-query-client.js';
+import { LA_ESPIGA, REUSE_STORE, type Store } from '../src/lib/stores.js';
 
 // HU-01 end to end across order-command-service, Kafka + Apicurio, fleet-dispatch-engine and
 // order-query-service, with courier-sim answering the offers and driving each trip up to the delivery.
-// A second courier-sim runs the only courier of the reuse area, for cases (h) and (i). Preconditions in README.md.
+// The orders are of La Espiga, and the ones of (h) and (i) of e2e-reuse, where a second courier-sim runs the only
+// courier. Preconditions in README.md.
 
 const ORDER_EVENTS = 'order-events';
 const ORDER_READY = 'order-ready-topic';
@@ -32,17 +34,18 @@ const TRIP_PROGRESS = ['OrderInTransit', 'OrderDelivered'];
 const config = loadConfig();
 
 let collector: EventCollector;
-let tenantId: string;
-let orders: OrderClient;
-let reads: OrderQueryClient;
+const orders = new OrderClient(config.orderBaseUrl, LA_ESPIGA.tenantId);
+const reads = new OrderQueryClient(config.orderQueryBaseUrl, LA_ESPIGA.tenantId);
+const reuseOrders = new OrderClient(config.orderBaseUrl, REUSE_STORE.tenantId);
 
 function ofType(events: CollectedEvent[], type: string): CollectedEvent[] {
   return events.filter((event) => event.eventType === type);
 }
 
-async function createOrder(area: DispatchArea = DISPATCH_AREA): Promise<string> {
-  const center = { lat: area.centerLat, lon: area.centerLon };
-  const created = await orders.create(newOrderRequest(center, randomPoint(area)));
+const isReuse = (store: Store) => store.tenantId === REUSE_STORE.tenantId;
+
+async function createOrder(store: Store = LA_ESPIGA): Promise<string> {
+  const created = await orders.create(newOrderRequest(randomPoint(isReuse(store) ? REUSE_AREA : DISPATCH_AREA), store));
   expect(created.status, 'POST /api/v1/orders').toBe(201);
   const orderId = created.body?.orderId;
   if (!orderId) throw new Error('POST /api/v1/orders returned no orderId');
@@ -50,8 +53,12 @@ async function createOrder(area: DispatchArea = DISPATCH_AREA): Promise<string> 
 }
 
 async function advance(orderId: string, ...steps: OrderStep[]): Promise<void> {
+  await advanceAs(orders, orderId, ...steps);
+}
+
+async function advanceAs(store: OrderClient, orderId: string, ...steps: OrderStep[]): Promise<void> {
   for (const step of steps) {
-    const response = await orders.step(orderId, step);
+    const response = await store.step(orderId, step);
     expect(response.status, `POST ${step}`).toBe(204);
   }
 }
@@ -65,9 +72,9 @@ async function waitForOrderEvent(orderId: string, topic: string, type: string): 
 }
 
 /** Takes a new order from CREATED to DELIVERED and returns what the customer reads at the end. */
-async function deliverOrder(area?: DispatchArea): Promise<OrderView> {
-  const orderId = await createOrder(area);
-  await advance(orderId, 'payment-confirmation', 'acceptance', 'ready');
+async function deliverOrder(store: Store = LA_ESPIGA): Promise<OrderView> {
+  const orderId = await createOrder(store);
+  await advanceAs(isReuse(store) ? reuseOrders : orders, orderId, 'payment-confirmation', 'acceptance', 'ready');
   const view = await reads.waitFor(orderId, customer(), (order) => order.status === 'DELIVERED', DELIVERY_TIMEOUT_MS);
   expect(view.status, 'GET /api/v1/orders/{id} as the customer').toBe(200);
   expect(view.body?.status).toBe('DELIVERED');
@@ -87,10 +94,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  // A new tenant per case: no case depends on data written by another one.
-  tenantId = randomUUID();
-  orders = new OrderClient(config.orderBaseUrl, tenantId);
-  reads = new OrderQueryClient(config.orderQueryBaseUrl, tenantId);
+  // Every case follows its own orders by id: no case depends on data written by another one.
   collector = await EventCollector.start({
     brokers: config.kafkaBrokers,
     schemaRegistryUrl: config.schemaRegistryUrl,
@@ -154,8 +158,8 @@ describe('HU-01 order to courier assignment', () => {
     expect(new Set(versions).size).toBe(versions.length);
 
     for (const event of [...lifecycle, ready, assigned]) {
-      expect(event.key, `${event.eventType} key`).toBe(tenantId);
-      expect(event.value['tenantId']).toBe(tenantId);
+      expect(event.key, `${event.eventType} key`).toBe(LA_ESPIGA.tenantId);
+      expect(event.value['tenantId']).toBe(LA_ESPIGA.tenantId);
       // BM-31: orderId follows the life cycle of the order in every event of both services.
       expect(event.headers['orderId'], `${event.eventType} orderId header`).toBe(orderId);
     }
@@ -174,7 +178,7 @@ describe('HU-01 order to courier assignment', () => {
     expect(cancellation.status, 'POST cancellation').toBe(204);
 
     const cancelled = await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderCancelled');
-    expect(cancelled.key).toBe(tenantId);
+    expect(cancelled.key).toBe(LA_ESPIGA.tenantId);
 
     const ready = await orders.step(orderId, 'ready');
     expect(ready.status).toBe(409);
@@ -222,7 +226,7 @@ describe('HU-01 order to courier assignment', () => {
     expect(rejection.status, 'POST rejection as TENANT_STAFF').toBe(204);
 
     const rejected = await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderRejected');
-    expect(rejected.key).toBe(tenantId);
+    expect(rejected.key).toBe(LA_ESPIGA.tenantId);
     expect(rejected.value['reason']).toBe(reason);
     expect(Number(rejected.value['orderVersion'])).toBe(2);
     expect(rejected.headers['orderId']).toBe(orderId);
@@ -268,7 +272,7 @@ describe('HU-01 order to courier assignment', () => {
       expect(event.value['courierId'], `${event.eventType} courierId`).toBe(order.courierId);
     }
     for (const event of [assigned, started, completed, inTransit, delivered]) {
-      expect(event.key, `${event.eventType} key`).toBe(tenantId);
+      expect(event.key, `${event.eventType} key`).toBe(LA_ESPIGA.tenantId);
       expect(event.headers['orderId'], `${event.eventType} orderId header`).toBe(order.orderId);
       expect(event.headers['correlationId'], `${event.eventType} correlationId`).toBe(ready.headers['correlationId']);
     }
@@ -282,8 +286,8 @@ describe('HU-01 order to courier assignment', () => {
 
   it('(h) gives another trip to the courier that delivered the previous one', async () => {
     // The second order is created once the first one reads DELIVERED: by then the courier is free.
-    const first = await deliverOrder(REUSE_AREA);
-    const second = await deliverOrder(REUSE_AREA);
+    const first = await deliverOrder(REUSE_STORE);
+    const second = await deliverOrder(REUSE_STORE);
 
     expect(first.courierId).toBe(REUSE_COURIER_ID);
     expect(second.courierId).toBe(REUSE_COURIER_ID);
@@ -299,13 +303,13 @@ describe('HU-01 order to courier assignment', () => {
   it('(i) frees the courier when the owner cancels an assigned order', async () => {
     const couriers = await CourierStateReader.connect(config.redisUrl);
     try {
-      const orderId = await createOrder(REUSE_AREA);
-      await advance(orderId, 'payment-confirmation', 'acceptance', 'ready');
+      const orderId = await createOrder(REUSE_STORE);
+      await advanceAs(reuseOrders, orderId, 'payment-confirmation', 'acceptance', 'ready');
       const assigned = await waitForOrderEvent(orderId, FLEET_EVENTS, 'CourierAssigned');
       expect(assigned.value['courierId']).toBe(REUSE_COURIER_ID);
 
       // At once, without waiting for the read model: the courier picks the order up after one leg.
-      const cancellation = await orders.cancel(orderId, 'E2E: the store closes early', owner());
+      const cancellation = await reuseOrders.cancel(orderId, 'E2E: the store closes early', owner());
       expect(cancellation.status, 'POST cancellation as TENANT_OWNER').toBe(204);
 
       // The cancellation itself frees the courier. It is read before the first leg ends, because the
@@ -324,7 +328,7 @@ describe('HU-01 order to courier assignment', () => {
       const lateReportsHandled = Number(assigned.value['occurredAt']) + 2 * LEG_MS + LATE_REPORTS_MS;
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, lateReportsHandled - Date.now())));
 
-      const second = await deliverOrder(REUSE_AREA);
+      const second = await deliverOrder(REUSE_STORE);
       expect(second.courierId).toBe(REUSE_COURIER_ID);
       expect(second.tripId).toBeTruthy();
       expect(second.tripId).not.toBe(assigned.value['tripId']);

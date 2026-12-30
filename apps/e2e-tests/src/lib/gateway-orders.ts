@@ -1,7 +1,8 @@
 // Orders of the demo tenant through Kong, for the scripts that measure a cluster.
 import { required } from './gateway-session.js';
 import type { GeoPoint } from './geo.js';
-import { newOrderRequest } from './order-client.js';
+import { idempotencyHeader, newOrderRequest } from './order-client.js';
+import { LA_ESPIGA } from './stores.js';
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -10,16 +11,14 @@ export interface Tokens {
   owner: string;
 }
 
-/** Body of an order in a store with one line, whose product tells the orders of a run apart. */
-export function orderOf(tenantId: string, productId: string, pickup: GeoPoint, dropOff: GeoPoint): unknown {
-  return { tenantId, ...newOrderRequest(pickup, dropOff), lines: [{ productId, name: 'Seco de pollo', unitPrice: 4.5, quantity: 1 }] };
-}
+/** Body of an order in La Espiga, the store of the demo tenant, whose id changes with each lab. */
+export const orderOf = (tenantId: string, dropOff: GeoPoint): unknown => newOrderRequest(dropOff, { ...LA_ESPIGA, tenantId });
 
 /** One request of the preparation: any answer other than the expected one ends the run. */
-export async function call(path: string, token: string, expected: number, body?: unknown): Promise<Record<string, unknown>> {
+export async function call(path: string, token: string, expected: number, body?: unknown, headers = {}): Promise<Record<string, unknown>> {
   const response = await fetch(`${required('BASE_URL')}${path}`, {
     method: expected === 200 ? 'GET' : 'POST',
-    headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -27,9 +26,14 @@ export async function call(path: string, token: string, expected: number, body?:
   return text === '' ? {} : (JSON.parse(text) as Record<string, unknown>);
 }
 
+/** Creates an order and gives its id. */
+export async function createdOrder(token: string, body: unknown): Promise<string> {
+  return String((await call('/api/v1/orders', token, 201, body, idempotencyHeader()))['orderId']);
+}
+
 /** Creates an order, pays it and accepts it: it only needs to be marked as ready. */
 export async function acceptedOrder(tokens: Tokens, body: unknown): Promise<string> {
-  const id = String((await call('/api/v1/orders', tokens.customer, 201, body))['orderId']);
+  const id = await createdOrder(tokens.customer, body);
   for (const step of ['payment-confirmation', 'acceptance']) await call(`/api/v1/orders/${id}/${step}`, tokens.owner, 204);
   return id;
 }

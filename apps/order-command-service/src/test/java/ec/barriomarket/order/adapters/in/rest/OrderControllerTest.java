@@ -1,15 +1,20 @@
 package ec.barriomarket.order.adapters.in.rest;
 
+import ec.barriomarket.order.domain.exception.CatalogUnavailableException;
+import ec.barriomarket.order.domain.exception.IdempotencyKeyReusedException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.exception.ProductsUnavailableException;
+import ec.barriomarket.order.domain.exception.StoreClosedException;
+import ec.barriomarket.order.domain.exception.StoreNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
 import ec.barriomarket.order.domain.exception.TripAlreadyStartedException;
 import ec.barriomarket.order.domain.exception.TripCancellationUnavailableException;
 import ec.barriomarket.order.domain.model.Canceller;
-import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.domain.model.RequestedLine;
 import ec.barriomarket.order.domain.model.TripCancellation;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
@@ -65,10 +70,7 @@ class OrderControllerTest {
     private static final String VALID_ORDER = """
             {
               "tenantId": "15af634e-0c92-4945-ae39-30f197739a34",
-              "lines": [{"productId": "SKU-1", "name": "Empanada", "unitPrice": 1.50, "quantity": 4}],
-              "deliveryFee": 1.00,
-              "discount": 0.00,
-              "pickup": {"lat": -0.2105, "lon": -78.4910},
+              "lines": [{"productId": "SKU-1", "quantity": 4}],
               "deliveryAddress": {"street": "Av. Amazonas N24-03", "reference": "Blue door", "lat": -0.1807, "lon": -78.4678}
             }
             """;
@@ -77,13 +79,15 @@ class OrderControllerTest {
     private static final String STORE = "15af634e-0c92-4945-ae39-30f197739a34";
     private static final String TENANT = "tenant-1";
     private static final String USER = "user-1";
+    private static final String KEY = "5b0a4d5e-3c1f-4f57-9a55-0d8b6b8f2a10";
 
     @Autowired
     private MockMvc mvc;
 
     /** Identity headers as Kong sets them from the access token claims. */
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String groups) {
-        return request.header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", groups);
+        return request.header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", groups)
+                .header("Idempotency-Key", KEY);
     }
 
     @MockitoBean
@@ -107,6 +111,7 @@ class OrderControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(header().string("Content-Type", "application/problem+json"))
                 .andExpect(jsonPath("$.title").value("Tenant suspended"))
+                .andExpect(jsonPath("$.code").value("STORE_SUSPENDED"))
                 .andExpect(jsonPath("$.tenantId").value(STORE));
     }
 
@@ -117,7 +122,7 @@ class OrderControllerTest {
 
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
                         .header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER")
-                        .header("X-Correlation-Id", "corr-123"))
+                        .header("X-Correlation-Id", "corr-123").header("Idempotency-Key", KEY))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/api/v1/orders/" + id.value()))
                 .andExpect(header().string("X-Correlation-Id", "corr-123"))
@@ -129,8 +134,8 @@ class OrderControllerTest {
         CreateOrderCommand command = captor.getValue();
         assertThat(command.tenantId()).as("the store of the body").isEqualTo(STORE);
         assertThat(command.customerId()).as("the customer is the caller").isEqualTo(USER);
-        assertThat(command.lines()).singleElement()
-                .satisfies(l -> assertThat(l.unitPrice()).isEqualTo(Money.of("1.50")));
+        assertThat(command.lines()).containsExactly(new RequestedLine("SKU-1", 4));
+        assertThat(command.idempotencyKey()).hasToString(KEY);
         assertThat(command.deliveryAddress().location().lat()).isEqualTo(-0.1807);
     }
 
@@ -139,7 +144,8 @@ class OrderControllerTest {
         when(createOrder.create(any())).thenReturn(OrderId.newId());
 
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
-                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER"))
+                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER")
+                        .header("Idempotency-Key", KEY))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists("X-Correlation-Id"));
     }
@@ -149,16 +155,16 @@ class OrderControllerTest {
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"tenantId": "15af634e-0c92-4945-ae39-30f197739a34",
-                                 "lines": [{"productId": "", "name": "X", "unitPrice": -1, "quantity": 0}],
-                                 "deliveryFee": 1.00, "discount": 0,
-                                 "pickup": {"lat": 120, "lon": 0},
-                                 "deliveryAddress": {"street": "S", "lat": 0, "lon": 0}}
+                                 "lines": [{"productId": "", "quantity": 0},
+                                           {"productId": "SKU-2", "quantity": 21}],
+                                 "deliveryAddress": {"street": "S", "lat": 120, "lon": 0}}
                                 """)
                         .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER"))
                 .andExpect(status().isBadRequest())
                 .andExpect(header().string("Content-Type", "application/problem+json"))
                 .andExpect(jsonPath("$.title").value("Validation failed"))
                 .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.errors.length()").value(4));
         verifyNoInteractions(createOrder);
     }
@@ -237,6 +243,67 @@ class OrderControllerTest {
         ArgumentCaptor<CreateOrderCommand> captor = ArgumentCaptor.forClass(CreateOrderCommand.class);
         verify(createOrder).create(captor.capture());
         assertThat(captor.getValue().customerId()).isEqualTo(USER);
+    }
+
+    static Stream<Arguments> invalidKeys() {
+        return Stream.of(Arguments.of(null, "required"), Arguments.of(" ", "required"),
+                Arguments.of("1-1-1-1-1", "UUID"), Arguments.of("not-a-uuid", "UUID"), Arguments.of(KEY + ",x", "UUID"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidKeys")
+    void anOrderNeedsAnIdempotencyKeyThatIsAUuid(String key, String reason) throws Exception {
+        MockHttpServletRequestBuilder request = post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
+                .content(VALID_ORDER).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER");
+        mvc.perform(key == null ? request : request.header("Idempotency-Key", key))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.errors[0].field").value("Idempotency-Key"))
+                .andExpect(jsonPath("$.detail").value(containsString(reason)));
+        verifyNoInteractions(createOrder);
+    }
+
+    @Test
+    void theOldFieldsAreIgnoredWhateverTheirValue() throws Exception {
+        when(createOrder.create(any())).thenReturn(OrderId.newId());
+
+        mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_ORDER.replaceFirst("\\{", """
+                                {"deliveryFee": -1, "discount": "all", "pickup": "nowhere", """)
+                                .replace("\"quantity\"", "\"unitPrice\": \"free\", \"quantity\"")))
+                .andExpect(status().isCreated());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{", "[]", "{\"tenantId\": {}}"})
+    void aBodyThatCannotBeReadHasTheCodeToo(String body) throws Exception {
+        mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    static Stream<Arguments> rejections() {
+        return Stream.of(
+                Arguments.of(new StoreNotFoundException(STORE), 404, "STORE_NOT_FOUND"),
+                Arguments.of(new StoreClosedException(STORE, null), 409, "STORE_CLOSED"),
+                Arguments.of(new ProductsUnavailableException(STORE, List.of("A"), List.of()), 409, "PRODUCTS_UNAVAILABLE"),
+                Arguments.of(new IdempotencyKeyReusedException(UUID.fromString(KEY)), 422, "IDEMPOTENCY_KEY_REUSED"),
+                Arguments.of(new CatalogUnavailableException(new IllegalStateException("secret-host")), 503,
+                        "CATALOG_UNAVAILABLE"));
+    }
+
+    @ParameterizedTest(name = "{2}")
+    @MethodSource("rejections")
+    void everyRejectionHasItsStatusAndItsCode(RuntimeException rejection, int status, String code) throws Exception {
+        when(createOrder.create(any())).thenThrow(rejection);
+
+        mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(status().is(status))
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(status == 503 ? header().string("Retry-After", "2") : header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value(code))
+                .andExpect(content().string(not(containsString("secret-host"))));
     }
 
     /** RBAC matrix (BM-32): endpoint, body and the groups that may call it. */

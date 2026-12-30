@@ -12,18 +12,24 @@
 //
 //   k6 run -e RUN_ID=<id> infra/k6/order-dispatch-load.js
 //
-// Environment: ORDER_BASE_URL (http://localhost:8081), RUN_ID (random), RATE (3 flows per TIME_UNIT),
+// The orders are of La Espiga and El Vecino, which never close, in turns. The events of a store share a partition,
+// so the load uses two of the six. The customer is load-<RUN_ID>: with it the verifier finds the orders of the run.
+//
+// Environment: ORDER_BASE_URL (http://localhost:8081), CATALOG_BASE_URL (http://localhost:8087), DEMO_TENANT_ID (the
+// one of Compose), CATALOG_WAIT_S (120), RUN_ID (random), RATE (3 flows per TIME_UNIT),
 // TIME_UNIT (1s), DURATION (60s), PRE_ALLOCATED_VUS (20), MAX_VUS (60), K6_SUMMARY_PATH
 // (k6-summary.json, relative to the working directory: run k6 from the repository root).
 import http from 'k6/http';
-import { check } from 'k6';
-import { sha256 } from 'k6/crypto';
+import { check, fail, sleep } from 'k6';
+import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
 
 // Same dispatch area as courier-sim and the E2E tests (single source: apps/e2e-tests/dispatch-area.json)
 const AREA = JSON.parse(open('../../apps/e2e-tests/dispatch-area.json'));
 
 const BASE_URL = (__ENV.ORDER_BASE_URL || 'http://localhost:8081').replace(/\/+$/, '');
+const CATALOG_BASE_URL = (__ENV.CATALOG_BASE_URL || 'http://localhost:8087').replace(/\/+$/, '');
+const CATALOG_WAIT_S = Number(__ENV.CATALOG_WAIT_S || 120);
 const RUN_ID = __ENV.RUN_ID || Math.random().toString(36).slice(2, 10);
 const RATE = Number(__ENV.RATE || 3);
 const TIME_UNIT = __ENV.TIME_UNIT || '1s';
@@ -40,10 +46,11 @@ if (!/^[1-9][0-9]*(ms|s|m)$/.test(TIME_UNIT)) {
   throw new Error(`TIME_UNIT must be a k6 duration such as 1s, 4s or 500ms: ${TIME_UNIT}`);
 }
 
-// The start of every tenant of this run, which tells its events apart. A tenant is a UUID, so it cannot carry
-// RUN_ID as text. Same rule as tenantPrefix in apps/e2e-tests/src/load/run-tenants.ts.
-const RUN_HASH = sha256(RUN_ID, 'hex');
-const TENANT_PREFIX = `${RUN_HASH.slice(0, 8)}-${RUN_HASH.slice(8, 12)}-`;
+// apps/catalog-cms/src/seed/stores.json
+const STORES = [
+  { slug: 'la-espiga', tenantId: __ENV.DEMO_TENANT_ID || '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90', sku: 'SKU-PAN-YUCA' },
+  { slug: 'el-vecino', tenantId: '15af634e-0c92-4945-ae39-30f197739a34', sku: 'SKU-LECHE-ENTERA' },
+];
 
 const flowsCompleted = new Counter('flows_completed');
 const flowsFailed = new Counter('flows_failed');
@@ -60,9 +67,13 @@ export const options = {
     },
   },
   thresholds: {
-    http_req_failed: ['rate<0.01'],
-    http_req_duration: ['p(95)<500'],
+    // Without the wait of setup() for the catalog
+    'http_req_failed{scenario:order_flows}': ['rate<0.01'],
+    'http_req_duration{scenario:order_flows}': ['p(95)<500'],
+    // Declared so that the summary has the tagged count, which the verifier reads
+    'http_reqs{scenario:order_flows}': ['count>0'],
   },
+  setupTimeout: `${CATALOG_WAIT_S + 30}s`,
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
 };
 
@@ -78,19 +89,31 @@ function randomPoint() {
   };
 }
 
+/** Strapi loads the stores on its first start, and without them no order can be priced. */
+export function setup() {
+  let stores = [];
+  for (let waited = 0; waited <= CATALOG_WAIT_S; waited += 2) {
+    const response = http.get(`${CATALOG_BASE_URL}/api/v1/stores`);
+    stores = response.status === 200 ? response.json('items') : [];
+    if (STORES.every(({ tenantId }) => stores.some((store) => store.tenantId === tenantId))) return;
+    sleep(2);
+  }
+  fail(`The catalog at ${CATALOG_BASE_URL} does not have ${STORES.map(({ slug }) => slug).join(' and ')} after ${CATALOG_WAIT_S} s: it has ${stores.length} stores`);
+}
+
 export default function orderFlow() {
-  // One tenant per flow spreads the orders over the 6 partitions; the prefix lets the verifier
-  // pick the events of this run.
-  const tenantId = TENANT_PREFIX + crypto.randomUUID().slice(TENANT_PREFIX.length);
-  const customerHeaders = { 'X-User-Id': 'load-customer', 'X-User-Groups': 'CUSTOMER', 'Content-Type': 'application/json' };
+  const { tenantId, sku } = STORES[exec.scenario.iterationInTest % STORES.length];
+  const customerHeaders = {
+    'X-User-Id': `load-${RUN_ID}`,
+    'X-User-Groups': 'CUSTOMER',
+    'Content-Type': 'application/json',
+    'Idempotency-Key': crypto.randomUUID(),
+  };
   const ownerHeaders = { 'X-Tenant-Id': tenantId, 'X-User-Id': 'load-owner', 'X-User-Groups': 'TENANT_OWNER' };
   const dropOff = randomPoint();
   const body = JSON.stringify({
     tenantId,
-    lines: [{ productId: 'SKU-LOAD-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
-    deliveryFee: 1.5,
-    discount: 0,
-    pickup: randomPoint(),
+    lines: [{ productId: sku, quantity: 2 }],
     deliveryAddress: { street: 'Av. Amazonas N24-03', reference: 'k6', lat: dropOff.lat, lon: dropOff.lon },
   });
 
@@ -119,17 +142,17 @@ function metricValue(data, metric, stat) {
 }
 
 export function handleSummary(data) {
-  const p95 = metricValue(data, 'http_req_duration', 'p(95)');
-  const p99 = metricValue(data, 'http_req_duration', 'p(99)');
-  const failed = metricValue(data, 'http_req_failed', 'rate');
+  const p95 = metricValue(data, 'http_req_duration{scenario:order_flows}', 'p(95)');
+  const p99 = metricValue(data, 'http_req_duration{scenario:order_flows}', 'p(99)');
+  const failed = metricValue(data, 'http_req_failed{scenario:order_flows}', 'rate');
   const thresholdsOk = Object.values(data.metrics).every(
     (metric) => !metric.thresholds || Object.values(metric.thresholds).every((t) => t.ok),
   );
   const report = [
     `order-dispatch-load run ${RUN_ID}: ${RATE} flows per ${TIME_UNIT} against ${BASE_URL}`,
     `  flows completed: ${metricValue(data, 'flows_completed', 'count')}, failed: ${metricValue(data, 'flows_failed', 'count')}`,
-    `  requests: ${metricValue(data, 'http_reqs', 'count')} (${metricValue(data, 'http_reqs', 'rate').toFixed(2)}/s), failed ${(failed * 100).toFixed(2)}%`,
-    `  http_req_duration p95 ${p95.toFixed(1)} ms, p99 ${p99.toFixed(1)} ms, max ${metricValue(data, 'http_req_duration', 'max').toFixed(1)} ms`,
+    `  requests: ${metricValue(data, 'http_reqs{scenario:order_flows}', 'count')} (${metricValue(data, 'http_reqs{scenario:order_flows}', 'rate').toFixed(2)}/s), failed ${(failed * 100).toFixed(2)}%`,
+    `  http_req_duration p95 ${p95.toFixed(1)} ms, p99 ${p99.toFixed(1)} ms, max ${metricValue(data, 'http_req_duration{scenario:order_flows}', 'max').toFixed(1)} ms`,
     `  thresholds (http_req_failed < 1%, p95 < 500 ms): ${thresholdsOk ? 'passed' : 'FAILED'}`,
     '',
   ].join('\n');

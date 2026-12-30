@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Page, Request } from '@playwright/test';
 import { moveOrder, signIn as tokenOf } from '../scripts/order.mjs';
 import { expect, signIn } from './fixtures';
@@ -11,6 +12,19 @@ interface Place {
   lat: number;
   lon: number;
 }
+
+/** The stores of these tests. The e2e ones are in apps/e2e-tests/test-stores.json. */
+const STORES = {
+  'la-espiga': { sku: 'SKU-PAN-YUCA', owner: 'demo-owner' },
+  'e2e-tracking': { sku: 'SKU-E2E-TRACKING-PAN', owner: 'owner-e2e-tracking' },
+  /** Far from every simulated courier */
+  'e2e-no-couriers': { sku: 'SKU-E2E-NO-COURIERS-PAN', owner: 'owner-e2e-no-couriers' },
+} as const;
+type StoreSlug = keyof typeof STORES;
+
+/** The owners of the orders of placeIn. The other orders come from the page, which only has La Espiga. */
+const owners = new Map<string, (typeof STORES)[StoreSlug]['owner']>();
+export const ownerOf = (orderId: string) => owners.get(orderId) ?? 'demo-owner';
 
 export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
 
@@ -49,41 +63,36 @@ export async function placeOrder(page: Page): Promise<string> {
 
 /** The store acts through the API, with its own token. */
 export async function asStore(orderId: string, ...steps: ('pay' | 'accept' | 'ready' | ['reject', string])[]): Promise<void> {
-  const token = await tokenOf(SERVER, 'demo-owner');
+  const token = await tokenOf(SERVER, ownerOf(orderId));
   for (const step of steps) {
     if (Array.isArray(step)) await moveOrder(SERVER, token, step[0], orderId, step[1]);
     else await moveOrder(SERVER, token, step, orderId);
   }
 }
 
-/** An order in La Espiga of the owner of the token, in another place than the store. */
-export async function placeIn(token: string, pickup: Place, dropoff: Place): Promise<string> {
-  const store = await fetch(`${SERVER}/api/v1/stores/la-espiga`, { headers: { Authorization: `Bearer ${token}` } });
-  expect(store.status).toBe(200);
-  const { tenantId } = (await store.json()) as { tenantId: string };
+/** An order of the customer of the token, delivered that far from the store. */
+export async function placeIn(token: string, slug: StoreSlug, offset: Place): Promise<string> {
+  const store = await fetch(`${SERVER}/api/v1/stores/${slug}`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(store.status, `${slug}: is docker-compose.e2e.yml running?`).toBe(200);
+  const { tenantId, location } = (await store.json()) as { tenantId: string; location: Place };
   const created = await fetch(`${SERVER}/api/v1/orders`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
     body: JSON.stringify({
       tenantId,
-      lines: [{ productId: 'SKU-PAN-YUCA', name: 'Pan de yuca', unitPrice: '0.35', quantity: 2 }],
-      deliveryFee: '0.90',
-      discount: 0,
-      pickup,
-      deliveryAddress: { street: 'E2E', ...dropoff },
+      lines: [{ productId: STORES[slug].sku, quantity: 2 }],
+      deliveryAddress: { street: 'E2E', lat: location.lat + offset.lat, lon: location.lon + offset.lon },
     }),
   });
   expect(created.status).toBe(201);
-  return ((await created.json()) as { orderId: string }).orderId;
+  const { orderId } = (await created.json()) as { orderId: string };
+  owners.set(orderId, STORES[slug].owner);
+  return orderId;
 }
-
-/** Far from every simulated courier (dispatch-area, reuse-area and tracking-area of apps/e2e-tests). */
-export const WITHOUT_COURIERS = { lat: -0.1, lon: -78.55 };
 
 /** Waits until the store can read it, so a 404 for the customer is not only a late projection. */
 export async function orderOfAnotherCustomer(page: Page): Promise<string> {
-  const point = { lat: -0.1807, lon: -78.4678 };
-  const orderId = await placeIn(await tokenOf(SERVER, 'demo-customer-2'), point, point);
+  const orderId = await placeIn(await tokenOf(SERVER, 'demo-customer-2'), 'la-espiga', { lat: 0, lon: 0 });
   const headers = { Authorization: `Bearer ${await tokenOf(SERVER, 'demo-owner')}` };
   await expect.poll(async () => (await page.request.get(`/api/v1/orders/${orderId}`, { headers })).status(), NEXT_READ).toBe(200);
   return orderId;

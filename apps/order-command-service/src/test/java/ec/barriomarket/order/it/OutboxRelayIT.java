@@ -1,7 +1,6 @@
 package ec.barriomarket.order.it;
 
 import ec.barriomarket.order.adapters.common.Correlation;
-import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderFixtures;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
@@ -9,7 +8,6 @@ import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
 import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
-import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
@@ -45,8 +43,7 @@ class OutboxRelayIT extends AbstractIntegrationTest {
         OrderId id;
         MDC.put(Correlation.MDC_KEY, "corr-relay-it");
         try {
-            id = createOrder.create(new CreateOrderCommand(tenant, "customer-7", OrderFixtures.lines(),
-                    Money.of("1.00"), Money.ZERO, OrderFixtures.PICKUP, OrderFixtures.ADDRESS));
+            id = createOrder.create(OrderFixtures.request(tenant, "customer-7"));
             confirmPayment.confirmPayment(new ConfirmPaymentCommand(id, tenant, "PAY-7"));
             acceptOrder.accept(new AcceptOrderCommand(id, tenant));
             markOrderReady.markReady(new MarkOrderReadyCommand(id, tenant));

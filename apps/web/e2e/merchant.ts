@@ -1,9 +1,13 @@
 import type { Locator, Page, Request } from '@playwright/test';
 import { signIn as tokenOf } from '../scripts/order.mjs';
-import { isPhone, NEXT_READ, placeIn, SERVER, WITHOUT_COURIERS } from './customer';
+import { isPhone, NEXT_READ, ownerOf, placeIn, SERVER } from './customer';
 import { expect, signIn } from './fixtures';
 
-type StoreUser = 'demo-owner' | 'demo-staff';
+/** Of the store of placeWithoutCouriers */
+export const LONELY_OWNER = 'owner-e2e-no-couriers';
+export const LONELY_STAFF = 'staff-e2e-no-couriers';
+
+type StoreUser = ReturnType<typeof ownerOf> | 'demo-staff' | typeof LONELY_STAFF;
 type Column = 'Nuevos' | 'Preparando' | 'Listos';
 
 export const shortNumber = (id: string) => `#${id.slice(0, 8)}`;
@@ -15,7 +19,7 @@ export async function openBoard(page: Page, user: StoreUser = 'demo-owner'): Pro
 }
 
 /** Goes to the address of the order, as a link would do. */
-export async function openPanel(page: Page, id: string, user: StoreUser = 'demo-owner'): Promise<Locator> {
+export async function openPanel(page: Page, id: string, user: StoreUser = ownerOf(id)): Promise<Locator> {
   await signIn(page, user, `/login?volver=${encodeURIComponent(`/comercio?id=${id}`)}`);
   return panelOf(page, id);
 }
@@ -30,10 +34,9 @@ export async function showColumn(page: Page, column: Column): Promise<void> {
   if (isPhone(page)) await page.getByRole('group', { name: 'Columna que se muestra' }).getByRole('button', { name: column }).click();
 }
 
-/** An order of demo-customer where no courier can take it. */
+/** An order of demo-customer in a store of its own, LONELY_OWNER, where no courier can take it. */
 export async function placeWithoutCouriers(): Promise<string> {
-  const { lat, lon } = WITHOUT_COURIERS;
-  return placeIn(await tokenOf(SERVER, 'demo-customer'), WITHOUT_COURIERS, { lat: lat + 0.003, lon: lon + 0.0025 });
+  return placeIn(await tokenOf(SERVER, 'demo-customer'), 'e2e-no-couriers', { lat: 0.003, lon: 0.0025 });
 }
 
 /**
@@ -41,8 +44,8 @@ export async function placeWithoutCouriers(): Promise<string> {
  * One request at a time: Kong allows 100 per second, and the other tests share them.
  */
 export async function untilRead(ids: string[], status: string): Promise<void> {
-  const headers = { Authorization: `Bearer ${await tokenOf(SERVER, 'demo-owner')}` };
   for (const id of ids) {
+    const headers = { Authorization: `Bearer ${await tokenOf(SERVER, ownerOf(id))}` };
     const read = async () => {
       const response = await fetch(`${SERVER}/api/v1/orders/${id}`, { headers });
       return response.ok ? ((await response.json()) as { status: string }).status : response.status;

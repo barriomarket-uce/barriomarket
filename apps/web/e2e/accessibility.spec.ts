@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { asStore, cancelButton, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
 import { expect, signIn, test } from './fixtures';
-import { expectSoon, openBoard, orderIn, panelOf, placeWithoutCouriers, showColumn } from './merchant';
+import { expectSoon, LONELY_OWNER, openBoard, orderIn, panelOf, placeWithoutCouriers, showColumn } from './merchant';
 
 async function seriousProblems(page: Page) {
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -28,7 +28,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       test.setTimeout(60_000);
       const [failed, fresh] = [await placeWithoutCouriers(), await placeWithoutCouriers()];
       await asStore(failed, 'pay', 'accept', 'ready');
-      await openBoard(page);
+      await openBoard(page, LONELY_OWNER);
       await asStore(fresh, 'pay');
       await expectSoon(orderIn(page, fresh).getByRole('button', { name: 'Aceptar' }));
       expect(await seriousProblems(page)).toEqual([]);

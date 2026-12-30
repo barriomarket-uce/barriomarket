@@ -12,7 +12,6 @@ import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
 import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
 import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
-import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
@@ -89,9 +88,7 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
     }
 
     private OrderId readyOrder() {
-        OrderId id = create.create(new CreateOrderCommand(tenant, OrderFixtures.CUSTOMER, OrderFixtures.lines(),
-                ec.barriomarket.order.domain.model.Money.of("1.00"), ec.barriomarket.order.domain.model.Money.ZERO,
-                OrderFixtures.PICKUP, OrderFixtures.ADDRESS));
+        OrderId id = create.create(OrderFixtures.request(tenant, OrderFixtures.CUSTOMER));
         pay.confirmPayment(new ConfirmPaymentCommand(id, tenant, "PAY-1"));
         accept.accept(new AcceptOrderCommand(id, tenant));
         ready.markReady(new MarkOrderReadyCommand(id, tenant));
@@ -210,11 +207,14 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
 
         // The owner cancels after the consumer loaded the order and before it stores the pickup
         AtomicInteger attempts = new AtomicInteger();
+        // Mockito cannot stub the spy while the consumer calls it with the events of other tests
+        container().stop();
         doAnswer(invocation -> {
             attempts.incrementAndGet();
             CompletableFuture.runAsync(() -> cancelByOwner(raced)).join();
             return invocation.callRealMethod();
         }).when(repository).save(argThat(o -> o != null && o.id().equals(raced) && o.status() == OrderStatus.IN_TRANSIT));
+        container().start();
         fleet.started(tenant, raced.toString(), "corr");
         fleet.assigned(tenant, next.toString(), "corr");
 

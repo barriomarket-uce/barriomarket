@@ -22,10 +22,7 @@ class TenantSuspensionIT extends AbstractIntegrationTest {
     private static final String ORDER = """
             {
               "tenantId": "%s",
-              "lines": [{"productId": "SKU-1", "name": "Empanada", "unitPrice": 1.50, "quantity": 2}],
-              "deliveryFee": 1.00,
-              "discount": 0.00,
-              "pickup": {"lat": -0.2105, "lon": -78.4910},
+              "lines": [{"productId": "SKU-1", "quantity": 2}],
               "deliveryAddress": {"street": "Av. Amazonas N24-03", "reference": "Lobby", "lat": -0.1807, "lon": -78.4678}
             }
             """;
@@ -41,6 +38,7 @@ class TenantSuspensionIT extends AbstractIntegrationTest {
                 .defaultStatusHandler(status -> true, (request, response) -> { })
                 .build()
                 .post().uri("/api/v1/orders")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("X-User-Id", "customer-9").header("X-User-Groups", "CUSTOMER")
                 .contentType(MediaType.APPLICATION_JSON).body(ORDER.formatted(tenantId))
                 .retrieve().toEntity(Map.class);
@@ -77,7 +75,8 @@ class TenantSuspensionIT extends AbstractIntegrationTest {
         @SuppressWarnings("rawtypes")
         ResponseEntity<Map> rejected = create(tenant);
         assertThat(rejected.getHeaders().getContentType()).hasToString("application/problem+json");
-        assertThat(rejected.getBody()).containsEntry("title", "Tenant suspended").containsEntry("tenantId", tenant);
+        assertThat(rejected.getBody()).containsEntry("title", "Tenant suspended")
+                .containsEntry("code", "STORE_SUSPENDED").containsEntry("tenantId", tenant);
 
         TenantEventsTestProducer.reactivated(bootstrapServers(), registryUrl(), tenant, 2);
         await("201 after the reactivation", () -> create(tenant).getStatusCode().value() == 201);

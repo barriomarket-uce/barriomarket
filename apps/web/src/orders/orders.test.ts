@@ -82,14 +82,13 @@ describe('API', () => {
   test('creates with the shape of the contract', async () => {
     const { request, api } = answering(() => Response.json({ orderId: ORDER_ID, status: 'CREATED' }, { status: 201 }));
     const point = { lat: -0.18, lon: -78.47 };
-    const lines = [{ productId: 'SKU-A', name: 'A', quantity: 3, unitPrice: 35 }];
-    expect(await api.create(TENANT, { lines, deliveryFee: 90, pickup: point, street: 'Calle', reference: '', dropoff: point })).toBe(ORDER_ID);
+    const lines = [{ productId: 'SKU-A', quantity: 3 }];
+    expect(await api.create(TENANT, { lines, street: 'Calle', reference: '', dropoff: point }, 'key-1')).toBe(ORDER_ID);
+    expect(request.mock.calls[0]?.[1]).toMatchObject({ headers: { 'Idempotency-Key': 'key-1', 'Content-Type': 'application/json' } });
+    // Neither a price nor a place: the server takes them from the catalog
     expect(JSON.parse(request.mock.calls[0]?.[1]?.body ?? '')).toEqual({
       tenantId: TENANT,
-      lines: [{ productId: 'SKU-A', name: 'A', quantity: 3, unitPrice: 0.35 }],
-      deliveryFee: 0.9,
-      discount: 0,
-      pickup: point,
+      lines: [{ productId: 'SKU-A', quantity: 3 }],
       deliveryAddress: { street: 'Calle', ...point },
     });
   });
@@ -97,7 +96,7 @@ describe('API', () => {
   test('an order whose answer cannot be read exists all the same', async () => {
     const { api } = answering(() => new Response('<html>', { status: 201 }));
     const point = { lat: 0, lon: 0 };
-    expect(await api.create(TENANT, { lines: [], deliveryFee: 0, pickup: point, street: '', reference: '', dropoff: point })).toBeUndefined();
+    expect(await api.create(TENANT, { lines: [], street: '', reference: '', dropoff: point }, 'key-1')).toBeUndefined();
   });
 
   test('gives the cursor back as it came', async () => {

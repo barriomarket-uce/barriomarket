@@ -10,4 +10,6 @@ public interface SpringDataOrderRepository extends JpaRepository<OrderJpaEntity,
     Optional<OrderJpaEntity> findByIdAndTenantId(UUID id, String tenantId);
 
     Optional<OrderJpaEntity> findByIdAndCustomerId(UUID id, String customerId);
+
+    Optional<OrderJpaEntity> findByCustomerIdAndIdempotencyKey(String customerId, UUID idempotencyKey);
 }

@@ -56,13 +56,14 @@ $h = @{ Authorization = "Bearer $token" }
 $store = Invoke-RestMethod http://localhost:8000/api/v1/stores/la-espiga -Headers $h
 $body = @{
   tenantId = $store.tenantId
-  lines = @(@{ productId = 'SKU-1'; name = 'Seco de pollo'; unitPrice = 4.5; quantity = 2 })
-  deliveryFee = 1.5; discount = 0
-  pickup = @{ lat = -0.1807; lon = -78.4678 }
+  lines = @(@{ productId = 'SKU-PAN-YUCA'; quantity = 2 })
   deliveryAddress = @{ street = 'Av. Amazonas N24-03'; reference = 'Edificio azul'; lat = -0.1865; lon = -78.4805 }
 } | ConvertTo-Json -Depth 4
-Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/v1/orders -Headers $h -ContentType application/json -Body $body
+$key = @{ 'Idempotency-Key' = [guid]::NewGuid().ToString() }
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/v1/orders -Headers ($h + $key) -ContentType application/json -Body $body
 ```
+
+El precio, el envío y la recogida los pone el servidor con los datos del catálogo. Repetir la solicitud con la misma clave devuelve el mismo pedido (BM-58).
 
 Kong valida la firma y la expiración, comprueba `token_use=access` y que el `client_id` sea `bm-api` o `bm-admin`, y fija `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope` desde las claims. Si el cliente envía esas cabeceras, Kong las reemplaza, o las borra si la claim no existe: el token de un cliente no trae `tenant_id`.
 
@@ -70,7 +71,8 @@ Kong valida la firma y la expiración, comprueba `token_use=access` y que el `cl
 |---|---|
 | 401 | Sin token, token vencido, ID token o client desconocido |
 | 403 | El grupo no puede ejecutar ese endpoint (RBAC del servicio) |
-| 404 | La orden no existe para quien la pide: no es suya ni de su tienda |
+| 404 | La orden no existe para quien la pide: no es suya ni de su tienda. Al crear, la tienda no está en el catálogo |
+| 409, 422, 503 | Al crear, el motivo está en `code` ([ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-58)) |
 | 429 | Más de 100 solicitudes por segundo desde la misma IP |
 
 La prueba completa está en `infra/k6/smoke.js`, que `up.sh` ejecuta al final del ciclo.

@@ -41,8 +41,29 @@ build` only). No target starts the stack or the simulator: they expect them runn
 
 ## E2E cases
 
-Each case uses its own tenant (a random UUID) and reads Kafka from the offsets the topics had when
-the case started, so it does not depend on data written by other tests.
+Each case follows its own orders by id and reads Kafka from the offsets the topics had when
+the case started, so it does not depend on data written by other tests. The orders are of La Espiga, unless the
+case says another store.
+
+Before the first case, the suite waits up to 120 s for the catalog: Strapi loads the stores on its first start, and
+without them no order has a price. If the stores of [`test-stores.json`](test-stores.json) are missing, it fails and
+says so.
+
+### Test stores
+
+The server takes the pickup of an order from its store, so a case that needs one courier to itself, or none, needs a
+store in that place. `deploy/compose/docker-compose.e2e.yml` adds these four to the catalog, with the owner
+`owner-<slug>` and the staff `staff-<slug>`. They exist only there: not in the image of Strapi, in AWS or in the normal
+Compose. No test buys in La Cuchara, which has a timetable.
+
+| Store | For |
+|---|---|
+| `e2e-reuse` | Cases (h) and (i), at the center of `reuse-area.json` |
+| `e2e-tracking` | Case (j) and the live map of the web, at the center of `tracking-area.json` |
+| `e2e-no-couriers` | Orders without a courier, in the E2E of the web |
+| `e2e-closed` | A store that is closed at any time |
+
+### Cases
 
 - **(a) Happy path:** create → payment-confirmation → acceptance → ready. `CourierAssigned` with
   that `orderId` arrives on `fleet-events` less than 5 s after the `ready` response, and
@@ -59,11 +80,11 @@ the case started, so it does not depend on data written by other tests.
   event of that order appears during 3 s (six cycles of the outbox relay).
 - **(d) RBAC and tenant isolation:** a `CUSTOMER` on `payment-confirmation` answers `403` and the
   owner of another tenant gets `404`; only `OrderCreated` exists for the order.
-- **(e) Suspended tenant** (`e2e/tenants.e2e.ts`): a `GLOBAL_ADMIN` registers a tenant with a random
-  valid RUC in `auth-tenant-service` and suspends it; `POST /api/v1/orders` of that tenant answers
-  `409` (`title: Tenant suspended`) once `TenantSuspended` reaches `order-command-service` through
+- **(e) Suspended store** (`e2e/tenants.e2e.ts`): a `GLOBAL_ADMIN` suspends El Vecino in `auth-tenant-service`;
+  `POST /api/v1/orders` of that store answers
+  `409` (`code: STORE_SUSPENDED`) once `TenantSuspended` reaches `order-command-service` through
   `tenant-events`, and `201` again after the reactivation. Order creation is polled (up to 15 s)
-  because the status travels asynchronously.
+  because the status travels asynchronously. The file leaves the store taking orders, also when the case fails.
 - **(f) Rejection:** a `TENANT_STAFF` rejects a paid order with a reason. `OrderRejected` reaches
   `order-events` with the reason, `GET /api/v1/orders/{id}` as the customer returns `REJECTED` with
   `rejectionReason` and `rejectedAt` (polled), and `acceptance` answers `409`.
@@ -83,7 +104,7 @@ the case started, so it does not depend on data written by other tests.
   read the route (BM-47), which has every position received live, and the other customer gets `404`. The history is
   written in the background, so the case asks again for up to 10 s. It takes about 23 s: two legs of 10 s, the
   assignment, the close and the history. The latency that the client sees is logged, not checked.
-- **(k) (l) (m) Catalog** (`e2e/catalog.e2e.ts`): through Kong, with the Strapi of Compose. The three demonstration stores,
+- **(k) (l) (m) Catalog** (`e2e/catalog.e2e.ts`): through Kong, with the Strapi of Compose. The demonstration stores and the ones of the tests,
   a menu, a product and its photo without a token; `401` without a token on the others; and the address of the change
   notices is not public. They need the `web` profile.
 - **(n) to (r) A customer in two stores** (`e2e/multi-store.e2e.ts`, BM-57): through Kong, with the tokens of the issuer.
@@ -91,10 +112,17 @@ the case started, so it does not depend on data written by other tests.
   `404` for the order of the other one: read, every step, ticket and route. `demo-customer-2` gets `404` for both. An
   `X-Tenant-Id` sent by the client changes nothing. The order of El Vecino is delivered by the couriers of the dispatch
   area, and the customer cancels the other one. It needs the `web` profile.
+- **(s) New tenant** (`e2e/tenants.e2e.ts`): registered with a random valid RUC, it is active, and an order gets `404`
+  because the catalog has no store of it.
+- **(t) (u) (v) Orders priced by the server** (`e2e/order-pricing.e2e.ts`, BM-58): through Kong, with a token. An altered
+  price, delivery fee, discount and pickup change neither the order nor `OrderCreated`. An unknown store, a closed one,
+  an unknown SKU and an invalid request get their `code` and create no order. One `Idempotency-Key` gives one order, also
+  with five requests at once; `422` with another content; and another customer can use the same key. They need the
+  `web` profile.
 
 ## Identity
 
-Except for cases k to r, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
+Except for cases k to r and t to v, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
 access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
 `tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. Neither has a customer (BM-57), whose orders carry the store in
 the body. `OrderClient` takes the
@@ -104,10 +132,10 @@ identity per call: by default the customer (`CUSTOMER`) creates and cancels, the
 ## Dispatch area
 
 [`dispatch-area.json`](dispatch-area.json) is the single source of the area where courier-sim places
-its couriers and where orders are picked up (E2E tests and `infra/k6/order-dispatch-load.js`):
-center `-0.1807,-78.4678` (Quito) and a radius of 1.5 km. Any courier–pickup pair is at most 3 km
-apart, inside the search radius of `fleet-dispatch-engine` (`DISPATCH_RADIUS_KM`, 3 km). A unit test
-fails if the radius grows past 1.5 km.
+its couriers and where orders are delivered (E2E tests and `infra/k6/order-dispatch-load.js`):
+center `-0.1807,-78.4678` (Quito) and a radius of 1.5 km. The orders are picked up in La Espiga and El Vecino. Unit
+tests check that both reach every courier inside the search radius of `fleet-dispatch-engine` (`DISPATCH_RADIUS_KM`,
+3 km), and that the radius of the area does not grow past 1.5 km.
 
 [`reuse-area.json`](reuse-area.json) is the area of cases (h) and (i), about 13 km away and with a radius of
 0.5 km. A second courier-sim runs a single courier there. A unit test checks that no courier of one area
@@ -124,13 +152,14 @@ third courier-sim runs its only courier, with legs of 10 s and a position every 
 | `ORDER_QUERY_BASE_URL` | `http://localhost:8084` (`order-query-service`) |
 | `TENANTS_BASE_URL` | `http://localhost:8083` (`auth-tenant-service`) |
 | `TRACKING_BASE_URL` | `http://localhost:8086` (`tracking-service`) |
+| `CATALOG_BASE_URL` | `http://localhost:8087` (`catalog-service`, only to wait for the stores) |
 | `KAFKA_BROKERS` | `localhost:29092` (comma-separated) |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` |
 | `REDIS_URL` | `redis://localhost:6379` (state of the courier, case i) |
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
 | `ORDER_QUERY_METRICS_URL` | `http://localhost:8084/actuator/prometheus` (`load-verify`) |
 | `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
-| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to r) |
+| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to r and t to v) |
 | `VERIFY_TIMEOUT_MS` | `60000`: how long `load-verify` waits for the assignments |
 
 ## Freshness of the catalog
@@ -161,7 +190,10 @@ test, [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/).
 
 ```powershell
 # 1. Stack: infrastructure and services, waiting until they are healthy
-docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait
+#    The second file adds the test stores, and has a Compose project and volumes of its own (barriomarket-e2e).
+#    Stop the normal stack first: the ports are the same
+$files = '-f', 'deploy/compose/docker-compose.yml', '-f', 'deploy/compose/docker-compose.e2e.yml'
+docker compose @files --profile infra --profile apps --profile web up -d --build --wait
 
 # 2. Courier simulator in a second console, placed in the shared dispatch area (20 couriers for E2E;
 #    200 for the load test, at least one per order, so no order waits for a delivery). Legs of 3 s keep
@@ -194,7 +226,7 @@ k6 run -e RUN_ID=local1 infra/k6/order-dispatch-load.js
 npx nx run e2e-tests:load-verify
 
 # 4. Stop courier-sim (Ctrl+C) and remove the stack and its volumes
-docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
+docker compose @files --profile infra --profile apps --profile web down -v
 ```
 
 `load-verify` gates two measures: the p99 of `dispatch_assignment_seconds` (fleet, < 1 s) and the

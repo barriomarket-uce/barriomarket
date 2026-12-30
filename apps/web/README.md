@@ -64,8 +64,11 @@ e2e           Playwright
   is simulated: the orders are real, and their totals are the ones of the server.
 - The cart lives in `sessionStorage`, by user, and signing out empties it. Only a 201 empties it at the
   checkout, and takes out only what was ordered.
-- `POST /orders` has no idempotency key. The app sends it once and never repeats it by itself; without an
-  answer, it sends the customer to the list of orders. A reload during the request loses the answer.
+- The app sends only the products, their quantity and the address: the prices are of the server.
+- **`Idempotency-Key`** (`src/shop/order-attempt.ts`): it is stored next to the cart with the exact request, and survives a
+  reload. The app never repeats a request by itself. Without an answer, trying again sends the same request with the same
+  key, without reading the store again, and only an answer of the service settles it. If the customer changes the order
+  instead, it is another key, and the app warns that there could be two orders.
 - An open order is read every 5 s while the page is visible. `src/orders/order-status.ts` is the only place
   that knows what each status means.
 
@@ -217,8 +220,12 @@ Open http://localhost:3000/servidor first and save `http://localhost:8088`. That
 Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
 npx nx run-many -t lint typecheck test build -p web
 npx playwright install chromium
-npx nx run web:e2e      # needs the web profile and the simulator below
+npx nx run web:e2e      # needs the web profile, the test stores and the simulators below
 ```
+
+The test stores come with a second file, `-f deploy/compose/docker-compose.e2e.yml`, as
+[`apps/e2e-tests/README.md`](../e2e-tests/README.md#run-locally-powershell) explains. The orders that no courier must take
+are of `e2e-no-couriers`, and its owner and staff attend them.
 
 Every Playwright test runs at 390x844 and at 1440x900, and fails if the CSP blocks something. The images of
 the map are always answered by the tests: they never reach OpenStreetMap.
@@ -243,8 +250,8 @@ go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept
   -center "-0.1807,-78.4678" -radius-km 1.5 -leg-duration 3s
 ```
 
-The tests share the store: each one looks for its own order by id, and the ones that must not get a courier are
-placed far from all of them (`WITHOUT_COURIERS` in `e2e/customer.ts`).
+The tests share the stores: each one looks for its own order by id, and the ones that must not get a courier are
+of `e2e-no-couriers`, far from all of them.
 
 ## Image and deployment
 

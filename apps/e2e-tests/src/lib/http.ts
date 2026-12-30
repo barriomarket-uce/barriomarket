@@ -13,6 +13,8 @@ export interface ProblemDetail {
   status?: number;
   detail?: string;
   instance?: string;
+  /** What a client decides by (order-command-service) */
+  code?: string;
 }
 
 /**

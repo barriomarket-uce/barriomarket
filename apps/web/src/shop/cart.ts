@@ -1,6 +1,7 @@
 import { Observable } from '../state/observable';
 import { findProduct, type Product } from './catalog';
 import type { Cents } from './money';
+import { ATTEMPT_PREFIX } from './order-attempt';
 
 export const MAX_QUANTITY = 20;
 const KEY_PREFIX = 'bm.cart.';
@@ -109,9 +110,9 @@ export class Cart extends Observable<readonly CartLine[]> {
   }
 }
 
-/** When a user signs out, nothing of any cart stays in the tab. */
+/** When a user signs out, nothing of any cart, or of an order without an answer, stays in the tab. */
 export function forgetCarts(storage: Storage): void {
   Object.keys(storage)
-    .filter((key) => key.startsWith(KEY_PREFIX))
+    .filter((key) => key.startsWith(KEY_PREFIX) || key.startsWith(ATTEMPT_PREFIX))
     .forEach((key) => storage.removeItem(key));
 }

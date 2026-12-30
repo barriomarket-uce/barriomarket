@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { DAYS } from '../validation/schedule';
 import seed from './stores.json';
 
@@ -31,7 +32,11 @@ export interface SeedStore {
 
 export const SEED_STORES: readonly SeedStore[] = seed;
 
-/** The stores to create, each with its tenant. */
-export function planStores(demoTenantId: string): (SeedStore & { tenantId: string })[] {
-  return SEED_STORES.map((store) => ({ ...store, tenantId: store.tenantId ?? demoTenantId }));
+/**
+ * The stores to create, each with its tenant.
+ * @param testStoresFile more stores, with the format of the seed, for the automated tests
+ */
+export function planStores(demoTenantId: string, testStoresFile?: string): (SeedStore & { tenantId: string })[] {
+  const testStores = testStoresFile ? (JSON.parse(readFileSync(testStoresFile, 'utf8')) as SeedStore[]) : [];
+  return [...SEED_STORES, ...testStores].map((store) => ({ ...store, tenantId: store.tenantId ?? demoTenantId }));
 }

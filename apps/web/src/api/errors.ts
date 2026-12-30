@@ -17,8 +17,15 @@ export class HttpError extends Error {
     readonly retryAfterMs?: number,
     /** Title of the ProblemDetail, which tells apart two errors with the same status */
     readonly title?: string,
+    /** The whole ProblemDetail */
+    readonly problem?: Readonly<Record<string, unknown>>,
   ) {
     super(`HTTP ${status}`);
+  }
+
+  /** Stable name of the error. Only the services give it, never the gateway. */
+  get code(): string | undefined {
+    return typeof this.problem?.code === 'string' ? this.problem.code : undefined;
   }
 }
 

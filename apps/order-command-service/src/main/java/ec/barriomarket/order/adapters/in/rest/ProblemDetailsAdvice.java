@@ -1,9 +1,14 @@
 package ec.barriomarket.order.adapters.in.rest;
 
+import ec.barriomarket.order.domain.exception.CatalogUnavailableException;
+import ec.barriomarket.order.domain.exception.IdempotencyKeyReusedException;
 import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.exception.ProductsUnavailableException;
+import ec.barriomarket.order.domain.exception.StoreClosedException;
+import ec.barriomarket.order.domain.exception.StoreNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
 import ec.barriomarket.order.domain.exception.TripAlreadyStartedException;
 import ec.barriomarket.order.domain.exception.TripCancellationUnavailableException;
@@ -25,17 +30,71 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts
- * (including a new order of a suspended tenant), 503 when the dispatch engine does not answer.
+ * Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts,
+ * 422 a reused idempotency key, 503 when the dispatch engine or the catalog do not answer. The answers of a new order
+ * have a "code" that never changes, for the applications.
  */
 @RestControllerAdvice
 public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
 
     private static final String RETRY_AFTER_SECONDS = "2";
+    private static final String CODE = "code";
+    private static final String INVALID_REQUEST = "INVALID_REQUEST";
 
     @ExceptionHandler(InvalidOrderException.class)
     ProblemDetail invalidOrder(InvalidOrderException e) {
-        return problem(HttpStatus.BAD_REQUEST, "Invalid order", e.getMessage());
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Invalid order", e.getMessage());
+        problem.setProperty(CODE, INVALID_REQUEST);
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidIdempotencyKeyException.class)
+    ProblemDetail invalidIdempotencyKey(InvalidIdempotencyKeyException e) {
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Invalid idempotency key", e.getMessage());
+        problem.setProperty(CODE, INVALID_REQUEST);
+        problem.setProperty("errors", List.of(Map.of("field", OrderController.IDEMPOTENCY_KEY, "message", e.getMessage())));
+        return problem;
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    ProblemDetail idempotencyKeyReused(IdempotencyKeyReusedException e) {
+        ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_ENTITY, "Idempotency key reused", e.getMessage());
+        problem.setProperty(CODE, "IDEMPOTENCY_KEY_REUSED");
+        return problem;
+    }
+
+    @ExceptionHandler(StoreNotFoundException.class)
+    ProblemDetail storeNotFound(StoreNotFoundException e) {
+        ProblemDetail problem = problem(HttpStatus.NOT_FOUND, "Store not found", e.getMessage());
+        problem.setProperty(CODE, "STORE_NOT_FOUND");
+        problem.setProperty("tenantId", e.tenantId());
+        return problem;
+    }
+
+    @ExceptionHandler(StoreClosedException.class)
+    ProblemDetail storeClosed(StoreClosedException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Store closed", e.getMessage());
+        problem.setProperty(CODE, "STORE_CLOSED");
+        problem.setProperty("tenantId", e.tenantId());
+        e.opensAt().ifPresent(opensAt -> problem.setProperty("opensAt", opensAt));
+        return problem;
+    }
+
+    @ExceptionHandler(ProductsUnavailableException.class)
+    ProblemDetail productsUnavailable(ProductsUnavailableException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Products unavailable", e.getMessage());
+        problem.setProperty(CODE, "PRODUCTS_UNAVAILABLE");
+        problem.setProperty("tenantId", e.tenantId());
+        problem.setProperty("unknownProducts", e.unknown());
+        problem.setProperty("soldOutProducts", e.soldOut());
+        return problem;
+    }
+
+    @ExceptionHandler(CatalogUnavailableException.class)
+    ResponseEntity<ProblemDetail> catalogUnavailable(CatalogUnavailableException e) {
+        ProblemDetail problem = problem(HttpStatus.SERVICE_UNAVAILABLE, "Catalog unavailable", e.getMessage());
+        problem.setProperty(CODE, "CATALOG_UNAVAILABLE");
+        return retryLater(problem);
     }
 
     @ExceptionHandler(InvalidIdentityHeaderException.class)
@@ -69,9 +128,7 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     ResponseEntity<ProblemDetail> tripCancellationUnavailable(TripCancellationUnavailableException e) {
         ProblemDetail problem = problem(HttpStatus.SERVICE_UNAVAILABLE, "Dispatch unavailable", e.getMessage());
         problem.setProperty("orderId", e.orderId().value());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
-                .body(problem);
+        return retryLater(problem);
     }
 
     @ExceptionHandler(InvalidOrderTransitionException.class)
@@ -86,6 +143,7 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(TenantSuspendedException.class)
     ProblemDetail tenantSuspended(TenantSuspendedException e) {
         ProblemDetail problem = problem(HttpStatus.CONFLICT, "Tenant suspended", e.getMessage());
+        problem.setProperty(CODE, "STORE_SUSPENDED");
         problem.setProperty("tenantId", e.tenantId());
         return problem;
     }
@@ -109,6 +167,22 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
                 .toList();
         problem.setProperty("errors", errors);
         return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    /** Every other 400 of the framework: a body that is not JSON, or a wrong type. */
+    @Override
+    protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers, HttpStatusCode status,
+                                                          WebRequest request) {
+        if (status.value() == HttpStatus.BAD_REQUEST.value() && body instanceof ProblemDetail problem) {
+            problem.setProperty(CODE, INVALID_REQUEST);
+        }
+        return super.createResponseEntity(body, headers, status, request);
+    }
+
+    private static ResponseEntity<ProblemDetail> retryLater(ProblemDetail problem) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+                .body(problem);
     }
 
     private static ProblemDetail problem(HttpStatus status, String title, String detail) {

@@ -12,6 +12,7 @@ export interface E2eConfig {
   trackingBaseUrl: string;
   kafkaBrokers: string[];
   schemaRegistryUrl: string;
+  catalogBaseUrl: string;
   fleetMetricsUrl: string;
   /** Prometheus endpoint of order-query-service (order_projection_* histograms, load-verify). */
   orderQueryMetricsUrl: string;
@@ -31,6 +32,7 @@ export const DEFAULTS = {
   ORDER_QUERY_BASE_URL: 'http://localhost:8084',
   TENANTS_BASE_URL: 'http://localhost:8083',
   TRACKING_BASE_URL: 'http://localhost:8086',
+  CATALOG_BASE_URL: 'http://localhost:8087',
   KAFKA_BROKERS: 'localhost:29092',
   SCHEMA_REGISTRY_URL: 'http://localhost:8085/apis/ccompat/v7',
   FLEET_METRICS_URL: 'http://localhost:8082/metrics',
@@ -49,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2eConfig {
     orderQueryBaseUrl: read(env, 'ORDER_QUERY_BASE_URL').replace(/\/+$/, ''),
     tenantsBaseUrl: read(env, 'TENANTS_BASE_URL').replace(/\/+$/, ''),
     trackingBaseUrl: read(env, 'TRACKING_BASE_URL').replace(/\/+$/, ''),
+    catalogBaseUrl: read(env, 'CATALOG_BASE_URL').replace(/\/+$/, ''),
     kafkaBrokers: read(env, 'KAFKA_BROKERS')
       .split(',')
       .map((broker) => broker.trim())

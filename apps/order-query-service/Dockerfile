@@ -5,6 +5,9 @@
 # The jar does not depend on the target architecture: build once on the native platform
 # (no QEMU emulation of Maven) and copy the layers into each target image.
 FROM --platform=$BUILDPLATFORM eclipse-temurin:21.0.13.1_2-jdk-alpine AS build
+# Maven itself, outside of the shared cache: the wrapper runs it as soon as its folder exists, also while another
+# build is still copying it there
+ENV MAVEN_USER_HOME=/opt/maven
 WORKDIR /src
 
 # Parent POM only (-N), so the image keeps building when the root pom aggregates more modules

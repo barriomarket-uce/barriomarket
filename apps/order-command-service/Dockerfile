@@ -6,6 +6,9 @@
 # (no QEMU emulation of Maven) and copy the layers into each target image.
 # Ubuntu instead of Alpine: protoc and protoc-gen-grpc-java, which Maven runs, need glibc.
 FROM --platform=$BUILDPLATFORM eclipse-temurin:21.0.13.1_2-jdk-noble AS build
+# Maven itself, outside of the shared cache: the wrapper runs it as soon as its folder exists, also while another
+# build is still copying it there
+ENV MAVEN_USER_HOME=/opt/maven
 WORKDIR /src
 
 # Parent POM only (-N), so the image keeps building when the root pom aggregates more modules

@@ -116,7 +116,7 @@ public final class FakeDispatchServer {
         @Override
         public <Q, A> ServerCall.Listener<Q> interceptCall(ServerCall<Q, A> call, Metadata headers,
                                                            ServerCallHandler<Q, A> next) {
-            Context context = Context.current().withValue(CORRELATION, headers.get(GrpcTripCanceller.CORRELATION_ID));
+            Context context = Context.current().withValue(CORRELATION, headers.get(UnaryCaller.CORRELATION_ID));
             return Contexts.interceptCall(context, call, headers, next);
         }
     }

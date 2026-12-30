@@ -2,8 +2,10 @@ package ec.barriomarket.order.ports.out;
 
 import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.domain.model.Submission;
 
 import java.util.Optional;
+import java.util.UUID;
 
 public interface OrderRepository {
 
@@ -12,6 +14,17 @@ public interface OrderRepository {
 
     /** The order of a customer, in any tenant. Orders of other customers are never returned. */
     Optional<Order> findByIdAndCustomer(OrderId id, String customerId);
+
+    /** The order that the customer placed with this idempotency key. */
+    Optional<PlacedOrder> findPlaced(String customerId, UUID idempotencyKey);
+
+    /**
+     * Inserts the order of a submission.
+     *
+     * @throws DuplicateSubmissionException if the customer has another order with the same key, also one that a
+     *         simultaneous transaction has just committed. This transaction must end
+     */
+    void place(Order order, Submission submission);
 
     /**
      * Inserts a new order or updates an existing one.

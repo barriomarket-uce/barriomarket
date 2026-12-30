@@ -109,7 +109,7 @@ test('the checkout goes to the order that was created', async () => {
   await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pedido?id=${ORDER_ID}`));
   expect(sessionStorage.getItem('bm.cart.ana')).toBeNull();
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/stores/la-espiga', '/api/v1/orders']);
-  expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toMatchObject({ tenantId: TENANT });
+  expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toMatchObject({ tenantId: TENANT, lines: [{ productId: 'SKU-CAFE', quantity: 1 }] });
 });
 
 test('without the store no order is sent, the cart stays and it can be tried again', async () => {
@@ -130,20 +130,55 @@ test('without the store no order is sent, the cart stays and it can be tried aga
 });
 
 test.each([
-  [409, 'La tienda no está recibiendo pedidos en este momento. Tu carrito sigue aquí.'],
-  [400, 'No pudimos crear tu pedido. Revisa los datos y vuelve a intentar.'],
-  [503, 'No sabemos si tu pedido llegó. Revísalo en Pedidos antes de volver a intentar.'],
-])('a %i at the checkout keeps the cart and explains', async (status, message) => {
+  [409, 'STORE_SUSPENDED', {}, 'La tienda no está recibiendo pedidos en este momento. Tu carrito sigue aquí.'],
+  [409, 'STORE_CLOSED', {}, 'La tienda está cerrada en este momento. Tu carrito sigue aquí.'],
+  [409, 'STORE_CLOSED', { opensAt: '2026-12-31T16:00:00Z' }, 'La tienda está cerrada. Abre el 31 dic a las 11:00. Tu carrito sigue aquí.'],
+  [409, 'PRODUCTS_UNAVAILABLE', { soldOutProducts: ['SKU-CAFE'] }, 'La tienda ya no tiene: Café pasado. Quítalo del carrito y vuelve a intentar.'],
+  [400, 'INVALID_REQUEST', {}, 'No pudimos crear tu pedido. Revisa los datos y vuelve a intentar.'],
+  [503, 'CATALOG_UNAVAILABLE', {}, 'No pudimos confirmar los precios. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar en unos segundos.'],
+  [503, undefined, {}, 'No sabemos si tu pedido llegó. Puedes volver a intentar: no se creará dos veces.'],
+])('a %i %s at the checkout keeps the cart and explains', async (status, code, more, message) => {
   fillCart(['SKU-CAFE', 1]);
   answerCheckout(() => {
-    throw new HttpError(status);
+    throw new HttpError(status, undefined, undefined, { code, ...more });
   });
   open(<CheckoutScreen />);
   await userEvent.click(screen.getByRole('button', { name: /^Hacer pedido/ }));
   expect(screen.getByRole('alert')).toHaveTextContent(message);
-  expect(screen.queryAllByRole('link', { name: 'Ver mis pedidos' })).toHaveLength(status === 503 ? 1 : 0);
+  expect(screen.queryAllByRole('link', { name: 'Ver mis pedidos' })).toHaveLength(code ? 0 : 1);
   expect(sessionStorage.getItem('bm.cart.ana')).toContain('SKU-CAFE');
   expect(asked('/api/v1/orders')).toBe(1);
+});
+
+test('after an unknown result: a reload keeps the address and the key, and another content warns about two orders', async () => {
+  fillCart(['SKU-CAFE', 1]);
+  answerCheckout(() => {
+    throw new HttpError(504);
+  });
+  const { unmount } = open(<CheckoutScreen />);
+  await userEvent.click(screen.getAllByRole('radio', { name: /Oficina/ })[0] as HTMLElement);
+  await userEvent.type(screen.getByRole('textbox', { name: 'Referencia (opcional)' }), 'Portón');
+  await userEvent.click(screen.getByRole('button', { name: /^Hacer pedido/ }));
+  unmount();
+
+  open(<CheckoutScreen />);
+  expect(screen.getByRole('radio', { name: /Oficina/ })).toBeChecked();
+  expect(screen.getByRole('textbox', { name: 'Referencia (opcional)' })).toHaveValue('Portón');
+  expect(screen.getByRole('alert')).toHaveTextContent('Puedes volver a intentar: no se creará dos veces.');
+  await userEvent.click(screen.getByRole('button', { name: 'Volver a intentar' }));
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Referencia (opcional)' }), ' azul');
+  expect(screen.getByRole('alert')).toHaveTextContent('No sabemos si tu pedido anterior llegó. Revísalo en Pedidos: si haces este, podrían ser dos.');
+  expect(screen.getByRole('link', { name: 'Ver mis pedidos' })).toBeInTheDocument();
+  answerCheckout(() => Response.json({ orderId: ORDER_ID }, { status: 201 }));
+  await userEvent.click(screen.getByRole('button', { name: /^Hacer pedido/ }));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith('/cliente/pedidos'));
+
+  const sent = request.mock.calls.filter(([path]) => path === '/api/v1/orders').map(([, init]) => init as { headers: Record<string, string>; body: string });
+  const keys = sent.map(({ headers }) => headers['Idempotency-Key']);
+  expect(sent[1]?.body).toBe(sent[0]?.body);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
 });
 
 test('an order follows its delivery on the map, and each change is announced once', async () => {

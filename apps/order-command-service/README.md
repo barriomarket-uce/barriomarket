@@ -1,6 +1,7 @@
 # order-command-service
 
 Write side of the **Core Order** bounded context (CQRS): checkout and the order state machine.
+The prices of an order come from `catalog-service`, never from the client.
 Every change stores the order and its domain event in the same PostgreSQL transaction
 (**transactional outbox**); a relay publishes the events to Kafka as Avro records registered in
 Apicurio. Reads (order history, order status) belong to `order-query-service`, so this API has no
@@ -19,13 +20,13 @@ ec.barriomarket.order
 ├── domain        Order aggregate, OrderStatus state machine, Money, events, OrderPricingPolicy (plain Java)
 ├── ports
 │   ├── in        CreateOrder, ConfirmPayment, AcceptOrder, MarkOrderReady, CancelOrder, RecordTripProgress use cases
-│   └── out       OrderRepository, DomainEventPublisher, TripCanceller, UnitOfWork
+│   └── out       OrderRepository, DomainEventPublisher, StoreCatalog, TripCanceller, UnitOfWork
 ├── application   One service per use case (no Spring annotations)
 └── adapters
     ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context (RBAC and correlation id from libs/java/web-identity)
     ├── out/persistence   JPA entities with @Version, OrderRepositoryAdapter
     ├── out/messaging     Outbox writes (Avro JSON payload), topic routing; relay, cleanup and metrics from libs/java/outbox
-    ├── out/grpc          GrpcTripCanceller: client of DispatchService in fleet-dispatch-engine
+    ├── out/grpc          GrpcStoreCatalog (catalog-service) and GrpcTripCanceller (fleet-dispatch-engine), over UnaryCaller: deadline, retry and correlation
     └── config            Bean wiring and the transactional decorators (TransactionTemplate)
 ```
 
@@ -82,7 +83,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 
 | Method and path | Effect | Event |
 |---|---|---|
-| `POST /api/v1/orders` | Place an order → `201` + `Location`; `409` if the store is suspended. `tenantId` in the body is the store, the one of `GET /api/v1/stores` | `OrderCreated` → `order-events` |
+| `POST /api/v1/orders` | Place an order → `201` + `Location`. `tenantId` in the body is the store, the one of `GET /api/v1/stores`. See [Placing an order](#placing-an-order) | `OrderCreated` → `order-events` |
 | `POST /api/v1/orders/{id}/payment-confirmation` | CREATED → PAID → `204` | `OrderPaid` → `order-events` |
 | `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
 | `POST /api/v1/orders/{id}/rejection` | PAID → REJECTED → `204`. Body `{"reason": "…"}`, required, at most 500 characters | `OrderRejected` → `order-events` |
@@ -135,11 +136,43 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   The same holds when two people of the merchant accept and reject the same order at once.
 - **Correlation:** `X-Correlation-Id` is optional and generated when absent. It goes to the logs (MDC)
   and to the Kafka headers of the events the request causes (see [Tracing](#tracing)).
-- **Errors:** RFC 9457 problem details. `400` for validation or missing identity headers, `403` when
+- **Errors:** RFC 9457 problem details; the ones of a new order have a `code`. `400` for validation or missing identity headers, `403` when
   the caller's groups are not allowed, `404` when the order does not exist for the tenant or belongs to
   another customer (cancellation), `409` for a transition that is invalid or not allowed to the caller,
   a trip that already started, or a concurrent update, `503` with `Retry-After` when the dispatch engine does
   not confirm a cancellation.
+
+## Placing an order
+
+The client sends the store, the SKUs with their quantity, and the address. Any other field is ignored, so an altered price
+changes nothing. The name, the price, the delivery fee and the pickup come from `CatalogService.GetStoreProducts`.
+The rules are in [ADR-017](../../docs/adr/ADR-017-flujo-de-compra.md#implementación-bm-58).
+
+`Idempotency-Key` is a required header: a UUID for each order that the customer wants.
+
+`CreateOrderService`:
+
+1. In a short transaction, look for an order of the customer with that key: the same content gets the same order, and
+   another one a `422`. If there is none, check that the store is not suspended.
+2. Ask the catalog, **without a transaction or a database connection**.
+3. In its own transaction, store the order and its event.
+4. If another request with the key was faster, the unique constraint rejects this one, and step 1 repeats.
+
+| `code` | Status | More |
+|---|---|---|
+| `INVALID_REQUEST` | `400` | 1 to 100 lines, no repeated product, 1 to 20 units each |
+| `STORE_NOT_FOUND` | `404` | |
+| `STORE_CLOSED` | `409` | `opensAt`, if the store opens again |
+| `PRODUCTS_UNAVAILABLE` | `409` | `unknownProducts` and `soldOutProducts` |
+| `STORE_SUSPENDED` | `409` | See [Suspended tenants](#suspended-tenants) |
+| `IDEMPOTENCY_KEY_REUSED` | `422` | |
+| `CATALOG_UNAVAILABLE` | `503` | `Retry-After: 2` |
+
+- **A rejection stores nothing**, so it does not use up the key.
+- **The key and a hash of the content are columns of `orders`**, unique for each customer and null in the orders from
+  before BM-58. The order of the lines does not change the hash.
+- **Client:** 3 s of deadline per attempt and one retry. `catalog-service` can take 2.5 s when Strapi is slow and Redis
+  does not answer. The catalog is not part of the readiness.
 
 ## Events
 
@@ -229,12 +262,11 @@ per tenant with its status and `tenantVersion`):
 | `TenantReactivated` | ACTIVE |
 | `TenantPlanChanged` | ignored |
 
-- `POST /api/v1/orders` for a SUSPENDED tenant is a 409 problem detail (`title: Tenant suspended`).
+- `POST /api/v1/orders` for a SUSPENDED tenant is a 409 problem detail (`code: STORE_SUSPENDED`).
   Orders already placed keep their life cycle.
 - **Unknown tenant = ACTIVE.** A tenant with no row (no event received yet, or a tenant id that
-  `auth-tenant-service` does not know) is treated as active: the identity comes from a token Kong
-  validated, and blocking every order until the first event arrives would stop the service whenever
-  the topic lags. The status is eventually consistent: an order placed between a suspension and its
+  `auth-tenant-service` does not know) is treated as active: blocking every order until the first event
+  arrives would stop the service whenever the topic lags. The store must still be in the catalog. The status is eventually consistent: an order placed between a suspension and its
   event being applied is accepted.
 - **Idempotent:** the upsert only applies a `tenantVersion` newer than the stored one, so repeated
   or out-of-date events change nothing.
@@ -287,6 +319,7 @@ docker compose -f deploy/compose/docker-compose.yml logs order-command-service f
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:29092` | |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` | Apicurio Confluent-compatible API |
 | `FLEET_GRPC_TARGET` | `dns:///localhost:9090` | `DispatchService` of `fleet-dispatch-engine` |
+| `CATALOG_GRPC_TARGET` | `dns:///localhost:9091` | `CatalogService` of `catalog-service` |
 | `SPRING_PROFILES_ACTIVE` | — | `local` (Compose, `sslmode=disable`, text logs) or `academy` (RDS, `sslmode=require`, JSON logs) |
 
 - **Probes:** `/actuator/health/liveness` and `/actuator/health/readiness`. Readiness includes the
@@ -312,9 +345,9 @@ docker compose -f deploy/compose/docker-compose.yml --profile infra --profile ap
 
 # Place an order and move it to READY_FOR_PICKUP
 # Without Kong the identity headers go directly: the customer creates, the owner moves the order
-$customer = @{ 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
+$customer = @{ 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER'; 'Idempotency-Key' = [guid]::NewGuid().ToString() }
 $owner = @{ 'X-Tenant-Id' = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
-$body = '{"tenantId":"0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90","lines":[{"productId":"SKU-1","name":"Seco de pollo","unitPrice":4.50,"quantity":2}],"deliveryFee":1.50,"discount":0.00,"pickup":{"lat":-0.2105,"lon":-78.4910},"deliveryAddress":{"street":"Av. Amazonas N24-03","reference":"Lobby","lat":-0.1807,"lon":-78.4678}}'
+$body = '{"tenantId":"0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90","lines":[{"productId":"SKU-PAN-YUCA","quantity":2}],"deliveryAddress":{"street":"Av. Amazonas N24-03","reference":"Lobby","lat":-0.1807,"lon":-78.4678}}'
 $order = Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/orders -Headers $customer -ContentType 'application/json' -Body $body
 foreach ($step in 'payment-confirmation', 'acceptance', 'ready') {
   Invoke-RestMethod -Method Post -Uri "http://localhost:8081/api/v1/orders/$($order.orderId)/$step" -Headers $owner
@@ -346,6 +379,8 @@ run at the same time on `target/`.
   that stops answering, comes back and gets the event applied.
   `TripCancellationIT` cancels orders against a gRPC server that answers, is slow, is down and comes back: a
   409 or a 503 changes neither the order nor the outbox, and waiting cancellations hold no connection.
+  `OrderPricingIT` does the same with the catalog: an altered request, every rejection, the idempotency key with ten
+  requests at once, and a catalog that hangs or is down.
 - **gRPC code:** Maven generates it from `libs/contracts/proto` in every build; it is not versioned. `protoc`
   and `protoc-gen-grpc-java` need glibc, so the build stage of the image is Ubuntu; the final one is Alpine.
 - **Contract drift:** `OpenApiDriftIT` fails when `openapi.yaml` differs from the generated document.

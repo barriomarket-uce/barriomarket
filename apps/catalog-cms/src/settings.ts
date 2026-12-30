@@ -17,6 +17,11 @@ export function demoTenantId(env: Environment): string {
   return value;
 }
 
+/** Stores of the automated tests. Only docker-compose.e2e.yml sets it: never a Helm value (ADR-017). */
+export function testStoresFile(env: Environment): string | undefined {
+  return env.TEST_STORES_FILE?.trim() || undefined;
+}
+
 /** What Strapi shares with catalog-service: the token that reads the catalog, and the key that signs the notices. */
 export interface CatalogServiceLink {
   readToken: string;

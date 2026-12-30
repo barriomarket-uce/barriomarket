@@ -9,11 +9,11 @@
 //
 // Environment (credentials only through the environment, never -e, never printed): BASE_URL, COGNITO_CLIENT_ID,
 // COGNITO_REGION or COGNITO_ENDPOINT, PROD_LOAD_CUSTOMER_USERNAME / _PASSWORD, PROD_LOAD_OWNER_USERNAME / _PASSWORD,
-// RATE (writes/s), HOLD (7m), RUN_ID and K6_SUMMARY_PATH (hpa-load-summary.json).
+// RATE (writes/s), HOLD (7m), CATALOG_WAIT_S (120), RUN_ID and K6_SUMMARY_PATH (hpa-load-summary.json).
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter } from 'k6/metrics';
-import { headers, metricValue, orderBody, signIn, tenantOf } from './lib/gateway.js';
+import { headers, metricValue, newOrderHeaders, orderBody, signIn, tenantOf, waitForCatalog } from './lib/gateway.js';
 
 const WRITES_PER_ITERATION = 3;
 const MAX_RATE = 70;
@@ -49,17 +49,22 @@ export const options = {
     'http_req_duration{phase:load}': ['p(95)<500'],
     'http_reqs{phase:load}': ['count>0'],
   },
-  setupTimeout: '60s',
+  setupTimeout: '180s',
 };
 
 export function setup() {
   const customer = signIn('PROD_LOAD_CUSTOMER_USERNAME', 'PROD_LOAD_CUSTOMER_PASSWORD').access;
   const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access;
-  return { customer, owner, tenantId: tenantOf(owner) };
+  const tenantId = tenantOf(owner);
+  waitForCatalog(BASE_URL, customer, tenantId);
+  return { customer, owner, tenantId };
 }
 
 function write(path, body, token, name, expected) {
-  const response = http.post(`${BASE_URL}/api/v1/orders${path}`, body, { headers: headers(token, body !== null), tags: { name } });
+  const response = http.post(`${BASE_URL}/api/v1/orders${path}`, body, {
+    headers: body === null ? headers(token, false) : newOrderHeaders(token),
+    tags: { name },
+  });
   if (response.status === 429) rateLimited.add(1);
   if (response.status === 0) unanswered.add(1);
   return check(response, { [`${name} -> ${expected}`]: (r) => r.status === expected }) ? response : undefined;

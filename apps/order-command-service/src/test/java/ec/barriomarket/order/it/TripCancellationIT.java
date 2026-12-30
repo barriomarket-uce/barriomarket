@@ -206,14 +206,12 @@ class TripCancellationIT extends AbstractIntegrationTest {
     }
 
     private OrderId createOrder() {
-        ResponseEntity<Map> created = client("customer-1", "CUSTOMER").post().contentType(MediaType.APPLICATION_JSON)
+        ResponseEntity<Map> created = client("customer-1", "CUSTOMER").post()
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
                 .body("""
                         {
                           "tenantId": "%s",
-                          "lines": [{"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 1}],
-                          "deliveryFee": 1.50,
-                          "discount": 0.00,
-                          "pickup": {"lat": -0.2105, "lon": -78.4910},
+                          "lines": [{"productId": "SKU-1", "quantity": 1}],
                           "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "lat": -0.1765, "lon": -78.4790}
                         }
                         """.formatted(TENANT))

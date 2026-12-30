@@ -640,9 +640,10 @@ async function run() {
 
     const preflight = await fetch(`${PROXY}/api/v1/orders`, {
       method: 'OPTIONS',
-      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' },
+      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type,idempotency-key' },
     });
     check('CORS preflight from the dev origin', preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+    check('CORS allows the key of a new order', /idempotency-key/i.test(preflight.headers.get('access-control-allow-headers') ?? ''));
     checkNoServerHeaders('CORS preflight', 200, preflight);
     checkSecurityHeaders('CORS preflight', 200, preflight);
     const readPreflight = await fetch(`${PROXY}/api/v1/orders/${randomUUID()}`, {

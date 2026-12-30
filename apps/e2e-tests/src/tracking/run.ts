@@ -49,8 +49,7 @@ async function main(): Promise<number> {
 
   // The clock of the server may differ from this one: the ids tell which orders are of the run
   const from = new Date(Date.now() - 5 * 60_000).toISOString();
-  const product = `TRK-${required('RUN_ID')}`;
-  const ids = await acceptedOrders(count, REQUESTS_PER_SECOND, () => acceptedOrder(tokens, orderOf(tenantOf(tokens.owner), product, randomPoint(area), randomPoint(area))));
+  const ids = await acceptedOrders(count, REQUESTS_PER_SECOND, () => acceptedOrder(tokens, orderOf(tenantOf(tokens.owner), randomPoint(area))));
   for (const id of ids) await call(`/api/v1/orders/${id}/ready`, tokens.owner, 204);
   log(`${count} orders ready; the couriers need ${legMs / 1000} s to reach the store`);
 

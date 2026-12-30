@@ -26,7 +26,7 @@ public class FleetGrpcConfiguration {
     static ManagedChannel channel(String target) {
         return ManagedChannelBuilder.forTarget(target)
                 .usePlaintext()
-                // Cancellations are rare: do not keep a connection open between them
+                // Without calls, do not keep a connection open
                 .idleTimeout(30, TimeUnit.SECONDS)
                 .build();
     }

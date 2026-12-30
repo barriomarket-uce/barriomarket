@@ -74,6 +74,13 @@ public class OrderJpaEntity {
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 
+    /** Of the request that created the order: null in the orders of before BM-58. Never changes. */
+    @Column(name = "idempotency_key", updatable = false)
+    private UUID idempotencyKey;
+
+    @Column(name = "request_hash", length = 64, updatable = false)
+    private String requestHash;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -235,6 +242,15 @@ public class OrderJpaEntity {
 
     public void setRejectionReason(String rejectionReason) {
         this.rejectionReason = rejectionReason;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
+    }
+
+    public void setSubmission(UUID idempotencyKey, String requestHash) {
+        this.idempotencyKey = idempotencyKey;
+        this.requestHash = requestHash;
     }
 
     public Instant getCreatedAt() {

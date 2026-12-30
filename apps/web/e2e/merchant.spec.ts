@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { asStore, cancelButton, isPhone, NEXT_READ, placeOrder } from './customer';
 import { expect, signIn, test } from './fixtures';
-import { actionsSent, expectSoon, listen, onlyPaid, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
+import { actionsSent, expectSoon, listen, LONELY_OWNER, LONELY_STAFF, onlyPaid, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
 
 test('the store takes an order from the payment to the courier, and the customer sees each change', async ({ page, otherPage: store }) => {
   test.setTimeout(60_000);
@@ -81,11 +81,11 @@ test('the customer cancels while the store has the order open: 409 with its mess
 test('without a courier: the search is over, staff reads who can cancel, and the owner cancels', async ({ page, otherPage: staff }) => {
   const id = await placeWithoutCouriers();
   await asStore(id, 'pay', 'accept', 'ready');
-  const panelOfStaff = await openPanel(staff, id, 'demo-staff');
+  const panelOfStaff = await openPanel(staff, id, LONELY_STAFF);
   await expectSoon(panelOfStaff.getByText('Sin repartidor disponible. La búsqueda terminó y no se repite. El dueño del comercio puede cancelar el pedido.'));
   await expect(panelOfStaff.getByRole('button', { name: 'Cancelar pedido' })).toHaveCount(0);
 
-  await openBoard(page);
+  await openBoard(page, LONELY_OWNER);
   await showColumn(page, 'Listos');
   await expectSoon(orderIn(page, id).getByText('Sin repartidor disponible'));
   await orderIn(page, id).getByRole('button', { name: `Ver pedido ${shortNumber(id)}` }).click();
@@ -139,7 +139,7 @@ test('to cancel: 503 lets the owner repeat it, and "Trip already started" does n
 test('a double click on "Aceptar" sends one request', async ({ page }) => {
   const id = await placeWithoutCouriers();
   await asStore(id, 'pay');
-  await openBoard(page);
+  await openBoard(page, LONELY_OWNER);
   const sent = actionsSent(page, 'acceptance');
   await orderIn(page, id).getByRole('button', { name: 'Aceptar' }).dblclick();
   await showColumn(page, 'Preparando');
@@ -149,7 +149,7 @@ test('a double click on "Aceptar" sends one request', async ({ page }) => {
 
 test('the panel is in the address: a reload keeps it and Back closes it', async ({ page }) => {
   const id = await placeWithoutCouriers();
-  await openBoard(page);
+  await openBoard(page, LONELY_OWNER);
   await orderIn(page, id).getByRole('button', { name: `Ver pedido ${shortNumber(id)}` }).click();
   await expect(page).toHaveURL(`/comercio?id=${id}`);
   await page.reload();
@@ -204,7 +204,7 @@ test('an order that was already paid rings after a reload, as soon as the browse
   const id = await placeWithoutCouriers();
   await asStore(id, 'pay');
   await untilRead([id], 'PAID');
-  await openBoard(page);
+  await openBoard(page, LONELY_OWNER);
   const stopFilter = await onlyPaid(page, id);
   const sounds = await listen(page);
   await blockSound(page);
@@ -244,7 +244,7 @@ test('history: "Ver más", filters and reload', async ({ page }) => {
   await untilRead([oldest, ...newer], 'CREATED');
   await untilRead([rejected], 'REJECTED');
 
-  await signIn(page, 'demo-owner');
+  await signIn(page, LONELY_OWNER);
   await page.getByRole('link', { name: 'Historial' }).click();
   await expect(page).toHaveURL('/comercio/historial');
   await page.getByRole('button', { name: 'Hoy' }).click();
