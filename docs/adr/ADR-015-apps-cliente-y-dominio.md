@@ -70,9 +70,9 @@
 
 ## Implementación (BM-42)
 
-- **Catálogo de demostración** dentro de la app: una tienda, 12 productos y 3 direcciones, con un aviso visible. Se reemplaza cuando exista `catalog-service` (H4). Los precios los envía la app; una vez creado el pedido, los totales son los del servidor.
+- **Catálogo de demostración** dentro de la app: una tienda, 12 productos y 3 direcciones, con un aviso visible. Se reemplaza cuando exista `catalog-service` (H4). La app envía solo los SKU, que son los del catálogo real; los totales del pedido son los del servidor (BM-58).
 - **Consulta periódica del estado:** la app lee `GET /orders/{id}` cada 5 s mientras la pantalla está visible y el pedido sigue abierto; si falla, espera 10, 20 y 30 s. Descarta solo una `orderVersion` menor: ASSIGNED se deriva en la lectura y no la sube, así que con la misma versión vale siempre la última respuesta. El WebSocket queda para el mapa (BM-48).
-- **Crear un pedido no es idempotente:** `POST /orders` no tiene `Idempotency-Key`. La app envía una sola vez aunque se toque dos veces o se cambie de pantalla, y nunca reintenta sola. Sin respuesta, avisa que no sabe si el pedido llegó y lleva a Pedidos. **Limitación:** si se recarga la página con el envío en camino, la respuesta se pierde y el carrito sigue lleno; solo una clave de idempotencia en el servicio lo resuelve.
+- **Crear un pedido es idempotente (BM-58):** cada pedido lleva una `Idempotency-Key`, que la app guarda con la solicitud y sobrevive a una recarga. La app envía una sola vez aunque se toque dos veces o se cambie de pantalla, y nunca reintenta sola. Sin respuesta, avisa que no sabe si el pedido llegó y que puede volver a intentar sin duplicarlo. Las reglas están en [ADR-017](ADR-017-flujo-de-compra.md#implementación-bm-58).
 - **Sin precarga de rutas:** cada enlace carga su pantalla al usarse. La precarga sumaba una cuarta parte de las solicitudes de una visita, y Kong las limita por IP (1000 por segundo en la web desde BM-48, ADR-010).
 
 ## Implementación (BM-48)

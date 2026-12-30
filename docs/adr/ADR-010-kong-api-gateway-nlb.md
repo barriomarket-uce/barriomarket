@@ -82,6 +82,7 @@ Los clientes web, móviles y de escritorio consumen REST, GraphQL y WebSockets. 
 
   - **`/` no lleva métodos.** Kong prefiere la ruta con más condiciones antes que la más larga. Con `methods: [GET]`, `/` se quedaría con `GET /api/v1/tenants/{id}`, cuya ruta no declara métodos. `test-kong-gateway.mjs` falla si alguien los agrega.
   - **Router explícito:** `kong.yaml` fija `env.router_flavor: "traditional"`, que el clúster ya usaba por ser el valor por defecto del chart. La prueba local y el Kong de Compose lo leen de ahí; antes, la prueba corría con el valor por defecto de la imagen (`traditional_compatible`). Ninguna de sus 51 comprobaciones cambió de resultado.
+  - **`Idempotency-Key` (BM-58):** el CORS de las rutas con token la permite, porque `POST /api/v1/orders` la exige. El CORS público no.
   - **CORS público:** `ingress.public.cors` es opcional y solo permite `GET`, sin `Authorization`. Lo usa `/api/v1/config` para los servidores de desarrollo. La web no necesita CORS, porque comparte dirección con la API.
   - **Lo que ninguna ruta toma llega a la web,** así que Kong ya no responde su propio 404. nginx devuelve 404 en JSON para `/api/*` y `/ws/*`, nunca una página.
   - **Una sola tabla de rutas fuera del clúster:** `infra/kong/declarative-config.mjs`, que usan la prueba local y el Kong de Compose. Una prueba unitaria la compara con los values de Helm y falla si difieren.

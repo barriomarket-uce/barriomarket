@@ -47,14 +47,30 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(b) Cancelación:** `OrderCancelled` en `order-events`; `ready` después → 409 con ProblemDetail.
 - **(c) Transición inválida:** `ready` sin acceptance → 409 y ningún evento nuevo durante 3 s.
 - **(d) RBAC y aislamiento:** un `CUSTOMER` en `payment-confirmation` → 403; el dueño de otro tenant → 404.
-- **(e) Tenant suspendido** (`tenants.e2e.ts`): crear un pedido → 409; tras la reactivación, 201.
+- **(e) Tienda suspendida** (`tenants.e2e.ts`): con El Vecino, crear un pedido → 409; tras la reactivación, 201. Al terminar, también si falla, espera a que la tienda vuelva a recibir pedidos.
 - **(f) Rechazo (BM-38):** pedido pagado y rechazado por `TENANT_STAFF` → `OrderRejected` en `order-events`; el cliente lee `REJECTED` con el motivo en `order-query-service`, y `acceptance` después → 409.
 - **(g) Entrega (BM-44):** de `CREATED` a `DELIVERED`, leído por el cliente con todas sus fechas en orden; cada evento del viaje y del pedido aparece una vez, con el `correlationId` de `OrderReadyForPickup`.
 - **(h) Segundo viaje (BM-44):** dos pedidos seguidos en la zona de reutilización van al mismo repartidor, en viajes distintos.
 - **(i) Cancelación de un pedido asignado (BM-45):** el dueño cancela en cuanto llega `CourierAssigned`. Antes de que el simulador termine su primer tramo, Redis ya muestra al repartidor sin viaje, sin carga y sin lock: los avisos tardíos también liberan, así que leerlo después no probaría nada. El pedido queda `CANCELLED`, sin `TripStarted` ni `OrderInTransit`, y un segundo pedido va al mismo repartidor en otro viaje. El simulador no se entera de la cancelación, así que el caso espera a que termine sus dos tramos.
 - **(j) Seguimiento en vivo (BM-46, `tracking.e2e.ts`):** el cliente y el personal de la tienda se conectan por WebSocket, reciben varias posiciones con `ts` creciente y el aviso de fin, y la conexión se cierra con 1000. Otro cliente de la misma tienda recibe 404 y no obtiene ticket. Un ticket usado da 401 y, tras la entrega, pedir otro da 409. Después los dos consultan el recorrido (BM-47), que tiene todas las posiciones recibidas en vivo, y el otro cliente recibe 404; la espera del historial tiene un límite de 10 s. Tarda unos 23 s: dos tramos de 10 s más la asignación, el cierre y el historial. Escribe en el log la latencia que ve el cliente, sin validarla: la medición de REQ-15 es BM-50.
 
-Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Detalle en `apps/e2e-tests/README.md`.
+**Pedido calculado por el servidor** (`order-pricing.e2e.ts`, BM-58, por Kong y con token):
+
+- **(s)** (`tenants.e2e.ts`) un tenant nuevo no recibe pedidos si el catálogo no tiene su tienda → 404.
+- **(t)** precio, envío, descuento y recogida alterados no cambian el pedido ni `OrderCreated`.
+- **(u)** cada rechazo tiene su `code` y no crea un pedido: tienda inexistente, tienda cerrada, SKU inexistente y solicitud no válida. El producto agotado y el catálogo caído están en `OrderPricingIT`.
+- **(v)** la misma `Idempotency-Key` da el mismo pedido, también con cinco envíos a la vez; con otro contenido, 422; de otro cliente, otro pedido.
+
+**Tiendas de prueba:** `apps/e2e-tests/test-stores.json`. Las agrega `deploy/compose/docker-compose.e2e.yml`, que además usa un proyecto de Compose y unos volúmenes propios. Existen solo ahí: no están en la imagen de Strapi, en Helm ni en el Compose normal. Ninguna prueba compra en La Cuchara, que tiene horario.
+
+| Tienda | Para qué |
+|---|---|
+| `e2e-reuse` | Casos (h) e (i): un repartidor a solas |
+| `e2e-tracking` | Caso (j) y el mapa en vivo de la web |
+| `e2e-no-couriers` | Pedidos sin repartidor, en la web |
+| `e2e-closed` | Tienda cerrada a cualquier hora |
+
+Cada caso sigue sus pedidos por `orderId` y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Antes del primero, la suite espera hasta 120 s a que el catálogo tenga las tiendas. Detalle en `apps/e2e-tests/README.md`.
 
 **Zona de dispatch:** `apps/e2e-tests/dispatch-area.json` es la única fuente del centro (−0,1807, −78,4678, Quito) y del radio (1,5 km) que usan courier-sim, la E2E y k6. Repartidores y puntos de recogida quedan a ≤ 1,5 km del centro, así que cualquier par está a ≤ 3 km, dentro del radio de búsqueda de `fleet-dispatch-engine`. Una prueba unitaria falla si el radio supera 1,5 km.
 
@@ -79,9 +95,9 @@ Cada caso usa un `tenantId` único (UUID) y los consumidores leen desde el offse
 
 ## 5. Carga (release gate)
 
-- `infra/k6/order-dispatch-load.js` (no `smoke.js`, que `up.sh` ejecuta contra Kong y llega con sus rutas): escenario `constant-arrival-rate` de **3 flujos/s durante 60 s**, cada flujo con 4 requests (create → payment-confirmation → acceptance → ready): ≈ 180 pedidos y ≈ 12 req/s. Thresholds: `http_req_failed < 1 %` y `p(95)` de `http_req_duration < 500 ms`.
+- `infra/k6/order-dispatch-load.js` (no `smoke.js`, que `up.sh` ejecuta contra Kong y llega con sus rutas): escenario `constant-arrival-rate` de **3 flujos/s durante 60 s**, cada flujo con 4 requests (create → payment-confirmation → acceptance → ready): ≈ 180 pedidos y ≈ 12 req/s. Los pedidos alternan La Espiga y El Vecino, así que usan dos de las seis particiones. Antes espera al catálogo; esas solicitudes no cuentan (BM-58). Thresholds: `http_req_failed < 1 %` y `p(95)` de `http_req_duration < 500 ms`.
 - El job usa courier-sim con **200 repartidores**, al menos uno por pedido: así ningún pedido espera a que termine otra entrega y la medida es la del despacho.
-- `nx run e2e-tests:load-verify` lee el resumen de k6, los eventos de la corrida en `order-ready-topic` y `fleet-events` (prefijo de tenant `load-<RUN_ID>-`) y `/metrics` de `fleet-dispatch-engine`. Falla si algún pedido listo no tiene `CourierAssigned`, si hay `DispatchFailed` o si el **p99 de `dispatch_assignment_seconds` (interpolado por buckets, como `histogram_quantile`) es ≥ 1 s**. El reporte va al job summary.
+- `nx run e2e-tests:load-verify` lee el resumen de k6, los eventos de la corrida en `order-events`, `order-ready-topic` y `fleet-events` (los pedidos del cliente `load-<RUN_ID>`) y `/metrics` de `fleet-dispatch-engine`. Falla si algún pedido listo no tiene `CourierAssigned`, si hay `DispatchFailed` o si el **p99 de `dispatch_assignment_seconds` (interpolado por buckets, como `histogram_quantile`) es ≥ 1 s**. El reporte va al job summary.
 - La carga de REQ-08 en PROD (≈ 50 RPS contra el NLB, errores < 0,1 %) no es de este gate: ver §8.
 
 ## 6. Por qué E2E y carga son el release gate
@@ -99,8 +115,10 @@ Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
 # Unitarias (con cobertura de domain) y funcionales de los proyectos afectados
 npx nx affected -t lint test integration-test build --base=origin/qa
 
-# Stack de Compose
-docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build --wait
+# Stack de Compose. El segundo archivo agrega las tiendas de prueba y usa un proyecto y unos volúmenes propios.
+# Los puertos son los del Compose normal: hay que apagarlo antes
+$files = '-f', 'deploy/compose/docker-compose.yml', '-f', 'deploy/compose/docker-compose.e2e.yml'
+docker compose @files --profile infra --profile apps --profile web up -d --build --wait
 
 # courier-sim en otra consola, en la zona de dispatch compartida (20 repartidores para E2E, 200 para carga).
 # La E2E necesita además los de las zonas de reutilización y de seguimiento: ver apps/e2e-tests/README.md
@@ -112,7 +130,7 @@ go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept
 # E2E
 npx nx run e2e-tests:e2e
 
-# Web por Kong: agregar --profile web al "up" (http://localhost:8088)
+# Web por Kong (http://localhost:8088)
 npx playwright install chromium
 npx nx run web:e2e
 
@@ -121,7 +139,7 @@ k6 run -e RUN_ID=local1 infra/k6/order-dispatch-load.js
 npx nx run e2e-tests:load-verify
 
 # Apagar
-docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
+docker compose @files --profile infra --profile apps --profile web down -v
 ```
 
 La carga debe correr sobre un stack limpio, para que los histogramas y los repartidores no arrastren datos de otra corrida.

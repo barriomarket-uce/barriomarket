@@ -22,6 +22,9 @@ data of the other services):
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps down -v
 ```
 
+`TEST_STORES_FILE` is the path of a JSON with more stores for that first load. Only
+`deploy/compose/docker-compose.e2e.yml` sets it: the stores of the tests never reach AWS or the normal Compose.
+
 ## In AWS
 
 There is no public route. `scripts/academy/up.sh` creates the administrator with a random password, in a Secret:
