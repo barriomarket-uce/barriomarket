@@ -35,6 +35,13 @@ Cada servicio se prueba como caja negra contra contenedores reales con Testconta
 - `tracking-service`: recorrido completo desde `TripStarted` hasta `ended`; cliente conectado a una réplica que no recibe la telemetría; dos usos simultáneos del mismo ticket; el siguiente viaje del mismo repartidor no llega al cliente del anterior; Redis vaciado a mitad de viaje; corte de la suscripción de Pub/Sub sola (con una ACL de Redis, que sigue respondiendo a `PING`), y apagado. `order-query-service` se simula por HTTP. Los scripts Lua se prueban con los mismos casos en miniredis (unitarias) y en Redis real.
   - Historial (BM-47), con DynamoDB Local: recorrido completo tras la entrega y en páginas; 1500 puntos caducados delante de los válidos; DynamoDB congelado mientras el cliente recibe a tiempo, y su recuperación; arranque sin DynamoDB; apagado con puntos en la cola. Las credenciales (token caducado, IMDS sin respuesta) y los permisos se prueban en las unitarias, contra servidores HTTP falsos: DynamoDB Local no los comprueba.
 
+- `inventory-service` (BM-60): dos instancias del servicio sobre el mismo PostgreSQL, llamadas por gRPC.
+  - 500 pedidos a la vez para 50 unidades: se apartan 50. Falla si se quita el `FOR UPDATE`.
+  - Productos en distinto orden sin interbloqueos (se busca en el registro de PostgreSQL), ajustes del dueño durante las reservas y 8.000 operaciones al azar con la semilla impresa. Al final, el stock cuadra con las reservas.
+  - Cada fila de la tabla de estados de ADR-017, una vez y con ocho repeticiones simultáneas. Confirmar contra vencer, liberar contra confirmar y liberar contra reservar, en los dos órdenes.
+  - Respuesta en menos de 3 s con el pool ocupado, una fila de stock bloqueada, las dos cosas a la vez y PostgreSQL congelado.
+  - Las llamadas concurrentes repiten ante `UNAVAILABLE`, como hará quien use el servicio: en un equipo lento, una espera puede agotar su plazo.
+
 ### Contrato gRPC (BM-45)
 
 Los dos lados generan su código desde el mismo `.proto` y prueban los mismos códigos de error y deadlines: el servidor Go con `bufconn` y el cliente Java contra un servidor real en un puerto local. `buf lint` corre en el `lint` de `contracts-proto` y `buf breaking`, en el workflow «Lint and Build». La interoperabilidad real entre Go y Java la demuestra la E2E, caso (i).
@@ -60,6 +67,9 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(t)** precio, envío, descuento y recogida alterados no cambian el pedido ni `OrderCreated`.
 - **(u)** cada rechazo tiene su `code` y no crea un pedido: tienda inexistente, tienda cerrada, SKU inexistente y solicitud no válida. El producto agotado y el catálogo caído están en `OrderPricingIT`.
 - **(v)** la misma `Idempotency-Key` da el mismo pedido, también con cinco envíos a la vez; con otro contenido, 422; de otro cliente, otro pedido.
+- **(w)** el dueño y el personal leen el stock de su tienda; cliente y repartidor, 403; sin token, 401 (BM-60).
+- **(x)** cada dueño ve y ajusta solo su tienda, aunque envíe otro `X-Tenant-Id`.
+- **(y)** el dueño fija lo disponible de 0 a 9999; repetirlo no cambia nada y fuera de rango es 400.
 
 **Tiendas de prueba:** `apps/e2e-tests/test-stores.json`. Las agrega `deploy/compose/docker-compose.e2e.yml`, que además usa un proyecto de Compose y unos volúmenes propios. Existen solo ahí: no están en la imagen de Strapi, en Helm ni en el Compose normal. Ninguna prueba compra en La Cuchara, que tiene horario.
 
@@ -240,6 +250,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 
 - **Imagen:** `ghcr.io/zaproxy/zaproxy:2.17.1`, fijada por digest en `scripts/academy/zap-scan.sh`.
 - **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los cuatro servicios publicados por Kong: `order-command-service`, `order-query-service`, `auth-tenant-service` y `tracking-service` (BM-50). Los specs declaran el servidor relativo `/`; `infra/zap/openapi-copy.mjs` escribe una copia apuntando al objetivo.
+  - Desde entonces se suman `catalog-service` (BM-56) e `inventory-service` (BM-60). Este último se escanea con el SKU `SKU-ZAP`, que ninguna tienda vende: el `PUT` nunca cambia el stock de un producto real. Todavía no se ha escaneado.
 - **Fuera del alcance:** el WebSocket de `tracking-service` (`/ws/v1/tracking`). No está en su OpenAPI, y `zap-api-scan.py` no prueba mensajes de WebSocket. Su ticket de un solo uso y el acceso a pedidos ajenos los cubren las pruebas del servicio y la E2E (j).
 - **Pedido real:** antes de escanear, el script pide por la API el pedido `DELIVERED` más reciente de la tienda y lo pone como ejemplo de `orderId` en la copia (`infra/zap/delivered-order.mjs`). Sin él, ZAP envía el texto `orderId` y el servicio responde 404 sin leer nada, como pasó en los ciclos de H2.
   - `DELIVERED` es un estado final: los cinco comandos de `order-command-service` responden 409. Al terminar, el script comprueba que el estado y `orderVersion` son los mismos; si cambiaron, falla.

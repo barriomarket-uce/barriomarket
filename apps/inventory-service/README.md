@@ -1,0 +1,156 @@
+# inventory-service
+
+Inventory bounded context (ADR-017): how many units of each product a store has, and which ones are set aside for an
+order until it is paid. Java 21, Spring Boot 3.5, hexagonal architecture, PostgreSQL schema `inventory` (role
+`svc_inventory`) and a transactional outbox to the Kafka topic `inventory-events`.
+
+With many orders at once for the same product, it never sets aside more than there is.
+
+Nobody calls it to buy yet: `order-command-service` does from BM-62 on.
+
+## Architecture (hexagonal)
+
+```
+ec.barriomarket.inventory
+├── domain        Reservation (the table of states), StockLines, StockLevel, StockMovement, AvailableUnits;
+│                 events and exceptions. No framework imports (ArchUnit)
+├── ports
+│   ├── in        ReserveStock, ConfirmStock, ReleaseStock, ExpireReservation, GetInventory, AdjustStock
+│   └── out       ReservationRepository, StockRepository, ServerClock, StockEventPublisher
+├── application   One service per use case, without Spring
+└── adapters
+    ├── in/grpc            InventoryGrpcService, the server and its limits (CallLimits, CallObserver)
+    ├── in/rest            InventoryController, TenantResolver, ProblemDetailsAdvice, OpenAPI
+    ├── in/scheduling      ExpirationJob
+    ├── out/persistence    JDBC repositories (JdbcClient; no JPA) and the clock of PostgreSQL
+    ├── out/messaging      Avro mapper and outbox publisher (libs/java/outbox)
+    ├── out/metrics        ExpirationMeter
+    └── config             wiring and Transactional*UseCase decorators (READ COMMITTED, 2 s)
+```
+
+## Stock
+
+Each row is a product (SKU) of a store: `on_hand` units, of which `reserved` are set aside. The available ones are the
+difference. A product without a row has none. Two `CHECK` constraints refuse a negative reserve and one above the units
+on hand.
+
+Flyway seeds 1000 units of every product of the three demonstration stores. `FlywayMigrationIT` compares them with
+`apps/catalog-cms/src/seed/stores.json`. La Espiga is the tenant of `DEMO_TENANT_ID`.
+
+## gRPC
+
+`barriomarket.inventory.v1.InventoryService` ([proto](../../libs/contracts/proto/barriomarket/inventory/v1/inventory.proto)),
+port 9090. Only the pods of the cluster reach it: Kong has no route.
+
+| Call | What it does |
+|---|---|
+| `ReserveStock` | Sets every line of the order aside for 15 minutes, or none. Without enough stock it says which products fall short and how many are left |
+| `ConfirmStock` | Takes the units out of the store |
+| `ReleaseStock` | Gives the units back, also after a confirmation. An unknown order is recorded: its reservation is refused if it arrives later |
+
+The three are idempotent. Business results are values of the response. The complete table of states is in
+[ADR-017](../../docs/adr/ADR-017-flujo-de-compra.md#implementación-bm-60).
+
+| Status | When | Repeat |
+|---|---|---|
+| `INVALID_ARGUMENT` | Not a UUID; not 1 to 100 lines; a repeated SKU, or one that is not 1 to 64 characters; a quantity that is not 1 to 9999 | No |
+| `ALREADY_EXISTS` | The same order with another store or other lines | No |
+| `UNAVAILABLE` | It could not finish in time | Yes |
+
+### Time of a call
+
+**Every call is answered in less than 3 seconds. Callers use a deadline of 3 s.**
+
+| Limit | Value |
+|---|---|
+| Wait for a connection of the pool | 1 s |
+| Transaction, with every wait for a lock | 2 s |
+| The whole call, from its arrival, whatever happens | 2.5 s |
+| Calls in progress; the next ones are refused at once | 100 |
+
+`UNAVAILABLE` does not say if the operation was done: the work of a call out of time can still end. Repeating the same
+call is safe and gives the final result; releasing the order is safe too.
+
+### Transport
+
+`grpc-okhttp`, which the Java clients already use: no native libraries. gRPC marks its server as experimental, so
+`InventoryGrpcServerTest` checks on a real socket what the service needs of it: 20,000 calls from 80 threads, the renewal
+of connections by age without losing a call, and a shutdown that waits for the calls in progress.
+
+## Concurrency
+
+- Every operation locks the row of the order first, and then its products with `ORDER BY sku FOR UPDATE`. Two orders with
+  the same products never block each other.
+- The clock is the one of PostgreSQL, the only one that all the replicas share. It is read with `clock_timestamp()` once
+  the lock is held: `now()` is the start of the transaction, and after a wait it would accept an expired reservation.
+- Every replica looks for expired reservations every 5 s, with `FOR UPDATE SKIP LOCKED` and one transaction for each. An
+  expired reservation cannot be confirmed, even before that.
+
+`StockConcurrencyIT` fails without the `FOR UPDATE`.
+
+## API of the merchant
+
+Through Kong, `/api/v1/inventory` ([openapi.yaml](openapi.yaml), also in `/docs/api`). The store comes from the token.
+
+| Request | Who |
+|---|---|
+| `GET /api/v1/inventory` | `TENANT_OWNER`, `TENANT_STAFF` |
+| `PUT /api/v1/inventory/{sku}` with `{"available": 0..9999}` | `TENANT_OWNER` |
+
+`PUT` sets the units for sale. The server adds the ones that are set aside, so it never breaks a reservation, and
+repeating it gives the same result. Any other group gets `403`. Errors are RFC 9457 problem details; a database that does
+not answer in time is `503` with `Retry-After` and `code: INVENTORY_UNAVAILABLE`.
+
+Regenerate `openapi.yaml` with `./mvnw verify -pl :inventory-service -am -Dopenapi.regenerate=true`.
+
+## Events
+
+Topic `inventory-events`, key `tenantId`, 6 partitions, 7 days. Avro in `libs/contracts/avro/inventory`.
+
+| Event | When | Besides `eventId`, `orderId`, `tenantId`, `occurredAt` |
+|---|---|---|
+| `StockReserved` | The units are set aside | `expiresAt` |
+| `StockConfirmed` | They leave the store | |
+| `StockReleased` | They are for sale again | `reason`: `RELEASED` or `EXPIRED` |
+
+Releasing an unknown order publishes nothing. Nobody consumes the topic yet (BM-62).
+
+## Metrics
+
+`/actuator/prometheus`. No label has a SKU or an order.
+
+| Metric | Meaning |
+|---|---|
+| `inventory_operations_total{operation, result}` | gRPC calls by result (`reserved`, `insufficient_stock`, `unavailable`...) |
+| `inventory_operation_seconds{operation}` | Time until the answer |
+| `inventory_reservations_expired_total` | Reservations closed because their time was over |
+| `outbox_*` | The ones of `libs/java/outbox` |
+
+Readiness includes the database and not Kafka: the outbox absorbs a broker outage.
+
+## Known limits
+
+- Up to 5 s pass from the expiration of a reservation until its units are for sale again. In that time another order can
+  get `INSUFFICIENT_STOCK`.
+- A product created in Strapi cannot be sold until the owner registers its stock.
+- The SKU of a `PUT` is not compared with the catalog. A wrong one is stored and has no effect.
+- A SKU with `/` cannot be adjusted through the API: the server refuses an encoded slash in a path. The catalog has none.
+- Reservations are never deleted: they are what refuses a late one. The table grows with the orders.
+
+## Run
+
+| Variable | Meaning |
+|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | PostgreSQL (Secret `db-inventory-service` in EKS) |
+| `KAFKA_BOOTSTRAP_SERVERS`, `SCHEMA_REGISTRY_URL` | Kafka and Apicurio |
+| `DEMO_TENANT_ID` | Tenant of La Espiga. The service does not start without it |
+
+```powershell
+npx nx run inventory-service:test
+npx nx run inventory-service:integration-test   # needs Docker
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build
+```
+
+In Compose: http://localhost:8089 (REST) and `localhost:9092` (gRPC).
+
+The random run of `StockConcurrencyIT` prints its seed; repeat one with `-Dstock.seed=<seed>`.

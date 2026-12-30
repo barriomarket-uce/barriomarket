@@ -119,10 +119,13 @@ Compose. No test buys in La Cuchara, which has a timetable.
   an unknown SKU and an invalid request get their `code` and create no order. One `Idempotency-Key` gives one order, also
   with five requests at once; `422` with another content; and another customer can use the same key. They need the
   `web` profile.
+- **(w) (x) (y) Stock of a store** (`e2e/inventory.e2e.ts`, BM-60): through Kong, with a token. The owner and the staff read
+  the stock of their store, and a customer, a courier and no token do not. Only the owner adjusts it, from 0 to 9999, and
+  only in their store, whatever `X-Tenant-Id` the request brings. It leaves the units as they were. It needs the `web` profile.
 
 ## Identity
 
-Except for cases k to r and t to v, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
+Except for cases k to r and t to y, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
 access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
 `tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. Neither has a customer (BM-57), whose orders carry the store in
 the body. `OrderClient` takes the
@@ -159,7 +162,7 @@ third courier-sim runs its only courier, with legs of 10 s and a position every 
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
 | `ORDER_QUERY_METRICS_URL` | `http://localhost:8084/actuator/prometheus` (`load-verify`) |
 | `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
-| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to r and t to v) |
+| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to r and t to y) |
 | `VERIFY_TIMEOUT_MS` | `60000`: how long `load-verify` waits for the assignments |
 
 ## Freshness of the catalog

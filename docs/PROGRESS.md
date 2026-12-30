@@ -10,13 +10,13 @@
 
 - **Documento Fuente:** Propuesta de Arquitectura v1.3 (`BM-ARCH-PROP-001`) — 28/12/2026
 - **Estado Global:** H3 cerrado; Sprint 4 (H4) en curso (0/25 Requerimientos Completados). H0 cerrado sin video propio; H1 cerrado en infraestructura; H2 cerrado el 2026-12-24 (`prod-rc/01`) y H3 el 2026-12-28 (`prod-rc/06`), cada uno con su ciclo de PROD.
-- **Alcance:** 13 servicios ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). Existen 8, contando Kong.
+- **Alcance:** 13 servicios ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). Existen 9, contando Kong.
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-59-real-catalog` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-60-inventory-service` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-59 (web del cliente con el catálogo real), probada en Compose, sin AWS. Sigue BM-60 (`inventory-service`). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57) y BM-58 (pedido calculado por el servidor, PR #58) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-60 (`inventory-service`: stock con reserva), probada en Compose, sin AWS. Sigue BM-61 (`payment-service`). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58) y BM-59 (web con el catálogo real, PR #59) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-30
 
@@ -1026,6 +1026,45 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Simulado en las pruebas:** la compra en La Cuchara, que abre de 11:00 a 16:00. Se interceptan "abierta" y la respuesta a `POST /orders`; se comprueba la solicitud que sale. También lo agotado y el catálogo caído.
   - **Sin probar:** AWS y un teléfono real.
 
+- 2026-12-30: **`inventory-service`: stock con reserva, confirmación y liberación** (`feat/BM-60-inventory-service`, BM-60). BM-59 está en `qa` (PR #59, `0595965`, seis workflows en verde). Probado en Compose, sin AWS. No se marca ningún REQ.
+  - **Qué hay:** reservar, confirmar y liberar por gRPC, vencimiento a los 15 minutos, stock por Kong para el comercio y el tópico `inventory-events`. Nadie lo llama al comprar hasta BM-62. Reglas, tabla de estados, límites y notas para BM-62 en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-60).
+  - **500 pedidos a la vez para 50 unidades, con dos instancias:**
+
+    | | Apartadas | Sin stock | Errores |
+    |---|---|---|---|
+    | Con el bloqueo | **50** | 450 | 0 |
+    | Sin `FOR UPDATE` | 50, porque la base rechaza el resto | 444 | 6, más interbloqueos |
+    | Sin `FOR UPDATE` ni restricciones | **56** | 1 | 443 |
+
+    Sin el bloqueo fallan las cuatro pruebas concurrentes. Se quitó solo en una copia.
+  - **Plazo de una llamada:** 1,0 s con el pool ocupado, 2,0 s con una fila bloqueada y 2,5 s con PostgreSQL congelado. Quien llama debe esperar 3 s.
+  - **`grpc-okhttp` se queda:** pasan 20.000 llamadas concurrentes, el cierre con llamadas en curso y la renovación de conexiones por edad.
+  - **Un minuto a saturación** (40 clientes, 27.834 llamadas): p50 de 65 ms y p99 de 153 ms. 74 llamadas (0,27 %) recibieron `UNAVAILABLE`, casi todas en dos pausas de 1 a 2 s de este equipo.
+  - **Load Tests en local, con el mismo Compose:**
+
+    | | Asignados | p99 de despacho (límite 1 s) | p95 de la proyección |
+    |---|---|---|---|
+    | `qa` 1 | 180 de 180 | **1,600 s** | 50 ms |
+    | rama 1 | 181 de 181 | 0,048 s | 44 ms |
+    | rama 2 | 181 de 181 | 0,071 s | 43 ms |
+    | `qa` 2 | 180 de 180 | 0,069 s | 63 ms |
+
+    El fallo suelto es el que ya se conocía de este equipo, esta vez en `qa`.
+  - **Pruebas:** 104 unitarias y 57 de integración del servicio (dominio: 135 de 139 líneas); E2E de servicios completa, 25 de 25; E2E web completa; prueba de Kong, 133 de 133; smoke, con el stock y las seis API de `/docs/api`.
+  - **`nx affected`:** pasa. Con todos los servicios a la vez, las pruebas de integración de `tracking-service` fallaron dos veces al arrancar los contenedores de Testcontainers en este equipo; solas pasan. La rama no toca ese servicio.
+  - **Capacidad, para BM-64.** Medido en Compose: 213 MiB en reposo y 265 MiB a saturación, con límite de 512; 2 conexiones en reposo y 5 como máximo. Lo demás es cálculo, con 384 MiB y 5 conexiones por réplica. `payment-service` se supone igual, porque también es Java.
+
+    | | Hoy | Con inventory | Con inventory y payment |
+    |---|---|---|---|
+    | QA, memoria reservada (3 nodos, 9.881 MiB) | 6.856 MiB (69 %) | 7.240 MiB (73 %) | 7.624 MiB (77 %) |
+    | QA, conexiones | 25 | 30 | 35 |
+    | PROD, memoria reservada (2 réplicas) | 87 % de 3 nodos | 95 % | 103 %: no cabe en 3 nodos |
+    | PROD, conexiones | 45 | 55 | 65 |
+    | PROD con todos los HPA al máximo, conexiones | 65 | 80 | 95 |
+
+    La RDS `db.t4g.micro` admite unas 80 conexiones, cifra por confirmar: con los HPA al máximo no alcanzarían. No se cambió la capacidad.
+  - **Sin probar:** AWS, el ZAP nuevo, y `up.sh` con el servicio en un clúster (solo `helm template` y `bash -n`).
+
 ---
 
 ## 2. Entornos (QA y PROD en AWS Academy)
@@ -1103,13 +1142,13 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
 - [ ] **[REQ-04] Microservicios (≥ 10):** 13 servicios independientes por Bounded Context ([ADR-016](adr/ADR-016-recorte-13-servicios.md)), cada uno con pipeline, imagen y Helm release propios (`infra/helm/bm-service`). | Branch: `feat/<nombre-microservicio>` (una rama por servicio) | Evidencia: `EV-H2-01`, `EV-H2-02` | **Estado: en curso** — hecho (BM-23): `order-command-service` con su proyecto Nx, Dockerfile, target `docker-push` y values de Helm propios (`infra/helm/values/academy/order-command-service.yaml`). BM-24: `fleet-dispatch-engine` con proyecto Nx, Dockerfile distroless, target `docker-push` y values propios. BM-30 ([`EV-H2-02`](https://drive.google.com/file/d/1kylTCq1XiUFxRbm23ny6Vd2eDlJif3Ju/view?usp=sharing)): los dos servicios se despliegan en QA como releases de Helm separados. BM-33: `auth-tenant-service` (tercer servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/auth-tenant-service.yaml`); su despliegue en QA queda para BM-35. BM-34: `order-query-service` (cuarto servicio) con proyecto Nx, Dockerfile, target `docker-push` y values propios (`infra/helm/values/academy/order-query-service.yaml`); despliegue en QA en BM-35. BM-35: los 4 servicios de H2 se despliegan en QA como releases de Helm separados (sesión 5). Faltan los demás servicios y la prueba de apagar un servicio no crítico.
   - [ ] QA: los servicios del hito se despliegan por separado; apagar un servicio no crítico (p. ej. Reporting) no afecta Order ni Fleet.
   - [ ] PROD: 13 Helm releases independientes en `bm-apps`, cada uno con su versión.
-  - Inventario de los 13 servicios (existen 7: del 1 al 4 y del 7 al 9):
+  - Inventario de los 13 servicios (existen 8: del 1 al 4 y del 6 al 9):
     - [ ] 1. `api-gateway` (Kong, config. declarativa) — `infra/kong-gateway`
     - [ ] 2. `auth-tenant-service` (Java 21) — `feat/auth-tenant-service`
     - [ ] 3. `order-command-service` (Java 21) — `feat/BM-23-order-command-service` (en curso)
     - [ ] 4. `order-query-service` (Java 21) — `feat/order-query-service`
     - [ ] 5. `payment-service` (Java 21) — BM-61 (H4, Sprint 4)
-    - [ ] 6. `inventory-service` (Java 21) — BM-60 (H4, Sprint 4)
+    - [ ] 6. `inventory-service` (Java 21) — `feat/BM-60-inventory-service` (H4, Sprint 4)
     - [ ] 7. `catalog-service` (Node 22 / TS + Strapi) — BM-55 y BM-56 (H4, Sprint 4)
     - [ ] 8. `fleet-dispatch-engine` (Go 1.27) — `feat/BM-24-fleet-dispatch-engine` (en curso)
     - [ ] 9. `tracking-service` (Go 1.27) — `feat/BM-46-tracking-service`
