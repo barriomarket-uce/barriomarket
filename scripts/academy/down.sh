@@ -93,6 +93,11 @@ if aws eks describe-cluster --region "$REGION" --name "$CLUSTER" >/dev/null 2>&1
       kubectl -n "$ns" delete svc "$svc" --wait=true --timeout=180s || warn "Could not delete ${ns}/${svc}."
     done
 
+  # A volume in use is not deleted: Strapi leaves its own (EBS) before the PVCs go
+  if command -v helm >/dev/null 2>&1 && helm status catalog-cms -n bm-apps >/dev/null 2>&1; then
+    helm uninstall catalog-cms -n bm-apps --wait --timeout 3m || warn "helm uninstall catalog-cms failed."
+  fi
+
   # Brokers own PVCs (EBS volumes)
   if kubectl get crd kafkas.kafka.strimzi.io >/dev/null 2>&1; then
     kubectl delete kafka,kafkanodepool --all -n bm-messaging --ignore-not-found || true

@@ -35,7 +35,7 @@ DB_ADMIN="bm_admin"
 PROFILE="integration"
 INFRA_ONLY=false
 TAG=""
-ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,web,n8n-orchestrator"
+ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,catalog-cms,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,web,n8n-orchestrator"
 APPS="$ALL_APPS"
 # Set to 1 when auth-tenant-service is deployed: the smoke test then checks the tenant API
 SMOKE_TENANTS=0
@@ -217,6 +217,14 @@ apply_secret() {
     kubectl apply -f - >/dev/null
 }
 
+# Value of a key of a Secret, empty when it does not exist yet.
+secret_value() {
+  local name="$1" key="$2" encoded
+  encoded="$(kubectl -n "$APP_NAMESPACE" get secret "$name" -o "jsonpath={.data.${key}}" 2>/dev/null || true)"
+  [[ -n "$encoded" ]] && printf '%s' "$encoded" | base64 -d
+  return 0
+}
+
 INIT_LITERALS=(--from-literal="PGHOST=${RDS_HOST}" --from-literal="PGPASSWORD=${RDS_ADMIN_PW}")
 PSQL_VAR_ARGS=""
 for svc in "${!ROLE_OF[@]}"; do
@@ -224,6 +232,11 @@ for svc in "${!ROLE_OF[@]}"; do
   var="${ROLE_OF[$svc]##*:}"
   env_name="$(printf '%s' "$var" | tr '[:lower:]' '[:upper:]')"
   pw="$(openssl rand -hex 16)"
+  if [[ "$svc" == "catalog-service" ]]; then
+    # Strapi keeps running when another run does not deploy it (--apps), so its password must not change
+    current_pw="$(secret_value "db-${svc}" DB_PASSWORD)"
+    pw="${current_pw:-$pw}"
+  fi
   INIT_LITERALS+=(--from-literal="${env_name}=${pw}")
   PSQL_VAR_ARGS+=" -v ${var}=\"\$${env_name}\""
 
@@ -396,6 +409,23 @@ if mqtt_user_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpat
 else
   warn "Secret bm-messaging/mosquitto-auth not found; MQTT Secrets not created: ${MQTT_APPS[*]}."
 fi
+# Strapi, the editor of catalog-service: its own chart, always one replica. The keys and the password of the first
+# administrator are created once and never printed (apps/catalog-cms/README.md tells how to read them).
+deploy_catalog_cms() {
+  local key value
+  local literals=(--from-literal=ADMIN_EMAIL=admin@barriomarket.example)
+  for key in APP_KEYS API_TOKEN_SALT ADMIN_JWT_SECRET TRANSFER_TOKEN_SALT ENCRYPTION_KEY ADMIN_PASSWORD; do
+    value="$(secret_value catalog-cms "$key")"
+    # Strapi wants upper case, lower case and digits in a password
+    [[ -n "$value" ]] || value="Bm1-$(openssl rand -hex 24)"
+    literals+=(--from-literal="${key}=${value}")
+  done
+  apply_secret catalog-cms "${literals[@]}"
+  (cd "$ROOT" && helm upgrade --install catalog-cms infra/helm/catalog-cms -n "$APP_NAMESPACE" \
+    --set image.repository="${REGISTRY}/barriomarket/catalog-cms" \
+    --set-string image.tag="$TAG" \
+    --set-string demoTenantId="$DEMO_TENANT_ID" --wait --timeout 8m)
+}
 CHART_DIR="${ROOT}/infra/helm/bm-service"
 VALUES_DIR="${ROOT}/infra/helm/values/academy"
 if [[ ! -f "${CHART_DIR}/Chart.yaml" ]]; then
@@ -405,6 +435,10 @@ elif ! command -v helm >/dev/null 2>&1; then
 else
   IFS=',' read -r -a SELECTED <<<"$APPS"
   for app in "${SELECTED[@]}"; do
+    if [[ "$app" == "catalog-cms" ]]; then
+      deploy_catalog_cms
+      continue
+    fi
     if [[ ! -f "${VALUES_DIR}/${app}.yaml" ]]; then
       warn "No values for ${app} (infra/helm/values/academy/${app}.yaml); skipped."
       continue

@@ -1,0 +1,131 @@
+{
+  "kind": "collectionType",
+  "collectionName": "products",
+  "info": {
+    "singularName": "product",
+    "pluralName": "products",
+    "displayName": "Producto",
+    "description": "Producto de una tienda. Su tienda es la de su categoría"
+  },
+  "options": {
+    "draftAndPublish": true
+  },
+  "config": {
+    "metadatas": {
+      "name": {
+        "edit": {
+          "label": "Nombre"
+        },
+        "list": {
+          "label": "Nombre"
+        }
+      },
+      "sku": {
+        "edit": {
+          "label": "SKU",
+          "description": "Único en todo el catálogo. Los pedidos lo usan para identificar el producto"
+        },
+        "list": {
+          "label": "SKU"
+        }
+      },
+      "description": {
+        "edit": {
+          "label": "Descripción"
+        },
+        "list": {
+          "label": "Descripción"
+        }
+      },
+      "category": {
+        "edit": {
+          "label": "Categoría",
+          "description": "La tienda del producto es la de su categoría"
+        },
+        "list": {
+          "label": "Categoría"
+        }
+      },
+      "price": {
+        "edit": {
+          "label": "Precio (USD)",
+          "description": "Con IVA. Los decimales, con coma y hasta 2: 1,25"
+        },
+        "list": {
+          "label": "Precio (USD)"
+        }
+      },
+      "photo": {
+        "edit": {
+          "label": "Foto"
+        },
+        "list": {
+          "label": "Foto"
+        }
+      },
+      "available": {
+        "edit": {
+          "label": "Disponible"
+        },
+        "list": {
+          "label": "Disponible"
+        }
+      },
+      "createdAt": {
+        "edit": {
+          "label": "Creado"
+        },
+        "list": {
+          "label": "Creado"
+        }
+      },
+      "updatedAt": {
+        "edit": {
+          "label": "Actualizado"
+        },
+        "list": {
+          "label": "Actualizado"
+        }
+      }
+    }
+  },
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 120
+    },
+    "sku": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 64
+    },
+    "description": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "category": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::category.category",
+      "required": true
+    },
+    "price": {
+      "type": "decimal",
+      "required": true
+    },
+    "photo": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "available": {
+      "type": "boolean",
+      "required": true,
+      "default": true
+    }
+  }
+}

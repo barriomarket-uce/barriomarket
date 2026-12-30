@@ -1,0 +1,34 @@
+# One replica: the photos are in a ReadWriteOnce volume, and Strapi loads the stores on its first start.
+# It is not a bm-service: that chart has no volumes, and profile-full.yaml would give it two replicas.
+image:
+  repository: barriomarket/catalog-cms
+  tag: local
+  pullPolicy: IfNotPresent
+
+# Tenant of the demonstration store. Required: up.sh takes it from the persistent Terraform stack
+demoTenantId: ""
+
+database:
+  # DB_HOST, DB_NAME, DB_USER and DB_PASSWORD (up.sh)
+  secretName: db-catalog-service
+  ssl: true
+
+# Keys of Strapi, and ADMIN_EMAIL and ADMIN_PASSWORD of the first administrator (up.sh)
+secretName: catalog-cms
+
+# Uploaded photos
+persistence:
+  size: 1Gi
+  storageClassName: gp3
+
+service:
+  port: 1337
+
+# Measured in Compose: 96 MiB idle, 142 at most on the first start, 186 with a photo of 12 megapixels, 291 with
+# 24 of them in a row, and 492 with photos of 48 megapixels and four uploads at once
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    memory: 512Mi

@@ -3,11 +3,13 @@
 #   docker compose --profile infra up -d                       # PostGIS, Kafka (+ topics), Apicurio, Redis, Mosquitto, DynamoDB Local
 #   docker compose --profile infra --profile apps up -d --build
 #   docker compose --profile infra --profile apps --profile web up -d --build --wait   # web on http://localhost:8088
-#   docker compose --profile infra --profile apps --profile web down -v
+#   docker compose --profile infra --profile catalog up -d --build --wait   # catalog editor on http://localhost:1337/admin
+#   docker compose --profile infra --profile apps --profile web --profile catalog down -v
 #
 # Ports on the host: 5432 PostGIS, 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
 # 8000 DynamoDB Local, 8081 order-command-service, 8082 fleet-dispatch-engine, 8083 auth-tenant-service,
-# 8084 order-query-service, 8086 tracking-service, 8088 Kong (web profile: web app, API and sign-in).
+# 8084 order-query-service, 8086 tracking-service, 8088 Kong (web profile: web app, API and sign-in),
+# 1337 catalog-cms (catalog profile, only from this computer; CATALOG_CMS_PORT changes it).
 # RabbitMQ and Mailpit are added with their first consumer.
 name: barriomarket
 
@@ -352,6 +354,48 @@ services:
       start_period: 20s
       retries: 10
 
+  # ------------------------------------------------------------------ catalog
+  # Strapi, the editor of the stores and their products (apps/catalog-cms). Its own profile: nothing else
+  # uses it yet, so the E2E and load tests do not wait for it. Development credentials only.
+  catalog-cms:
+    profiles: [catalog]
+    build:
+      context: ../..
+      dockerfile: apps/catalog-cms/Dockerfile
+    image: barriomarket/catalog-cms:local
+    restart: unless-stopped
+    # Same limit as in the Helm values
+    mem_limit: 512m
+    # CATALOG_CMS_PORT: another port when this one is taken (the SDK of Razer listens on it)
+    ports: ["127.0.0.1:${CATALOG_CMS_PORT:-1337}:1337"]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: barriomarket
+      DB_USER: svc_catalog
+      DB_PASSWORD: dev_catalog
+      DB_SSL: "false"
+      # The demo tenant of auth-tenant-service
+      DEMO_TENANT_ID: ${DEMO_TENANT_ID:-0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90}
+      ADMIN_EMAIL: admin@barriomarket.example
+      ADMIN_PASSWORD: Barrio-local-1
+      APP_KEYS: local-app-key
+      API_TOKEN_SALT: local-api-token-salt
+      ADMIN_JWT_SECRET: local-admin-jwt-secret
+      TRANSFER_TOKEN_SALT: local-transfer-token-salt
+      ENCRYPTION_KEY: local-encryption-key
+    volumes:
+      - catalog-uploads:/app/public/uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      # Image without a shell and without wget
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:1337/_health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 10
+
   # ------------------------------------------------------------------ web
   # The web app and the API on one address, as in AWS: Kong with the routes, plugins and settings of the
   # cluster. The services keep their own ports, and the E2E and load tests keep using those.
@@ -457,3 +501,4 @@ volumes:
   mosquitto-auth: {}
   token-issuer-key: {}
   kong-config: {}
+  catalog-uploads: {}

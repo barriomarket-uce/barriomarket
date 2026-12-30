@@ -17,6 +17,7 @@
   },
   "workspaces": [
     "apps/*",
+    "!apps/catalog-cms",
     "libs/*"
   ],
   "devDependencies": {

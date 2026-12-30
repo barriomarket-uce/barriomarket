@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `fix/BM-54-kong-drain-slow-requests` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-55-strapi-catalog` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-54 (Kong al drenar), medido en kind y pendiente de confirmar en AWS. Sigue BM-55 (Strapi). Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-55 (Strapi), probado en Compose y en kind, sin AWS. Sigue BM-56 (`catalog-service`). BM-54 (Kong al drenar) está en `qa` (PR #54) y pendiente de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-28
 
@@ -30,6 +30,7 @@
   - dominio: pedir al profesor el CNAME en Cloudflare y verificar el DNS dinámico (enero);
   - cómo exponer MQTT a la app del repartidor;
   - decisiones de diseño marcadas como "Propuesto" o "Por decidir" en [`docs/ux/README.md`](ux/README.md);
+  - antes del próximo ciclo: ejecutar `bootstrap.sh`, que crea el repositorio de ECR `catalog-cms`, y después `academy-publish` (BM-55);
   - las del Sprint 5 y posteriores (canal del reporte diario, caso de uso de la IA, comisión, comprobante simple, dominio y HTTPS), en [`sprint-4.md`](planning/sprint-4.md#decisiones-para-más-adelante).
 
 ### Flujo temporal de releases (2026-12-24)
@@ -944,6 +945,21 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Por qué:** los servicios en Go calculan `process_start_time_seconds` con la hora de arranque del nodo, que se mueve cuando el reloj de la máquina de Docker se corrige. Entre las dos lecturas se movió 8 s, y se admiten 5.
   - **Efecto:** un pod "reiniciado" pierde su línea base y suma todo su historial, así que también aparecen asignaciones de más: 1.567 para 181 pedidos en la última. Comprobado con los reportes: sin lo que ese pod tenía antes de cada carga quedan 177 a 181, nunca más que los pedidos.
   - **Dónde:** `CLOCK_DRIFT_S` y `measureLoad`, en `apps/e2e-tests/src/load/prod-measure.ts`. En PROD no se vio en BM-51.
+- 2026-12-28: **Strapi con las tiendas y sus productos** (`feat/BM-55-strapi-catalog`, BM-55). Probado en Compose y en kind, sin AWS. Ningún `[REQ-XX]` se marca: REQ-06 necesita también `catalog-service`.
+  - **Qué hay:** `apps/catalog-cms`, Strapi 5.68.0 Community. Es parte de `catalog-service`, no un servicio más. Decisiones en [ADR-018](adr/ADR-018-strapi-catalogo.md).
+  - **Datos:** Panadería La Espiga (12 productos, los de la web), Minimarket El Vecino (10) y Almuerzos La Cuchara (10), con ilustraciones propias. Una prueba de `apps/web` falla si La Espiga deja de coincidir con `catalog.ts`, hasta BM-59.
+  - **Comprobado con la imagen de producción:**
+    - en el panel, por `http://localhost`: iniciar sesión, cambiar un precio, publicar, subir una foto y recrear el contenedor. No hizo falta ajustar las cookies;
+    - en kind: el chart arranca desde cero, con TLS hacia PostgreSQL, y una foto subida sobrevive a borrar el pod.
+  - **Memoria** (cgroup, límite 512 MiB; request 192 MiB): 96 MiB en reposo, 142 de pico en el primer arranque y 186 al subir una foto de 12 MP. Con 24 fotos seguidas, 291. En el caso extremo (fotos de 48 MP y 4 subidas a la vez), 492, sin reinicios.
+  - **Imagen:** Node distroless, sin npm ni shell. 210 MB comprimida en amd64 (100 s de construcción) y 209 MB en arm64 (92 s, sin emulación): las dos caben en los 45 min de `academy-publish`. Trivy: 0 críticas y 5 altas (`libc6`, `axios`, `domutils` y `react-router`), que dependen de versiones nuevas de Debian y de Strapi.
+  - **`up.sh`:** reutiliza la contraseña de base de datos de `catalog-service` y las claves de Strapi. Repetido en kind con las funciones reales: ni los Secrets ni el pod cambian. El script completo no se ha ejecutado.
+  - **`down.sh`:** el volumen de Strapi quedaba retenido, porque se borraba con el pod en marcha. Ahora se desinstala antes. Reproducido y comprobado en kind.
+  - **Aviso para quien edita:** en el panel, los decimales van con coma. `1.25` se lee como 125.
+  - **Pendiente antes del próximo ciclo:** ejecutar `bootstrap.sh`, porque el repositorio de ECR `catalog-cms` todavía no existe en el laboratorio, y después `academy-publish`.
+  - **Encontrado, sin arreglar:** `up.sh` cambia las contraseñas de base de datos de los demás servicios en cada ejecución. Con `--apps`, los que no se vuelven a desplegar se quedan con la anterior.
+  - **Para BM-56:** filtrar los productos cuya tienda no está publicada o que se quedaron sin categoría.
+  - **Para BM-64:** sumar los 192 MiB de Strapi a la capacidad del clúster.
 
 ---
 
@@ -1212,8 +1228,9 @@ Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección
 | [ADR-015](adr/ADR-015-apps-cliente-y-dominio.md) | Apps cliente que crecen con el backend, configuración en ejecución y dominio | Aceptada | REQ-03, REQ-05, REQ-14, REQ-15 |
 | [ADR-016](adr/ADR-016-recorte-13-servicios.md) | Recorte del alcance a 13 servicios | Aceptada | REQ-02, REQ-03, REQ-04, REQ-06, REQ-11, REQ-14, REQ-15, REQ-17, REQ-20 |
 | [ADR-017](adr/ADR-017-flujo-de-compra.md) | Flujo de compra: pedido calculado por el servidor, stock reservado y pago simulado | Aceptada | REQ-04, REQ-05, REQ-06, REQ-11, REQ-15, REQ-16 |
+| [ADR-018](adr/ADR-018-strapi-catalogo.md) | Strapi como editor del catálogo | Aceptada | REQ-06, REQ-09, REQ-11 |
 
-Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0; ADR-014 se agrega en H2 (BM-29) y pasa a Aceptada en BM-33, con la verificación en vivo de BM-32 como fundamento. ADR-015 se agrega al iniciar H3 (BM-39). ADR-016 y ADR-017 se agregan al iniciar H4 (BM-53).
+Cada ADR registra la decisión tal como se implementa en AWS Academy; las opciones del diseño de referencia figuran como alternativas descartadas. Índice y plantilla: [`docs/adr/README.md`](adr/README.md). ADR-001 a ADR-013 forman parte del entregable de H0; ADR-014 se agrega en H2 (BM-29) y pasa a Aceptada en BM-33, con la verificación en vivo de BM-32 como fundamento. ADR-015 se agrega al iniciar H3 (BM-39). ADR-016 y ADR-017 se agregan al iniciar H4 (BM-53). ADR-018 se agrega con Strapi (BM-55).
 
 ---
 

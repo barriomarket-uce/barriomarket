@@ -15,6 +15,10 @@ apps/**/node_modules
 apps/**/dist
 apps/web/.next
 apps/web/out
+apps/catalog-cms/public/uploads/*
+!apps/catalog-cms/public/uploads/.gitkeep
+apps/catalog-cms/types/generated
+apps/catalog-cms/.strapi
 apps/**/target
 apps/**/coverage
 apps/**/.venv
@@ -22,6 +26,7 @@ libs/**/node_modules
 libs/**/dist
 libs/**/target
 **/*.md
+**/.env
 **/.git
 **/*.test.*
 **/__pycache__

@@ -22,6 +22,7 @@ variable "services" {
     "fleet-dispatch-engine",
     "tracking-service",
     "catalog-service",
+    "catalog-cms",
     "billing-sri-acl",
     "bff-graphql",
     "notification-service",

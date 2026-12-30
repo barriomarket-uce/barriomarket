@@ -1,0 +1,460 @@
+[
+  {
+    "slug": "la-espiga",
+    "tenantId": null,
+    "name": "Panadería La Espiga",
+    "description": "Pan, dulces y café recién hechos, a toda hora.",
+    "neighbourhood": "Batán Alto, Quito",
+    "location": {
+      "lat": -0.18229,
+      "lon": -78.47344
+    },
+    "deliveryFee": 0.9,
+    "schedule": {
+      "monday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "tuesday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "wednesday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "thursday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "friday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "saturday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "sunday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ]
+    },
+    "categories": [
+      {
+        "name": "Panes",
+        "products": [
+          {
+            "sku": "SKU-PAN-YUCA",
+            "name": "Pan de yuca",
+            "description": "Recién horneado, con queso de hoja.",
+            "price": 0.35,
+            "photo": "roll"
+          },
+          {
+            "sku": "SKU-PAN-AGUA",
+            "name": "Pan de agua",
+            "description": "Crujiente, ideal para el café.",
+            "price": 0.2,
+            "photo": "roll"
+          },
+          {
+            "sku": "SKU-PAN-INTEGRAL",
+            "name": "Pan integral de molde",
+            "description": "Con linaza y ajonjolí, 12 rebanadas.",
+            "price": 2.75,
+            "photo": "loaf"
+          },
+          {
+            "sku": "SKU-EMPANADA",
+            "name": "Empanada de viento",
+            "description": "Rellena de queso y espolvoreada con azúcar.",
+            "price": 0.8,
+            "photo": "pastry"
+          }
+        ]
+      },
+      {
+        "name": "Dulces",
+        "products": [
+          {
+            "sku": "SKU-TORTA-CHOCOLATE",
+            "name": "Torta de chocolate",
+            "description": "Porción de bizcocho húmedo con ganache de cacao fino de aroma.",
+            "price": 2.5,
+            "photo": "cake"
+          },
+          {
+            "sku": "SKU-QUESADILLA",
+            "name": "Quesadilla quiteña",
+            "description": "Masa fina con relleno dulce de queso.",
+            "price": 1.1,
+            "photo": "cookie"
+          },
+          {
+            "sku": "SKU-APLANCHADO",
+            "name": "Aplanchado",
+            "description": "Hojaldre crocante con glaseado de limón.",
+            "price": 0.65,
+            "photo": "pastry"
+          }
+        ]
+      },
+      {
+        "name": "Bebidas",
+        "products": [
+          {
+            "sku": "SKU-CAFE",
+            "name": "Café pasado",
+            "description": "Café de altura, taza de 8 onzas.",
+            "price": 1,
+            "photo": "cup"
+          },
+          {
+            "sku": "SKU-CHOCOLATE",
+            "name": "Chocolate caliente",
+            "description": "Con leche y una pizca de canela.",
+            "price": 1.5,
+            "photo": "cup"
+          },
+          {
+            "sku": "SKU-JUGO-MORA",
+            "name": "Jugo de mora",
+            "description": "Fruta fresca, vaso de 12 onzas.",
+            "price": 1.4,
+            "photo": "glass"
+          }
+        ]
+      },
+      {
+        "name": "Combos",
+        "products": [
+          {
+            "sku": "SKU-COMBO-DESAYUNO",
+            "name": "Desayuno del barrio",
+            "description": "Café pasado, dos panes de yuca y un jugo de mora.",
+            "price": 2.9,
+            "photo": "bag"
+          },
+          {
+            "sku": "SKU-COMBO-FAMILIAR",
+            "name": "Funda familiar",
+            "description": "Diez panes de agua y cinco panes de yuca.",
+            "price": 3.4,
+            "photo": "bag"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "el-vecino",
+    "tenantId": "15af634e-0c92-4945-ae39-30f197739a34",
+    "name": "Minimarket El Vecino",
+    "description": "Lo que falta en casa, a cualquier hora.",
+    "neighbourhood": "Iñaquito, Quito",
+    "location": {
+      "lat": -0.1768,
+      "lon": -78.476
+    },
+    "deliveryFee": 1.25,
+    "schedule": {
+      "monday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "tuesday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "wednesday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "thursday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "friday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "saturday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ],
+      "sunday": [
+        {
+          "opensAt": "00:00",
+          "closesAt": "24:00"
+        }
+      ]
+    },
+    "categories": [
+      {
+        "name": "Lácteos y huevos",
+        "products": [
+          {
+            "sku": "SKU-LECHE-ENTERA",
+            "name": "Leche entera",
+            "description": "Botella de 1 litro.",
+            "price": 1.05,
+            "photo": "milk"
+          },
+          {
+            "sku": "SKU-HUEVOS-DOCENA",
+            "name": "Huevos",
+            "description": "Docena de huevos medianos.",
+            "price": 2.1,
+            "photo": "eggs"
+          },
+          {
+            "sku": "SKU-QUESO-FRESCO",
+            "name": "Queso fresco",
+            "description": "Bloque de 500 gramos.",
+            "price": 2.95,
+            "photo": "cheese"
+          }
+        ]
+      },
+      {
+        "name": "Despensa",
+        "products": [
+          {
+            "sku": "SKU-ARROZ-2KG",
+            "name": "Arroz",
+            "description": "Funda de 2 kilos, grano largo.",
+            "price": 2.6,
+            "photo": "rice"
+          },
+          {
+            "sku": "SKU-ACEITE-1L",
+            "name": "Aceite vegetal",
+            "description": "Botella de 1 litro.",
+            "price": 2.85,
+            "photo": "oil"
+          },
+          {
+            "sku": "SKU-ATUN-LATA",
+            "name": "Atún en aceite",
+            "description": "Lata de 170 gramos.",
+            "price": 1.45,
+            "photo": "can"
+          },
+          {
+            "sku": "SKU-AZUCAR-1KG",
+            "name": "Azúcar",
+            "description": "Funda de 1 kilo.",
+            "price": 1.1,
+            "photo": "sugar"
+          }
+        ]
+      },
+      {
+        "name": "Refrescos",
+        "products": [
+          {
+            "sku": "SKU-AGUA-SIN-GAS",
+            "name": "Agua sin gas",
+            "description": "Botella de 600 mililitros.",
+            "price": 0.6,
+            "photo": "water"
+          },
+          {
+            "sku": "SKU-GASEOSA-LIMON",
+            "name": "Gaseosa de limón",
+            "description": "Botella de 1,5 litros.",
+            "price": 1.5,
+            "photo": "soda"
+          }
+        ]
+      },
+      {
+        "name": "Limpieza",
+        "products": [
+          {
+            "sku": "SKU-DETERGENTE-1KG",
+            "name": "Detergente en polvo",
+            "description": "Funda de 1 kilo, para ropa blanca y de color.",
+            "price": 3.25,
+            "photo": "detergent"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "la-cuchara",
+    "tenantId": "e9fad6d5-9f32-41c7-8c14-1e9bfb309843",
+    "name": "Almuerzos La Cuchara",
+    "description": "Comida casera, de lunes a sábado.",
+    "neighbourhood": "Bellavista, Quito",
+    "location": {
+      "lat": -0.187,
+      "lon": -78.472
+    },
+    "deliveryFee": 1.5,
+    "schedule": {
+      "monday": [
+        {
+          "opensAt": "11:00",
+          "closesAt": "16:00"
+        }
+      ],
+      "tuesday": [
+        {
+          "opensAt": "11:00",
+          "closesAt": "16:00"
+        }
+      ],
+      "wednesday": [
+        {
+          "opensAt": "11:00",
+          "closesAt": "16:00"
+        }
+      ],
+      "thursday": [
+        {
+          "opensAt": "11:00",
+          "closesAt": "16:00"
+        }
+      ],
+      "friday": [
+        {
+          "opensAt": "11:00",
+          "closesAt": "16:00"
+        }
+      ],
+      "saturday": [
+        {
+          "opensAt": "11:00",
+          "closesAt": "16:00"
+        }
+      ],
+      "sunday": []
+    },
+    "categories": [
+      {
+        "name": "Menú del día",
+        "products": [
+          {
+            "sku": "SKU-ALMUERZO-COMPLETO",
+            "name": "Almuerzo completo",
+            "description": "Sopa, plato fuerte, jugo y postre.",
+            "price": 3.75,
+            "photo": "tray"
+          }
+        ]
+      },
+      {
+        "name": "Sopas",
+        "products": [
+          {
+            "sku": "SKU-LOCRO-PAPA",
+            "name": "Locro de papa",
+            "description": "Con queso fresco y aguacate.",
+            "price": 2.75,
+            "photo": "soup"
+          },
+          {
+            "sku": "SKU-CALDO-GALLINA",
+            "name": "Caldo de gallina",
+            "description": "Con papa, zanahoria y cilantro.",
+            "price": 3.25,
+            "photo": "broth"
+          }
+        ]
+      },
+      {
+        "name": "Platos fuertes",
+        "products": [
+          {
+            "sku": "SKU-SECO-POLLO",
+            "name": "Seco de pollo",
+            "description": "Con arroz amarillo y maduro frito.",
+            "price": 4.25,
+            "photo": "stew"
+          },
+          {
+            "sku": "SKU-MENESTRA-CARNE",
+            "name": "Menestra con carne",
+            "description": "Lenteja, arroz, carne asada y patacones.",
+            "price": 4.75,
+            "photo": "grill"
+          },
+          {
+            "sku": "SKU-ARROZ-CAMARON",
+            "name": "Arroz con camarón",
+            "description": "Con verduras y ensalada de cebolla.",
+            "price": 5.5,
+            "photo": "shrimp-rice"
+          },
+          {
+            "sku": "SKU-ENSALADA-CASA",
+            "name": "Ensalada de la casa",
+            "description": "Lechuga, tomate, choclo y aguacate.",
+            "price": 3.25,
+            "photo": "salad"
+          }
+        ]
+      },
+      {
+        "name": "Jugos",
+        "products": [
+          {
+            "sku": "SKU-JUGO-NARANJILLA",
+            "name": "Jugo de naranjilla",
+            "description": "Fruta fresca, vaso de 12 onzas.",
+            "price": 1.25,
+            "photo": "juice"
+          },
+          {
+            "sku": "SKU-LIMONADA",
+            "name": "Limonada",
+            "description": "Con hierbabuena, vaso de 12 onzas.",
+            "price": 1,
+            "photo": "lemonade"
+          }
+        ]
+      },
+      {
+        "name": "Postres",
+        "products": [
+          {
+            "sku": "SKU-ARROZ-LECHE",
+            "name": "Arroz con leche",
+            "description": "Con canela y pasas.",
+            "price": 1.5,
+            "photo": "pudding"
+          }
+        ]
+      }
+    ]
+  }
+]

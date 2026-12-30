@@ -1,0 +1,146 @@
+{
+  "kind": "collectionType",
+  "collectionName": "stores",
+  "info": {
+    "singularName": "store",
+    "pluralName": "stores",
+    "displayName": "Tienda",
+    "description": "Tienda del barrio, con su ubicación, envío y horario"
+  },
+  "options": {
+    "draftAndPublish": true
+  },
+  "config": {
+    "metadatas": {
+      "name": {
+        "edit": {
+          "label": "Nombre"
+        },
+        "list": {
+          "label": "Nombre"
+        }
+      },
+      "slug": {
+        "edit": {
+          "label": "Identificador",
+          "description": "Minúsculas, números y guiones. Ejemplo: la-espiga"
+        },
+        "list": {
+          "label": "Identificador"
+        }
+      },
+      "tenantId": {
+        "edit": {
+          "label": "ID del comercio",
+          "description": "UUID del comercio al que pertenece la tienda"
+        },
+        "list": {
+          "label": "ID del comercio"
+        }
+      },
+      "description": {
+        "edit": {
+          "label": "Descripción"
+        },
+        "list": {
+          "label": "Descripción"
+        }
+      },
+      "neighbourhood": {
+        "edit": {
+          "label": "Barrio"
+        },
+        "list": {
+          "label": "Barrio"
+        }
+      },
+      "location": {
+        "edit": {
+          "label": "Ubicación"
+        },
+        "list": {
+          "label": "Ubicación"
+        }
+      },
+      "deliveryFee": {
+        "edit": {
+          "label": "Costo de envío (USD)",
+          "description": "Con IVA. Los decimales, con coma y hasta 2: 1,25"
+        },
+        "list": {
+          "label": "Costo de envío (USD)"
+        }
+      },
+      "schedule": {
+        "edit": {
+          "label": "Horario",
+          "description": "Hora de Ecuador continental. Un día sin tramos está cerrado"
+        },
+        "list": {
+          "label": "Horario"
+        }
+      },
+      "createdAt": {
+        "edit": {
+          "label": "Creado"
+        },
+        "list": {
+          "label": "Creado"
+        }
+      },
+      "updatedAt": {
+        "edit": {
+          "label": "Actualizado"
+        },
+        "list": {
+          "label": "Actualizado"
+        }
+      }
+    }
+  },
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 120
+    },
+    "slug": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 64
+    },
+    "tenantId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 36
+    },
+    "description": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "neighbourhood": {
+      "type": "string",
+      "required": true,
+      "maxLength": 120
+    },
+    "location": {
+      "type": "component",
+      "component": "catalog.location",
+      "repeatable": false,
+      "required": true
+    },
+    "deliveryFee": {
+      "type": "decimal",
+      "required": true,
+      "min": 0
+    },
+    "schedule": {
+      "type": "component",
+      "component": "catalog.weekly-schedule",
+      "repeatable": false,
+      "required": true
+    }
+  }
+}

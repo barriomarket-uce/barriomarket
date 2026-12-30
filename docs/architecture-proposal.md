@@ -24,7 +24,7 @@ Tabla de Contenidos
 | Fecha de emisión | 28/12/2026 |
 | Clasificación | Interno — Ingeniería |
 | Autor | Enterprise Software Architect / CTO Office |
-| Fuentes de verdad | docs/BarrioMarket Vision And Architecture.pdf; docs/requirements.md (REQ-01 … REQ-25); docs/adr/ (ADR-001 … ADR-017) |
+| Fuentes de verdad | docs/BarrioMarket Vision And Architecture.pdf; docs/requirements.md (REQ-01 … REQ-25); docs/adr/ (ADR-001 … ADR-018) |
 | Documentos derivados | docs/PROGRESS.md, docs/evidence/EVIDENCE.md, contratos en libs/contracts/, artefactos del Anexo C |
 | Ciclo de revisión | Por hito de arquitectura o al cerrar cada épica [REQ-XX] |
 
