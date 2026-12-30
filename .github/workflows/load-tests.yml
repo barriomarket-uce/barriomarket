@@ -86,7 +86,7 @@ jobs:
       - name: k6 load test
         id: k6
         run: |
-          # RUN_ID tags the tenants of this run (1-12 letters or digits)
+          # The tenants of this run come from RUN_ID (1-12 letters or digits)
           run_id="${GITHUB_RUN_ID: -10}${GITHUB_RUN_ATTEMPT}"
           k6 run --quiet -e RUN_ID="${run_id:0:12}" infra/k6/order-dispatch-load.js
 

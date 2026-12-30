@@ -70,12 +70,42 @@ func TestTicketIssued(t *testing.T) {
 	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get(correlationHeader) != "corr-1" {
 		t.Errorf("headers %v", rec.Header())
 	}
-	if r := f.req; r.OrderID != orderID || r.CorrelationID != "corr-1" || r.Caller.TenantID != "tenant-1" ||
+	if r := f.req; r.OrderID != orderID || r.CorrelationID != "corr-1" || r.Caller.TenantID != "" ||
 		r.Caller.UserID != "user-1" || len(r.Caller.Groups) != 2 {
 		t.Errorf("request %+v", r)
 	}
 	if !strings.Contains(logs.String(), orderID) || strings.Contains(logs.String(), ticket.Reveal()) {
 		t.Errorf("logs: %s", &logs)
+	}
+}
+
+// The tenant is the one of the token for a merchant, and nothing for a customer whatever the header says.
+func TestTenantOfTheCaller(t *testing.T) {
+	for _, c := range []struct {
+		groups, header string
+		status         int
+		tenant         string
+	}{
+		{"CUSTOMER", "", 201, ""},
+		{"CUSTOMER", "tenant-1", 201, ""},
+		{"CUSTOMER", "not a tenant", 201, ""},
+		{"TENANT_OWNER", "tenant-1", 201, "tenant-1"},
+		{"TENANT_STAFF", "tenant-1", 201, "tenant-1"},
+		{"CUSTOMER,TENANT_OWNER", "tenant-1", 201, "tenant-1"},
+		{"TENANT_OWNER", "", 400, ""},
+		{"TENANT_STAFF", "not a tenant", 400, ""},
+		{"CUSTOMER,TENANT_STAFF", "", 400, ""},
+	} {
+		ticket, _ := domain.NewTicket(bytes.NewReader(bytes.Repeat([]byte{3}, 32)))
+		f := &fakeTickets{issued: ports.IssuedTicket{Ticket: ticket}}
+		header := identity(c.groups)
+		header[tenantHeader] = c.header
+		if rec := post(server(f, io.Discard), orderID, header); rec.Code != c.status {
+			t.Errorf("%+v: %d %s", c, rec.Code, rec.Body)
+		}
+		if (f.req != nil) != (c.status == 201) || (f.req != nil && f.req.Caller.TenantID != c.tenant) {
+			t.Errorf("%+v: %+v", c, f.req)
+		}
 	}
 }
 

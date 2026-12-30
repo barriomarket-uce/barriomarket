@@ -23,9 +23,9 @@ paths:
   /api/v1/orders:
     get:
       description: "Keyset pagination: pass the nextCursor of a page to get the next\
-        \ one (no offsets). A customer lists the orders they placed in the tenant\
-        \ of their token; TENANT_OWNER and TENANT_STAFF list every order of their\
-        \ tenant. Eventually consistent, like GET /api/v1/orders/{orderId}."
+        \ one (no offsets). A customer lists the orders they placed, in any store;\
+        \ TENANT_OWNER and TENANT_STAFF list every order of their tenant, and only\
+        \ those when they are customers too. Eventually consistent, like GET /api/v1/orders/{orderId}."
       operationId: listOrders
       parameters:
       - description: Only orders in this status
@@ -72,11 +72,12 @@ paths:
         required: false
         schema:
           type: string
-      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
-          \ by Kong; any value sent by the client is replaced."
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Required\
+          \ for TENANT_OWNER and TENANT_STAFF; ignored for a CUSTOMER, who belongs\
+          \ to no tenant. Set by Kong; any value sent by the client is replaced."
         in: header
         name: X-Tenant-Id
-        required: true
+        required: false
         schema:
           type: string
           maxLength: 64
@@ -128,11 +129,11 @@ paths:
       - orders
   /api/v1/orders/{orderId}:
     get:
-      description: "A customer reads the orders they placed; TENANT_OWNER and TENANT_STAFF\
-        \ read every order of their tenant. The read model is eventually consistent:\
-        \ right after POST /api/v1/orders (or a state change) this endpoint can still\
-        \ answer 404 (or the previous status) for a few hundred milliseconds. Retry\
-        \ with a short backoff."
+      description: "A customer reads the orders they placed, in any store; TENANT_OWNER\
+        \ and TENANT_STAFF read every order of their tenant. A caller with both roles\
+        \ reads both. The read model is eventually consistent: right after POST /api/v1/orders\
+        \ (or a state change) this endpoint can still answer 404 (or the previous\
+        \ status) for a few hundred milliseconds. Retry with a short backoff."
       operationId: getOrder
       parameters:
       - in: path
@@ -140,11 +141,12 @@ paths:
         required: true
         schema:
           type: string
-      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Set\
-          \ by Kong; any value sent by the client is replaced."
+      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Required\
+          \ for TENANT_OWNER and TENANT_STAFF; ignored for a CUSTOMER, who belongs\
+          \ to no tenant. Set by Kong; any value sent by the client is replaced."
         in: header
         name: X-Tenant-Id
-        required: true
+        required: false
         schema:
           type: string
           maxLength: 64

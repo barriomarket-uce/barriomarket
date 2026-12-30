@@ -10,13 +10,13 @@
 
 - **Documento Fuente:** Propuesta de Arquitectura v1.3 (`BM-ARCH-PROP-001`) — 28/12/2026
 - **Estado Global:** H3 cerrado; Sprint 4 (H4) en curso (0/25 Requerimientos Completados). H0 cerrado sin video propio; H1 cerrado en infraestructura; H2 cerrado el 2026-12-24 (`prod-rc/01`) y H3 el 2026-12-28 (`prod-rc/06`), cada uno con su ciclo de PROD.
-- **Alcance:** 13 servicios ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). Existen 7, contando Kong.
+- **Alcance:** 13 servicios ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). Existen 8, contando Kong.
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-56-catalog-service` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-57-multi-store-customers` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-56 (`catalog-service`), probado en Compose y en kind, sin AWS. Sigue BM-57 (compra en varias tiendas). BM-54 (Kong al drenar, PR #54) y BM-55 (Strapi, PR #55) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-57 (compra en varias tiendas), probado en Compose, sin AWS. Sigue BM-58 (pedido calculado por el servidor). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55) y BM-56 (`catalog-service`, PR #56) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-29
 
@@ -30,7 +30,7 @@
   - dominio: pedir al profesor el CNAME en Cloudflare y verificar el DNS dinámico (enero);
   - cómo exponer MQTT a la app del repartidor;
   - decisiones de diseño marcadas como "Propuesto" o "Por decidir" en [`docs/ux/README.md`](ux/README.md);
-  - antes del próximo ciclo: ejecutar `bootstrap.sh`, que crea el repositorio de ECR `catalog-cms`, y después `academy-publish` (BM-55);
+  - antes del próximo ciclo: ejecutar `bootstrap.sh`, que crea el repositorio de ECR `catalog-cms`, y después `academy-publish` (BM-55). Hay que ejecutarlo también en un laboratorio que ya tiene usuarios (BM-57): mientras `demo-customer` conserve su tenant en Cognito, el smoke falla;
   - las del Sprint 5 y posteriores (canal del reporte diario, caso de uso de la IA, comisión, comprobante simple, dominio y HTTPS), en [`sprint-4.md`](planning/sprint-4.md#decisiones-para-más-adelante).
 
 ### Flujo temporal de releases (2026-12-24)
@@ -976,6 +976,17 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     - si Strapi está caído, una foto que el navegador no tenga guardada responde 503: la web necesita una imagen de reserva;
     - la cabecera `Cross-Origin-Resource-Policy: same-origin` de Kong impide que `localhost:3000` muestre las fotos de `localhost:8088`. En la web publicada no pasa, porque comparten dirección.
   - **Límite conocido:** reemplazar solo el archivo de una foto no genera aviso. Se ve en 60 s como máximo.
+- 2026-12-29: **Un cliente compra en varias tiendas** (`feat/BM-57-multi-store-customers`, BM-57). BM-56 está en `qa` (PR #56). Probado en Compose, sin AWS. No se marca ningún REQ.
+  - **Regla:** el cliente no pertenece a un tenant. Indica la tienda en cada pedido (`tenantId`, obligatorio) y ve los suyos de todas. Dueño y personal siguen atados al tenant de su token. Lo ajeno responde 404. La tabla por rol está en [ADR-014](adr/ADR-014-identidad-amazon-cognito.md#implementación-bm-57).
+  - **Contratos:** cambia el cuerpo de `POST /api/v1/orders`, y `X-Tenant-Id` pasa a opcional en los tres OpenAPI. Los eventos, el gRPC de despacho y los plugins de Kong no cambian.
+  - **Índice:** `(customer_id, created_at, order_id)` reemplaza al que empezaba por el tenant, que ya no servía a ninguna consulta. Una prueba comprueba con `EXPLAIN` las listas de cliente, cliente con estado y comercio.
+  - **Usuarios nuevos:** `demo-owner-vecino` y `demo-owner-cuchara`, con sus tenants en `auth-tenant-service`. `demo-customer` queda sin tenant. `demo-customer-2` existe solo en el emisor de Compose.
+  - **Pruebas:** la suite E2E completa (18 casos, 5 nuevos por Kong con tokens del emisor) y la de la web. El pedido de El Vecino llega a la entrega. Kong, 125 comprobaciones en local. `smoke.js` completo y versiones cortas de `prod-load.js` y `hpa-load.js` por Kong. `order-dispatch-load.js`: 181 pedidos, todos asignados, con p99 de asignación de 80 ms.
+  - **Sin probar:** `bootstrap.sh` contra Cognito (sus usuarios se probaron dos veces con un `aws` simulado), los scripts que actúan sobre un clúster y un escaneo ZAP nuevo.
+  - **Pendiente antes del próximo ciclo:** repetir `bootstrap.sh`, que quita el tenant a `demo-customer` y crea los dos dueños. Mientras `demo-customer` conserve su tenant en Cognito, el smoke falla, porque comprueba que su token no lo trae.
+  - **Obligatorio en BM-58:** rechazar una tienda que no existe. Hoy un tenant desconocido se trata como activo, así que un cliente puede enviar un `tenantId` inventado. Se cierra al consultar el catálogo.
+  - **Para BM-59:** la lista de pedidos de la web debe mostrar el nombre de cada tienda, a partir del `tenantId`.
+  - **Límite conocido:** un dueño o empleado que además sea cliente no lista sus compras en otras tiendas, aunque puede abrirlas. Hoy no existe ese usuario; se decide si algún día la API permite tener los dos roles.
 
 ---
 

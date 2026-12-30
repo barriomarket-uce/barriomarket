@@ -70,7 +70,7 @@ variable "lambda_log_retention_days" {
 variable "demo_tenant_id" {
   description = <<-EOT
     Fixed UUID of the demonstration tenant. scripts/academy/bootstrap.sh assigns it as
-    custom:tenant_id to the seed users (owner, staff, customer and courier), so tokens, k6 and
+    custom:tenant_id to the seed owner, staff and courier (a customer has no tenant), so tokens, k6 and
     the E2E evidence refer to the same tenant in every Learner Lab account.
   EOT
   type        = string

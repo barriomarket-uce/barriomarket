@@ -61,8 +61,10 @@ public class OpenApiConfiguration {
     OperationCustomizer identityHeaders() {
         return (operation, handlerMethod) -> {
             operation
-                    .addParametersItem(identityHeader(IdentityHeaders.TENANT_HEADER, 64,
-                            "Tenant (merchant) of the caller, from the claim tenant_id."))
+                    .addParametersItem(identityHeader(IdentityHeaders.TENANT_HEADER, 64, """
+                            Tenant (merchant) of the caller, from the claim tenant_id. Required for TENANT_OWNER \
+                            and TENANT_STAFF; ignored for a CUSTOMER, who belongs to no tenant.""")
+                            .required(false))
                     .addParametersItem(identityHeader(IdentityHeaders.USER_HEADER, 64,
                             "Caller, from the claim sub; a customer reads the orders it placed."))
                     .addParametersItem(identityHeader(IdentityHeaders.GROUPS_HEADER, 512,

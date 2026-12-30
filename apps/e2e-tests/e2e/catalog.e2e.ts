@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { signInAt } from '../src/lib/gateway-session.js';
 
 // The published catalog, from the Strapi of Compose to the client: catalog-cms, catalog-service, Redis and Kong
 // (web profile). The other cases of this suite call the services directly; here the routes are part of the test.
@@ -27,19 +28,7 @@ async function read<Body>(path: string): Promise<Body> {
 }
 
 beforeAll(async () => {
-  const config = await get('/api/v1/config', {}).catch(() => undefined);
-  if (!config?.ok) throw new Error(`Kong is not ready at ${GATEWAY}; start the Compose stack with the web profile (README.md)`);
-  const { cognito } = (await config.json()) as { cognito: { endpoint: string; clientId: string } };
-  const response = await fetch(new URL(cognito.endpoint, GATEWAY), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth' },
-    body: JSON.stringify({
-      AuthFlow: 'USER_PASSWORD_AUTH',
-      ClientId: cognito.clientId,
-      AuthParameters: { USERNAME: 'demo-customer', PASSWORD: process.env['DEMO_PASSWORD'] ?? 'barrio-local-1' },
-    }),
-  });
-  token = ((await response.json()) as { AuthenticationResult: { AccessToken: string } }).AuthenticationResult.AccessToken;
+  token = await signInAt(GATEWAY, 'demo-customer');
 });
 
 describe('Catalog', () => {

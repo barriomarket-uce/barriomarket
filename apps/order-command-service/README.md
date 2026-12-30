@@ -82,7 +82,7 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 
 | Method and path | Effect | Event |
 |---|---|---|
-| `POST /api/v1/orders` | Place an order → `201` + `Location`; `409` if the tenant is suspended | `OrderCreated` → `order-events` |
+| `POST /api/v1/orders` | Place an order → `201` + `Location`; `409` if the store is suspended. `tenantId` in the body is the store, the one of `GET /api/v1/stores` | `OrderCreated` → `order-events` |
 | `POST /api/v1/orders/{id}/payment-confirmation` | CREATED → PAID → `204` | `OrderPaid` → `order-events` |
 | `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
 | `POST /api/v1/orders/{id}/rejection` | PAID → REJECTED → `204`. Body `{"reason": "…"}`, required, at most 500 characters | `OrderRejected` → `order-events` |
@@ -96,13 +96,13 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 
   | Header | Claim | Use |
   |---|---|---|
-  | `X-Tenant-Id` | `tenant_id` | Tenant of every command (required) |
+  | `X-Tenant-Id` | `tenant_id` | Tenant of a merchant: required for `TENANT_OWNER` and `TENANT_STAFF`, ignored for a `CUSTOMER`, who belongs to none (BM-57) |
   | `X-User-Id` | `sub` | Caller (required); the customer of a new order |
   | `X-User-Groups` | `cognito:groups` | Comma separated groups, checked by the RBAC below |
 
   `X-Customer-Id` is no longer read: the customer of an order is always the caller. In Docker
   Compose there is no Kong, so local clients (E2E tests, k6 load test, the PowerShell example
-  below) send the three headers themselves; JWT validation is tested in QA with
+  below) send the headers themselves; JWT validation is tested in QA with
   `infra/k6/smoke.js` (see `docs/identidad-tokens-desarrollo.md`).
 - **RBAC** (`@AllowedGroups` on each endpoint, checked by `GroupAuthorizationInterceptor` before
   the body is read; an endpoint without the annotation is denied):
@@ -119,8 +119,9 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 
   | Groups of the caller | Rule |
   |---|---|
-  | `TENANT_OWNER` (with or without `CUSTOMER`) | Any order of the tenant before IN_TRANSIT |
-  | `CUSTOMER` (with or without `TENANT_STAFF`) | Only their own orders, in CREATED or PAID |
+  | `TENANT_OWNER` | Any order of their tenant before IN_TRANSIT |
+  | `CUSTOMER` (with or without `TENANT_STAFF`) | Only their own orders, of any store, in CREATED or PAID |
+  | `TENANT_OWNER` and `CUSTOMER` | In their tenant, the rule of the owner; in the orders they placed in others, the one of the customer |
   | `TENANT_STAFF` alone | `403` |
 
   A caller in none of the allowed groups gets `403` (problem detail with `allowedGroups`). Operations of
@@ -311,9 +312,9 @@ docker compose -f deploy/compose/docker-compose.yml --profile infra --profile ap
 
 # Place an order and move it to READY_FOR_PICKUP
 # Without Kong the identity headers go directly: the customer creates, the owner moves the order
-$customer = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
-$owner = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
-$body = '{"lines":[{"productId":"SKU-1","name":"Seco de pollo","unitPrice":4.50,"quantity":2}],"deliveryFee":1.50,"discount":0.00,"pickup":{"lat":-0.2105,"lon":-78.4910},"deliveryAddress":{"street":"Av. Amazonas N24-03","reference":"Lobby","lat":-0.1807,"lon":-78.4678}}'
+$customer = @{ 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
+$owner = @{ 'X-Tenant-Id' = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
+$body = '{"tenantId":"0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90","lines":[{"productId":"SKU-1","name":"Seco de pollo","unitPrice":4.50,"quantity":2}],"deliveryFee":1.50,"discount":0.00,"pickup":{"lat":-0.2105,"lon":-78.4910},"deliveryAddress":{"street":"Av. Amazonas N24-03","reference":"Lobby","lat":-0.1807,"lon":-78.4678}}'
 $order = Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/orders -Headers $customer -ContentType 'application/json' -Body $body
 foreach ($step in 'payment-confirmation', 'acceptance', 'ready') {
   Invoke-RestMethod -Method Post -Uri "http://localhost:8081/api/v1/orders/$($order.orderId)/$step" -Headers $owner

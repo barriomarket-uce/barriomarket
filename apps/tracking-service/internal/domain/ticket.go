@@ -65,6 +65,17 @@ const (
 	GroupTenantStaff Group = "TENANT_STAFF"
 )
 
+// IsMerchant reports whether one of the groups works for a tenant. Only they have one: a customer buys in
+// any store (BM-57).
+func IsMerchant(groups []Group) bool {
+	for _, g := range groups {
+		if g == GroupTenantOwner || g == GroupTenantStaff {
+			return true
+		}
+	}
+	return false
+}
+
 // MayTrack reports whether one of the groups may ask for a ticket or a route. Which orders the caller can
 // see is decided by order-query-service.
 func MayTrack(groups []Group) bool {

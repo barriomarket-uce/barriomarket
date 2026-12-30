@@ -2,6 +2,7 @@
 // and the orders of the demo tenant.
 import http from 'k6/http';
 import { fail } from 'k6';
+import encoding from 'k6/encoding';
 
 // Same dispatch area as courier-sim (single source: apps/e2e-tests/dispatch-area.json)
 const AREA = JSON.parse(open('../../../apps/e2e-tests/dispatch-area.json'));
@@ -38,6 +39,17 @@ export function signIn(usernameVar, passwordVar) {
   return { access: result.AccessToken, id: result.IdToken };
 }
 
+export function claims(token) {
+  return JSON.parse(encoding.b64decode(token.split('.')[1], 'rawurl', 's'));
+}
+
+/** Tenant of a merchant. A customer has none: the order says in which store they buy (BM-57). */
+export function tenantOf(token) {
+  const tenantId = claims(token).tenant_id;
+  if (!tenantId) fail('The token has no tenant_id: it is not the one of a merchant');
+  return tenantId;
+}
+
 export function headers(token, json) {
   const result = { Authorization: `Bearer ${token}` };
   if (json) result['Content-Type'] = 'application/json';
@@ -56,9 +68,10 @@ function randomPoint() {
   };
 }
 
-export function orderBody(reference) {
+export function orderBody(tenantId, reference) {
   const dropOff = randomPoint();
   return JSON.stringify({
+    tenantId,
     lines: [{ productId: 'SKU-LOAD-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
     deliveryFee: 1.5,
     discount: 0,

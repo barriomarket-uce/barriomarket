@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Collections;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +42,29 @@ class IdentityHeadersTest {
         assertThatThrownBy(() -> IdentityHeaders.optionalId("X-Tenant-Id", value))
                 .isInstanceOf(InvalidIdentityHeaderException.class)
                 .hasMessage("X-Tenant-Id header is missing or invalid");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TENANT_OWNER", "TENANT_STAFF", "CUSTOMER,TENANT_OWNER", "CUSTOMER,TENANT_STAFF"})
+    void theTenantIsRequiredForMerchantsAlsoWhenTheyAreCustomers(String header) {
+        Set<Group> groups = IdentityHeaders.groups(header);
+
+        assertThat(IdentityHeaders.merchantTenant("tenant-1", groups)).contains("tenant-1");
+        for (String missing : new String[] {null, "", "bad tenant"}) {
+            assertThatThrownBy(() -> IdentityHeaders.merchantTenant(missing, groups))
+                    .isInstanceOf(InvalidIdentityHeaderException.class)
+                    .hasMessage("X-Tenant-Id header is missing or invalid");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CUSTOMER", "COURIER", "GLOBAL_ADMIN", ""})
+    void theTenantOfAnybodyElseIsIgnored(String header) {
+        Set<Group> groups = IdentityHeaders.groups(header);
+
+        for (String tenant : new String[] {null, "", "tenant-1", "bad tenant"}) {
+            assertThat(IdentityHeaders.merchantTenant(tenant, groups)).isEmpty();
+        }
     }
 
     @ParameterizedTest

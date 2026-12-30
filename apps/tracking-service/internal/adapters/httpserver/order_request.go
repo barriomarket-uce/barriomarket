@@ -41,13 +41,18 @@ func readOrderRequest(w http.ResponseWriter, r *http.Request) (ports.OrderReques
 	}
 	req := ports.OrderRequest{
 		OrderID:       r.PathValue("orderId"),
-		Caller:        ports.Identity{TenantID: r.Header.Get(tenantHeader), UserID: r.Header.Get(userHeader), Groups: groups},
+		Caller:        ports.Identity{UserID: r.Header.Get(userHeader), Groups: groups},
 		CorrelationID: w.Header().Get(correlationHeader),
+	}
+	// The tenant is required for a merchant and ignored for a customer, who belongs to none.
+	merchant := domain.IsMerchant(groups)
+	if merchant {
+		req.Caller.TenantID = r.Header.Get(tenantHeader)
 	}
 	// The group is checked first, as in the other services: a GLOBAL_ADMIN has no tenant and gets 403
 	// from the use case.
 	if domain.MayTrack(groups) {
-		if !idPattern.MatchString(req.Caller.TenantID) || !idPattern.MatchString(req.Caller.UserID) {
+		if (merchant && !idPattern.MatchString(req.Caller.TenantID)) || !idPattern.MatchString(req.Caller.UserID) {
 			badIdentity(w)
 			return ports.OrderRequest{}, false
 		}

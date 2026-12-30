@@ -22,11 +22,16 @@ final class OrderApi {
         this.json = json;
     }
 
+    /** @param tenantId null for a caller without a tenant, as every customer */
     Response get(String path, String tenantId, String userId, String groups) {
         ResponseEntity<String> response = client.get().uri(path)
-                .header("X-Tenant-Id", tenantId)
-                .header("X-User-Id", userId)
-                .header("X-User-Groups", groups)
+                .headers(headers -> {
+                    if (tenantId != null) {
+                        headers.set("X-Tenant-Id", tenantId);
+                    }
+                    headers.set("X-User-Id", userId);
+                    headers.set("X-User-Groups", groups);
+                })
                 .retrieve()
                 .onStatus(status -> true, (request, res) -> {
                 })

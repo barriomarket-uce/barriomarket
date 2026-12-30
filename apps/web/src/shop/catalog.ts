@@ -31,6 +31,8 @@ export interface DemoAddress {
 }
 
 export const STORE = {
+  /** In catalog-service, which has its tenantId */
+  slug: 'la-espiga',
   name: 'Panadería La Espiga',
   shortName: 'La Espiga',
   initial: 'E',

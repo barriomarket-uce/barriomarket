@@ -14,9 +14,31 @@ export function cognitoEndpoint(): string {
   return process.env['COGNITO_ENDPOINT'] || `https://cognito-idp.${process.env['COGNITO_REGION'] ?? 'us-east-1'}.amazonaws.com/`;
 }
 
+/** Tenant of a merchant, from the access token. A customer has none: the order names the store (BM-57). */
+export function tenantOf(token: string): string {
+  const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as { tenant_id?: string };
+  if (!claims.tenant_id) throw new Error('The token has no tenant_id: it is not the one of a merchant');
+  return claims.tenant_id;
+}
+
+/** Access token of a demo user of deploy/compose, with the configuration that its Kong publishes. */
+export async function signInAt(gateway: string, username: string): Promise<string> {
+  const config = await fetch(`${gateway}/api/v1/config`).catch(() => undefined);
+  if (!config?.ok) throw new Error(`Kong is not ready at ${gateway}; start the Compose stack with the web profile (README.md)`);
+  const { cognito } = (await config.json()) as { cognito: { endpoint: string; clientId: string } };
+  return signIn(username, process.env['DEMO_PASSWORD'] ?? 'barrio-local-1', {
+    endpoint: new URL(cognito.endpoint, gateway).href,
+    clientId: cognito.clientId,
+  });
+}
+
 /** Access token of a seed user (Cognito InitiateAuth, USER_PASSWORD_AUTH on the bm-api client). */
-export async function signIn(username: string, password: string): Promise<string> {
-  const response = await fetch(cognitoEndpoint(), {
+export async function signIn(
+  username: string,
+  password: string,
+  client = { endpoint: cognitoEndpoint(), clientId: required('COGNITO_CLIENT_ID') },
+): Promise<string> {
+  const response = await fetch(client.endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-amz-json-1.1',
@@ -24,7 +46,7 @@ export async function signIn(username: string, password: string): Promise<string
     },
     body: JSON.stringify({
       AuthFlow: 'USER_PASSWORD_AUTH',
-      ClientId: required('COGNITO_CLIENT_ID'),
+      ClientId: client.clientId,
       AuthParameters: { USERNAME: username, PASSWORD: password },
     }),
   });

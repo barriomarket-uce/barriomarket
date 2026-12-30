@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { customer } from './order-client.js';
+import { customer, staff } from './order-client.js';
 import { liveLatencies, TrackingClient, type ReceivedMessage } from './tracking-client.js';
 
 let server: Server | undefined;
@@ -31,10 +31,10 @@ describe('TrackingClient', () => {
     expect(seen).toMatchObject({
       method: 'POST',
       url: '/api/v1/tracking/orders/o-1/tickets',
-      'x-tenant-id': 't-1',
       'x-user-id': 'c-1',
       'x-user-groups': 'CUSTOMER',
     });
+    expect(seen, 'a customer has no tenant').not.toHaveProperty('x-tenant-id');
   });
 
   it('reads the route of an order with the identity headers', async () => {
@@ -43,9 +43,9 @@ describe('TrackingClient', () => {
       Object.assign(seen, { method: req.method, url: req.url, ...req.headers });
       res.writeHead(200, { 'content-type': 'application/json' }).end('{"points":[{"lat":1,"lon":2,"ts":3}],"nextAfter":null}');
     }) as never);
-    const response = await new TrackingClient(url, 't-1').track('o-1', customer('c-1'));
+    const response = await new TrackingClient(url, 't-1').track('o-1', staff('s-1'));
     expect(response.body).toEqual({ points: [{ lat: 1, lon: 2, ts: 3 }], nextAfter: null });
-    expect(seen).toMatchObject({ method: 'GET', url: '/api/v1/tracking/orders/o-1/track', 'x-tenant-id': 't-1', 'x-user-id': 'c-1', 'x-user-groups': 'CUSTOMER' });
+    expect(seen).toMatchObject({ method: 'GET', url: '/api/v1/tracking/orders/o-1/track', 'x-tenant-id': 't-1', 'x-user-id': 's-1', 'x-user-groups': 'TENANT_STAFF' });
   });
 
   it('sends the access token through Kong, and reads every page of the route', async () => {

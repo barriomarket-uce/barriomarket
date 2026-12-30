@@ -10,9 +10,9 @@ export interface Tokens {
   owner: string;
 }
 
-/** Body of an order with one line, whose product tells the orders of a run apart. */
-export function orderOf(productId: string, pickup: GeoPoint, dropOff: GeoPoint): unknown {
-  return { ...newOrderRequest(pickup, dropOff), lines: [{ productId, name: 'Seco de pollo', unitPrice: 4.5, quantity: 1 }] };
+/** Body of an order in a store with one line, whose product tells the orders of a run apart. */
+export function orderOf(tenantId: string, productId: string, pickup: GeoPoint, dropOff: GeoPoint): unknown {
+  return { tenantId, ...newOrderRequest(pickup, dropOff), lines: [{ productId, name: 'Seco de pollo', unitPrice: 4.5, quantity: 1 }] };
 }
 
 /** One request of the preparation: any answer other than the expected one ends the run. */

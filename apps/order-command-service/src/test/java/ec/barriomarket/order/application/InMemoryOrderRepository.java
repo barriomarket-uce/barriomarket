@@ -24,6 +24,13 @@ final class InMemoryOrderRepository implements OrderRepository {
     }
 
     @Override
+    public Optional<Order> findByIdAndCustomer(OrderId id, String customerId) {
+        return Optional.ofNullable(store.get(id))
+                .filter(s -> s.customerId().equals(customerId))
+                .map(Order::rehydrate);
+    }
+
+    @Override
     public void save(Order order) {
         beforeSave.run();
         Order.Snapshot incoming = order.snapshot();

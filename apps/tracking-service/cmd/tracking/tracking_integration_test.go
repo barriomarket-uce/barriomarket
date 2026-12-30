@@ -45,6 +45,14 @@ func TestIntegrationWholeTrip(t *testing.T) {
 	if a := r.ticket(d, "someone", "TENANT_STAFF"); a.status != http.StatusCreated {
 		t.Fatalf("staff: %+v", a)
 	}
+	other := d
+	other.tenant = "another-tenant"
+	if a := r.ticket(other, "someone", "TENANT_OWNER"); a.status != http.StatusNotFound {
+		t.Fatalf("the owner of another store: %+v", a)
+	}
+	if a := r.ticket(other, d.customer, "CUSTOMER,TENANT_OWNER"); a.status != http.StatusCreated {
+		t.Fatalf("the owner of another store, who placed the order: %+v", a)
+	}
 	if a := r.ticket(d, d.courier, "COURIER"); a.status != http.StatusForbidden {
 		t.Fatalf("courier: %+v", a)
 	}

@@ -34,8 +34,8 @@ class FlywayMigrationIT extends AbstractIntegrationTest {
                 indexes.add(rs.getString(1));
             }
         }
-        assertThat(indexes).contains("orders_tenant_status_created_idx", "orders_tenant_customer_created_idx",
-                "orders_tenant_created_idx");
+        assertThat(indexes).containsExactlyInAnyOrder("orders_pkey", "orders_tenant_status_created_idx",
+                "orders_tenant_created_idx", "orders_customer_created_idx");
     }
 
     @Test

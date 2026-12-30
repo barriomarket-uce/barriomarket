@@ -8,4 +8,6 @@ import java.util.UUID;
 public interface SpringDataOrderRepository extends JpaRepository<OrderJpaEntity, UUID> {
 
     Optional<OrderJpaEntity> findByIdAndTenantId(UUID id, String tenantId);
+
+    Optional<OrderJpaEntity> findByIdAndCustomerId(UUID id, String customerId);
 }

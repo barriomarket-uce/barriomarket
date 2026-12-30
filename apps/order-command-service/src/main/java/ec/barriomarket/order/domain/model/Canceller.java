@@ -5,7 +5,7 @@ import java.util.Objects;
 /** Who asks to cancel an order; {@link Order#cancel} applies the rule of each one. */
 public sealed interface Canceller {
 
-    /** A customer: only their own orders, and only until the merchant accepts them. */
+    /** A customer: only their own orders, of any tenant, and only until the merchant accepts them. */
     record Customer(String customerId) implements Canceller {
 
         public Customer {
@@ -13,7 +13,11 @@ public sealed interface Canceller {
         }
     }
 
-    /** The merchant that received the order: any order of the tenant before IN_TRANSIT. */
-    record Merchant() implements Canceller {
+    /** A merchant: any order that their tenant received, before IN_TRANSIT. */
+    record Merchant(String tenantId) implements Canceller {
+
+        public Merchant {
+            Objects.requireNonNull(tenantId, "tenantId");
+        }
     }
 }

@@ -9,8 +9,9 @@ import java.util.Optional;
 
 /**
  * Who may read an order. A tenant member (TENANT_OWNER or TENANT_STAFF) sees every order of their
- * tenant; a customer sees the orders they placed in the tenant of their token. A reader with both
- * roles gets the union. Anything else is "not found", never "forbidden": the API must not reveal that
+ * tenant; a customer sees the orders they placed, in any tenant. A reader with both roles opens the
+ * union, but lists only their tenant: the board of the merchant must not mix purchases made in other
+ * stores, where its actions are not possible. Anything else is "not found", never "forbidden": the API must not reveal that
  * another tenant's or another customer's order exists.
  */
 public final class OrderVisibilityPolicy {
@@ -19,10 +20,10 @@ public final class OrderVisibilityPolicy {
     }
 
     public static boolean canSee(Viewer viewer, OrderView order) {
-        if (order.isPartial() || !order.tenantId().equals(viewer.tenantId())) {
+        if (order.isPartial()) {
             return false;
         }
-        return viewer.has(ViewerRole.TENANT_MEMBER)
+        return viewer.tenantId().filter(order.tenantId()::equals).isPresent()
                 || viewer.has(ViewerRole.CUSTOMER) && viewer.userId().equals(order.customerId());
     }
 
@@ -31,11 +32,11 @@ public final class OrderVisibilityPolicy {
      * answers 403 for those groups).
      */
     public static Optional<ListScope> scopeFor(Viewer viewer) {
-        if (viewer.has(ViewerRole.TENANT_MEMBER)) {
-            return Optional.of(new ListScope(viewer.tenantId(), Optional.empty()));
+        if (viewer.tenantId().isPresent()) {
+            return viewer.tenantId().map(ListScope.OfTenant::new);
         }
         if (viewer.has(ViewerRole.CUSTOMER)) {
-            return Optional.of(new ListScope(viewer.tenantId(), Optional.of(viewer.userId())));
+            return Optional.of(new ListScope.OfCustomer(viewer.userId()));
         }
         return Optional.empty();
     }

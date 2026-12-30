@@ -2,7 +2,7 @@
 # Docker Compose stack (infra, apps and web profiles) with the courier simulator of fleet-dispatch-engine:
 #   e2e   HU-01 and HU-02 end-to-end cases (nx run e2e-tests:e2e), 20 simulated couriers and
 #         two more, each alone in its own area: one for the second trip of the same courier and
-#         one for the live tracking. They call the services directly, without Kong.
+#         one for the live tracking. The catalog and multi-store cases go through Kong; the others call the services directly.
 #         Then the web app through Kong, with Chromium (nx run web:e2e)
 # "e2e" is a required check of the main branch protection.
 # Pushes to qa run the gate before the release PR is opened; workflow_dispatch runs it on any branch.

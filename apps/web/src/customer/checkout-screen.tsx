@@ -25,6 +25,7 @@ const MAX_REFERENCE = 500;
 const FAILURES: Record<CheckoutFailure, string> = {
   invalid: 'No pudimos crear tu pedido. Revisa los datos y vuelve a intentar.',
   suspended: 'La tienda no está recibiendo pedidos en este momento. Tu carrito sigue aquí.',
+  'store-unavailable': 'No pudimos consultar la tienda. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar.',
   'not-created': 'Tu pedido no se creó. Espera un momento y vuelve a intentar.',
   unknown: 'No sabemos si tu pedido llegó. Revísalo en Pedidos antes de volver a intentar.',
 };

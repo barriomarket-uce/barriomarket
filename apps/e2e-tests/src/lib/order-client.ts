@@ -27,7 +27,16 @@ export const customer = (userId = 'e2e-customer'): Identity => ({ userId, groups
 export const owner = (userId = 'e2e-owner'): Identity => ({ userId, groups: ['TENANT_OWNER'] });
 export const staff = (userId = 'e2e-staff'): Identity => ({ userId, groups: ['TENANT_STAFF'] });
 
-/** Body of POST /api/v1/orders with one line, picked up at the given point. */
+/**
+ * The headers of a caller. Only a merchant has a tenant: the token of a customer has no tenant_id, so Kong
+ * sends none (BM-57).
+ */
+export function identityHeaders(as: Identity, tenantId: string): Record<string, string> {
+  const merchant = as.groups.some((group) => group === 'TENANT_OWNER' || group === 'TENANT_STAFF');
+  return { ...(merchant && { 'X-Tenant-Id': tenantId }), 'X-User-Id': as.userId, 'X-User-Groups': as.groups.join(',') };
+}
+
+/** Body of POST /api/v1/orders with one line, picked up at the given point. OrderClient adds the store. */
 export function newOrderRequest(pickup: GeoPoint, dropOff: GeoPoint): Record<string, unknown> {
   return {
     lines: [{ productId: 'SKU-E2E-1', name: 'Seco de pollo', unitPrice: 4.5, quantity: 2 }],
@@ -40,7 +49,7 @@ export function newOrderRequest(pickup: GeoPoint, dropOff: GeoPoint): Record<str
 
 /**
  * Minimal REST client of order-command-service (native fetch). Each call takes the caller identity;
- * by default the customer places and cancels orders, the merchant owner moves them forward and the
+ * the customer buys in the store of the client. By default the customer places and cancels orders, the merchant owner moves them forward and the
  * merchant staff rejects them, which is what the RBAC of the service allows.
  */
 export class OrderClient {
@@ -50,7 +59,7 @@ export class OrderClient {
   ) {}
 
   async create(body: Record<string, unknown>, as: Identity = customer()): Promise<ApiResponse<CreatedOrder>> {
-    return this.post<CreatedOrder>('/api/v1/orders', as, body);
+    return this.post<CreatedOrder>('/api/v1/orders', as, { tenantId: this.tenantId, ...body });
   }
 
   async step(orderId: string, step: OrderStep, as: Identity = owner()): Promise<ApiResponse<ProblemDetail>> {
@@ -66,11 +75,6 @@ export class OrderClient {
   }
 
   private async post<T>(path: string, as: Identity, body?: unknown): Promise<ApiResponse<T>> {
-    const headers: Record<string, string> = {
-      'X-Tenant-Id': this.tenantId,
-      'X-User-Id': as.userId,
-      'X-User-Groups': as.groups.join(','),
-    };
-    return sendJson<T>('POST', `${this.baseUrl}${path}`, headers, body);
+    return sendJson<T>('POST', `${this.baseUrl}${path}`, identityHeaders(as, this.tenantId), body);
   }
 }

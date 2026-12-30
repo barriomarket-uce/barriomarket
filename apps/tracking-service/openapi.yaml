@@ -24,8 +24,8 @@ paths:
       operationId: issueTrackingTicket
       summary: Get a ticket to follow an order
       description: >-
-        A customer follows the orders they placed; TENANT_OWNER and TENANT_STAFF follow every order of
-        their tenant (the rules of GET /api/v1/orders/{orderId}). The order must be IN_TRANSIT. The ticket
+        A customer follows the orders they placed, in any store; TENANT_OWNER and TENANT_STAFF follow every
+        order of their tenant, and a caller with both roles follows both (the rules of GET /api/v1/orders/{orderId}). The order must be IN_TRANSIT. The ticket
         opens one WebSocket, within 30 s, and works only for the trip of the order.
       parameters:
         - $ref: "#/components/parameters/OrderId"
@@ -136,8 +136,10 @@ components:
     TenantId:
       name: X-Tenant-Id
       in: header
-      required: true
-      description: Tenant of the caller, from the claim tenant_id. Set by Kong; any value sent by the client is replaced.
+      required: false
+      description: >-
+        Tenant of the caller, from the claim tenant_id. Required for TENANT_OWNER and TENANT_STAFF; ignored for a
+        CUSTOMER, who belongs to no tenant. Set by Kong; any value sent by the client is replaced or removed.
       schema: { type: string, maxLength: 64 }
     UserId:
       name: X-User-Id

@@ -2,7 +2,7 @@
 // `npx nx run e2e-tests:load-verify`:
 //   1. reads the k6 summary (K6_SUMMARY_PATH, default k6-summary.json at the repository root);
 //   2. reads order-ready-topic and fleet-events from the beginning and keeps the events of the run
-//      (tenantId prefix load-<runId>-), waiting up to VERIFY_TIMEOUT_MS (60 s) for the assignments;
+//      (the tenants of the run, see run-tenants.ts), waiting up to VERIFY_TIMEOUT_MS (60 s) for the assignments;
 //   3. reads /metrics of fleet-dispatch-engine (FLEET_METRICS_URL) and computes the p99 of
 //      dispatch_assignment_seconds by bucket interpolation;
 //   4. reads /actuator/prometheus of order-query-service (ORDER_QUERY_METRICS_URL) and computes the
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.js';
 import { EventCollector } from '../lib/event-collector.js';
 import { parseHistogram } from '../lib/histogram.js';
+import { tenantPrefix } from './run-tenants.js';
 import { evaluateLoad, PROJECTED_TOPICS, readK6Summary, type LoadObservation } from './evaluate.js';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -27,7 +28,7 @@ async function main(): Promise<number> {
   const summaryPath = resolve(REPOSITORY_ROOT, process.env['K6_SUMMARY_PATH'] ?? 'k6-summary.json');
   const timeoutMs = Number(process.env['VERIFY_TIMEOUT_MS'] ?? 60_000);
   const k6 = readK6Summary(JSON.parse(readFileSync(summaryPath, 'utf8')));
-  const prefix = `load-${k6.runId}-`;
+  const prefix = tenantPrefix(k6.runId);
 
   const collector = await EventCollector.start({
     brokers: config.kafkaBrokers,

@@ -4,7 +4,8 @@ Identity and correlation pieces of the REST adapters of the Java services (ADR-0
 
 - `IdentityHeaders`: names and parsing of `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`, the
   headers that Kong sets from the claims of a validated Cognito access token. Each service decides
-  which ones it requires (`X-Tenant-Id` is absent for `GLOBAL_ADMIN`).
+  which ones it requires. `merchantTenant` has the rule of the orders (BM-57): the tenant is required for
+  `TENANT_OWNER` and `TENANT_STAFF`, and ignored for a `CUSTOMER`, who belongs to none.
 - `Group`, `@AllowedGroups` and `GroupAuthorizationInterceptor`: RBAC by Cognito group, before the
   body is read, failing closed (an endpoint without `@AllowedGroups` is denied, 403).
 - `CorrelationIdFilter`: `X-Correlation-Id` to the MDC and back in the response.

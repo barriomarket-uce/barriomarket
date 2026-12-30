@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Puts the tenant and, on the routes that carry it, the order id in the MDC for the logs of the
+ * Puts the tenant of a merchant and, on the routes that carry it, the order id in the MDC for the logs of the
  * request. The correlation id is set earlier by {@link CorrelationIdFilter}. Values that do not look
  * like ids are left out; the request is still validated by the controller.
  */
@@ -27,7 +27,10 @@ public class OrderMdcInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        putIfSafe(Correlation.MDC_TENANT_ID, request.getHeader(IdentityHeaders.TENANT_HEADER));
+        // The header of a customer is ignored everywhere, so the logs do not show it either
+        if (IdentityHeaders.isMerchant(IdentityHeaders.groups(request.getHeader(IdentityHeaders.GROUPS_HEADER)))) {
+            putIfSafe(Correlation.MDC_TENANT_ID, request.getHeader(IdentityHeaders.TENANT_HEADER));
+        }
         if (request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) instanceof Map<?, ?> variables
                 && variables.get(ORDER_ID_VARIABLE) instanceof String orderId) {
             putIfSafe(Correlation.MDC_ORDER_ID, orderId);

@@ -46,7 +46,12 @@
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": true,
       "dependsOn": ["test"],
-      "inputs": ["default", "javaShared", "{workspaceRoot}/infra/sql/bm-schemas.sql"],
+      "inputs": [
+        "default",
+        "javaShared",
+        "{workspaceRoot}/infra/sql/bm-schemas.sql",
+        "{workspaceRoot}/apps/catalog-cms/src/seed/stores.json"
+      ],
       "outputs": ["{projectRoot}/target/failsafe-reports"],
       "options": {
         "task": "verify -B -DskipUnitTests"

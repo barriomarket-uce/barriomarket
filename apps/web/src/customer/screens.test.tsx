@@ -54,6 +54,10 @@ const serve = (order: () => Record<string, unknown>, points: unknown[] = []) =>
     if (path.includes('/track')) return Response.json({ points, nextAfter: null });
     return Response.json(orderJson(order()));
   });
+const TENANT = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90';
+/** The store, and then the answer to the order */
+const answerCheckout = (order: () => Response) =>
+  request.mockImplementation(async (path) => (path.includes('/stores/') ? Response.json({ tenantId: TENANT }) : order()));
 const asked = (part: string) => request.mock.calls.filter(([path]) => path.includes(part)).length;
 const live = () => document.querySelector('[aria-live="polite"]')?.textContent;
 const next = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -99,11 +103,30 @@ test('the cart edits, removes and undoes', async () => {
 
 test('the checkout goes to the order that was created', async () => {
   fillCart(['SKU-CAFE', 1]);
-  request.mockResolvedValue(Response.json({ orderId: ORDER_ID }, { status: 201 }));
+  answerCheckout(() => Response.json({ orderId: ORDER_ID }, { status: 201 }));
   open(<CheckoutScreen />);
   await userEvent.click(screen.getByRole('button', { name: 'Hacer pedido · $1,90' }));
   await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pedido?id=${ORDER_ID}`));
   expect(sessionStorage.getItem('bm.cart.ana')).toBeNull();
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/stores/la-espiga', '/api/v1/orders']);
+  expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toMatchObject({ tenantId: TENANT });
+});
+
+test('without the store no order is sent, the cart stays and it can be tried again', async () => {
+  fillCart(['SKU-CAFE', 1]);
+  request.mockRejectedValueOnce(new HttpError(503));
+  open(<CheckoutScreen />);
+  await userEvent.click(screen.getByRole('button', { name: /^Hacer pedido/ }));
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'No pudimos consultar la tienda. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar.',
+  );
+  expect(screen.queryByRole('link', { name: 'Ver mis pedidos' })).not.toBeInTheDocument();
+  expect(asked('/api/v1/orders')).toBe(0);
+  expect(sessionStorage.getItem('bm.cart.ana')).toContain('SKU-CAFE');
+
+  answerCheckout(() => Response.json({ orderId: ORDER_ID }, { status: 201 }));
+  await userEvent.click(screen.getByRole('button', { name: /^(Hacer pedido|Volver a intentar)/ }));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pedido?id=${ORDER_ID}`));
 });
 
 test.each([
@@ -112,13 +135,15 @@ test.each([
   [503, 'No sabemos si tu pedido llegó. Revísalo en Pedidos antes de volver a intentar.'],
 ])('a %i at the checkout keeps the cart and explains', async (status, message) => {
   fillCart(['SKU-CAFE', 1]);
-  request.mockRejectedValue(new HttpError(status));
+  answerCheckout(() => {
+    throw new HttpError(status);
+  });
   open(<CheckoutScreen />);
   await userEvent.click(screen.getByRole('button', { name: /^Hacer pedido/ }));
   expect(screen.getByRole('alert')).toHaveTextContent(message);
   expect(screen.queryAllByRole('link', { name: 'Ver mis pedidos' })).toHaveLength(status === 503 ? 1 : 0);
   expect(sessionStorage.getItem('bm.cart.ana')).toContain('SKU-CAFE');
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(asked('/api/v1/orders')).toBe(1);
 });
 
 test('an order follows its delivery on the map, and each change is announced once', async () => {

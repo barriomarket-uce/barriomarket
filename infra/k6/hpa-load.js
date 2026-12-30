@@ -13,7 +13,7 @@
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter } from 'k6/metrics';
-import { headers, metricValue, orderBody, signIn } from './lib/gateway.js';
+import { headers, metricValue, orderBody, signIn, tenantOf } from './lib/gateway.js';
 
 const WRITES_PER_ITERATION = 3;
 const MAX_RATE = 70;
@@ -53,10 +53,9 @@ export const options = {
 };
 
 export function setup() {
-  return {
-    customer: signIn('PROD_LOAD_CUSTOMER_USERNAME', 'PROD_LOAD_CUSTOMER_PASSWORD').access,
-    owner: signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access,
-  };
+  const customer = signIn('PROD_LOAD_CUSTOMER_USERNAME', 'PROD_LOAD_CUSTOMER_PASSWORD').access;
+  const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access;
+  return { customer, owner, tenantId: tenantOf(owner) };
 }
 
 function write(path, body, token, name, expected) {
@@ -66,8 +65,8 @@ function write(path, body, token, name, expected) {
   return check(response, { [`${name} -> ${expected}`]: (r) => r.status === expected }) ? response : undefined;
 }
 
-export default function ({ customer, owner }) {
-  const created = write('', orderBody(REFERENCE), customer, 'create', 201);
+export default function ({ customer, owner, tenantId }) {
+  const created = write('', orderBody(tenantId, REFERENCE), customer, 'create', 201);
   if (!created) return;
   const orderId = created.json('orderId');
   if (write(`/${orderId}/payment-confirmation`, null, owner, 'payment-confirmation', 204)) {

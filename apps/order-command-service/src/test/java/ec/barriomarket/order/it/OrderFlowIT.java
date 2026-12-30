@@ -31,7 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class OrderFlowIT extends AbstractIntegrationTest {
 
-    private static final String TENANT = "tenant-rest";
+    private static final String TENANT = "b8b1f0c4-1f0b-4b57-9d5c-2f7a3b1c0d01";
+    private static final String OTHER_TENANT = "c9d2a1d5-2a1c-4c68-8e6d-3a8b4c2d1e02";
     private static final String CUSTOMER = "customer-rest";
     private static final String OWNER = "owner-rest";
 
@@ -52,6 +53,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
 
         ResponseEntity<Map> created = client.post()
                 .headers(h -> {
+                    h.remove("X-Tenant-Id");
                     h.set("X-User-Id", CUSTOMER);
                     h.set("X-User-Groups", "CUSTOMER");
                 })
@@ -59,6 +61,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("""
                         {
+                          "tenantId": "%s",
                           "lines": [
                             {"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 2},
                             {"productId": "SKU-2", "name": "Jugo de mora", "unitPrice": 1.25, "quantity": 1}
@@ -68,7 +71,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
                           "pickup": {"lat": -0.2105, "lon": -78.4910},
                           "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "reference": "Lobby", "lat": -0.1765, "lon": -78.4790}
                         }
-                        """)
+                        """.formatted(TENANT))
                 .retrieve().toEntity(Map.class);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         URI location = created.getHeaders().getLocation();
@@ -95,7 +98,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
         assertThat(post(client, orderId, "ready", null)).isEqualTo(HttpStatus.CONFLICT);
         assertThat(client.post().uri("/{id}/cancellation", orderId)
                 .headers(h -> {
-                    h.set("X-Tenant-Id", "tenant-other");
+                    h.set("X-Tenant-Id", OTHER_TENANT);
                     h.set("X-User-Id", "owner-other");
                 })
                 .contentType(MediaType.APPLICATION_JSON).body("{\"reason\": \"Not mine\"}")
@@ -115,17 +118,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
         RestClient customerA = clientAs("customer-a", "CUSTOMER");
         RestClient customerB = clientAs("customer-b", "CUSTOMER");
         RestClient owner = clientAs(OWNER, "TENANT_OWNER");
-        String orderOfB = (String) customerB.post().contentType(MediaType.APPLICATION_JSON)
-                .body("""
-                        {
-                          "lines": [{"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 1}],
-                          "deliveryFee": 1.50,
-                          "discount": 0.00,
-                          "pickup": {"lat": -0.2105, "lon": -78.4910},
-                          "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "lat": -0.1765, "lon": -78.4790}
-                        }
-                        """)
-                .retrieve().toEntity(Map.class).getBody().get("orderId");
+        String orderOfB = createOrder(customerB, TENANT);
 
         // (a) The order of B and an order that does not exist answer A the same, except for the id
         String unknownOrder = UUID.randomUUID().toString();
@@ -171,7 +164,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
 
         // Another tenant does not see the order, and a customer may not reject it
         assertThat(staff.post().uri("/{id}/rejection", orderId)
-                .headers(h -> h.set("X-Tenant-Id", "tenant-other"))
+                .headers(h -> h.set("X-Tenant-Id", OTHER_TENANT))
                 .contentType(MediaType.APPLICATION_JSON).body(body)
                 .retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(post(clientAs(CUSTOMER, "CUSTOMER"), orderId, "rejection", body)).isEqualTo(HttpStatus.FORBIDDEN);
@@ -234,17 +227,83 @@ class OrderFlowIT extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    void aCustomerWithoutATenantBuysInTwoStoresAndCancelsInBoth() {
+        RestClient customer = clientAs(CUSTOMER, "CUSTOMER");
+        String here = createOrder(customer, TENANT);
+        String there = createOrder(customer, OTHER_TENANT);
+        assertThat(column(here, "tenant_id")).isEqualTo(TENANT);
+        assertThat(column(there, "tenant_id")).isEqualTo(OTHER_TENANT);
+        assertThat(column(there, "customer_id")).isEqualTo(CUSTOMER);
+
+        // The owner of one store does nothing with the order of the other
+        RestClient owner = clientAs(OWNER, "TENANT_OWNER");
+        for (String action : new String[] {"payment-confirmation", "acceptance", "ready"}) {
+            assertThat(post(owner, there, action, null)).as(action).isEqualTo(HttpStatus.NOT_FOUND);
+        }
+        assertThat(cancel(owner, there).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+        assertThat(cancel(customer, here).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(cancel(customer, there).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertStored(there, "CANCELLED", 1, 1);
+    }
+
+    @Test
+    void anOwnerWhoIsACustomerTooCancelsWithTheRuleOfEachStore() {
+        RestClient both = clientAs("owner-who-buys", "CUSTOMER,TENANT_OWNER");
+        String elsewhere = createOrder(both, OTHER_TENANT);
+        String acceptedElsewhere = createOrder(both, OTHER_TENANT);
+        String acceptedHere = createOrder(both, TENANT);
+        accept(acceptedElsewhere, OTHER_TENANT);
+        accept(acceptedHere, TENANT);
+
+        assertThat(post(both, elsewhere, "payment-confirmation", null)).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(cancel(both, elsewhere).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(cancel(both, acceptedElsewhere).getStatusCode()).as("a customer there").isEqualTo(HttpStatus.CONFLICT);
+        assertThat(cancel(both, acceptedHere).getStatusCode()).as("the merchant here").isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    void staffWhoAreCustomersTooCancelOnlyWhatTheyBought() {
+        RestClient both = clientAs("staff-who-buys", "CUSTOMER,TENANT_STAFF");
+        String theirs = createOrder(both, TENANT);
+
+        assertThat(cancel(both, createOrder()).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(cancel(both, theirs).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    void aMerchantWithoutATenantIsRejected() {
+        String orderId = createOrder();
+        for (String group : new String[] {"TENANT_OWNER", "TENANT_STAFF"}) {
+            assertThat(post(clientAs("nobody", group, null), orderId, "acceptance", null)).as(group)
+                    .isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertStored(orderId, "CREATED", 0, 0);
+    }
+
+    private void accept(String orderId, String tenant) {
+        RestClient owner = clientAs("owner-" + tenant, "TENANT_OWNER", tenant);
+        assertThat(post(owner, orderId, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(post(owner, orderId, "acceptance", null)).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
     private String createOrder() {
-        return (String) clientAs(CUSTOMER, "CUSTOMER").post().contentType(MediaType.APPLICATION_JSON)
+        return createOrder(clientAs(CUSTOMER, "CUSTOMER"), TENANT);
+    }
+
+    private static String createOrder(RestClient client, String tenant) {
+        return (String) client.post().contentType(MediaType.APPLICATION_JSON)
                 .body("""
                         {
+                          "tenantId": "%s",
                           "lines": [{"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 1}],
                           "deliveryFee": 1.50,
                           "discount": 0.00,
                           "pickup": {"lat": -0.2105, "lon": -78.4910},
                           "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "lat": -0.1765, "lon": -78.4790}
                         }
-                        """)
+                        """.formatted(tenant))
                 .retrieve().toEntity(Map.class).getBody().get("orderId");
     }
 
@@ -254,10 +313,19 @@ class OrderFlowIT extends AbstractIntegrationTest {
                 .query((rs, row) -> rs.getString(1)).list().getFirst();
     }
 
+    /** The token of a customer has no tenant. */
     private RestClient clientAs(String userId, String groups) {
+        return clientAs(userId, groups, groups.equals("CUSTOMER") ? null : TENANT);
+    }
+
+    private RestClient clientAs(String userId, String groups, String tenant) {
         return RestClient.builder()
                 .baseUrl("http://localhost:" + port + "/api/v1/orders")
-                .defaultHeader("X-Tenant-Id", TENANT)
+                .defaultHeaders(h -> {
+                    if (tenant != null) {
+                        h.set("X-Tenant-Id", tenant);
+                    }
+                })
                 .defaultHeader("X-User-Id", userId)
                 .defaultHeader("X-User-Groups", groups)
                 .defaultStatusHandler(status -> true, (request, response) -> { })

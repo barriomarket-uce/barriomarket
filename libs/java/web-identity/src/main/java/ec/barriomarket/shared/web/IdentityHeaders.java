@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * Prometheus and the namespace itself. In local development (Docker Compose, no Kong) the client
  * sends them directly.
  * <ul>
- *   <li>X-Tenant-Id: claim tenant_id (absent for users without a tenant, such as GLOBAL_ADMIN);</li>
+ *   <li>X-Tenant-Id: claim tenant_id (absent for users without a tenant: CUSTOMER and GLOBAL_ADMIN);</li>
  *   <li>X-User-Id: claim sub;</li>
  *   <li>X-User-Groups: claim cognito:groups, comma separated (unknown groups are ignored).</li>
  * </ul>
@@ -45,6 +45,20 @@ public final class IdentityHeaders {
             throw new InvalidIdentityHeaderException(header + " header is missing or invalid");
         }
         return Optional.of(value);
+    }
+
+    /**
+     * The tenant that the caller acts for, when an operation is open to customers and merchants (BM-57):
+     * required for TENANT_OWNER and TENANT_STAFF (400 without it), and empty for everybody else, whatever
+     * the header says. A customer belongs to no tenant: what they may do comes from X-User-Id.
+     */
+    public static Optional<String> merchantTenant(String header, Set<Group> groups) {
+        return isMerchant(groups) ? Optional.of(requiredId(TENANT_HEADER, header)) : Optional.empty();
+    }
+
+    /** Whether one of the groups works for a tenant and takes orders for it. */
+    public static boolean isMerchant(Set<Group> groups) {
+        return groups.contains(Group.TENANT_OWNER) || groups.contains(Group.TENANT_STAFF);
     }
 
     /**

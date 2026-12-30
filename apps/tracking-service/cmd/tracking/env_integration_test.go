@@ -322,11 +322,13 @@ func newOrderQuery() *orderQuery {
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		order, ok := q.orders[strings.TrimPrefix(r.URL.Path, "/api/v1/orders/")]
-		staff := strings.Contains(r.Header.Get("X-User-Groups"), "TENANT_")
+		groups := r.Header.Get("X-User-Groups")
+		visible := strings.Contains(groups, "TENANT_") && order["tenantId"] == r.Header.Get("X-Tenant-Id") ||
+			strings.Contains(groups, "CUSTOMER") && order["customerId"] == r.Header.Get("X-User-Id")
 		switch {
 		case q.down:
 			w.WriteHeader(http.StatusInternalServerError)
-		case !ok || order["tenantId"] != r.Header.Get("X-Tenant-Id") || (!staff && order["customerId"] != r.Header.Get("X-User-Id")):
+		case !ok || !visible:
 			w.WriteHeader(http.StatusNotFound)
 		default:
 			_ = json.NewEncoder(w).Encode(order)
@@ -507,12 +509,19 @@ type ticketAnswer struct {
 	OrderStatus string `json:"orderStatus"`
 }
 
+// setIdentity sends what Kong sends: the token of a customer has no tenant.
+func setIdentity(req *http.Request, tenant, user, groups string) {
+	if groups != "CUSTOMER" {
+		req.Header.Set("X-Tenant-Id", tenant)
+	}
+	req.Header.Set("X-User-Id", user)
+	req.Header.Set("X-User-Groups", groups)
+}
+
 func (r *replica) ticket(d delivery, user, groups string) ticketAnswer {
 	r.t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, "http://"+r.base+"/api/v1/tracking/orders/"+d.order+"/tickets", nil)
-	req.Header.Set("X-Tenant-Id", d.tenant)
-	req.Header.Set("X-User-Id", user)
-	req.Header.Set("X-User-Groups", groups)
+	setIdentity(req, d.tenant, user, groups)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		r.t.Fatal(err)
@@ -548,9 +557,7 @@ type trackAnswer struct {
 func (r *replica) track(d delivery, user, groups, query string) trackAnswer {
 	r.t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, "http://"+r.base+"/api/v1/tracking/orders/"+d.order+"/track"+query, nil)
-	req.Header.Set("X-Tenant-Id", d.tenant)
-	req.Header.Set("X-User-Id", user)
-	req.Header.Set("X-User-Groups", groups)
+	setIdentity(req, d.tenant, user, groups)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		r.t.Fatal(err)

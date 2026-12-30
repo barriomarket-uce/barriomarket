@@ -4,9 +4,10 @@ import { CognitoError } from '../session/cognito';
 import { Observable } from '../state/observable';
 import { type Cart, summaryOf } from './cart';
 import { type DemoAddress, STORE } from './catalog';
+import { StoreUnavailableError } from './stores-api';
 
 /** unknown: the order may exist. In every other case it does not. */
-export type CheckoutFailure = 'invalid' | 'suspended' | 'not-created' | 'unknown';
+export type CheckoutFailure = 'invalid' | 'suspended' | 'store-unavailable' | 'not-created' | 'unknown';
 
 export type CheckoutState =
   | { status: 'idle' }
@@ -15,6 +16,7 @@ export type CheckoutState =
   | { status: 'failed'; reason: CheckoutFailure };
 
 export function failureOf(error: unknown): CheckoutFailure {
+  if (error instanceof StoreUnavailableError) return 'store-unavailable';
   // The request never got past the gateway, or was never sent
   if (error instanceof SessionEndedError || error instanceof CognitoError) return 'not-created';
   if (!(error instanceof HttpError) || error.status >= 500 || error.status === 408) return 'unknown';

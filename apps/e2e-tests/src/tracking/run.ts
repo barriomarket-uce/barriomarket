@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
 import { acceptedOrder, acceptedOrders, call, orderOf, sleep } from '../lib/gateway-orders.js';
-import { listOrdersSince, required, signIn } from '../lib/gateway-session.js';
+import { listOrdersSince, required, signIn, tenantOf } from '../lib/gateway-session.js';
 import { randomPoint } from '../lib/geo.js';
 import { pollUntil, type OrderView } from '../lib/order-query-client.js';
 import { TrackingClient, type TrackingSession } from '../lib/tracking-client.js';
@@ -50,7 +50,7 @@ async function main(): Promise<number> {
   // The clock of the server may differ from this one: the ids tell which orders are of the run
   const from = new Date(Date.now() - 5 * 60_000).toISOString();
   const product = `TRK-${required('RUN_ID')}`;
-  const ids = await acceptedOrders(count, REQUESTS_PER_SECOND, () => acceptedOrder(tokens, orderOf(product, randomPoint(area), randomPoint(area))));
+  const ids = await acceptedOrders(count, REQUESTS_PER_SECOND, () => acceptedOrder(tokens, orderOf(tenantOf(tokens.owner), product, randomPoint(area), randomPoint(area))));
   for (const id of ids) await call(`/api/v1/orders/${id}/ready`, tokens.owner, 204);
   log(`${count} orders ready; the couriers need ${legMs / 1000} s to reach the store`);
 

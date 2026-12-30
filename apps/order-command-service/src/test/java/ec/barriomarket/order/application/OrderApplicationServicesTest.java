@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import static ec.barriomarket.order.domain.model.OrderFixtures.NOW;
 import static ec.barriomarket.order.domain.model.OrderFixtures.TENANT;
@@ -124,7 +125,7 @@ class OrderApplicationServicesTest {
     @Test
     void cancelPublishesOrderCancelled() {
         OrderId id = createOrder();
-        cancel.cancel(new CancelOrderCommand(id, TENANT, new Canceller.Merchant(), "Out of stock"));
+        cancel.cancel(new CancelOrderCommand(id, List.of(new Canceller.Merchant(TENANT)), "Out of stock"));
 
         assertThat(repository.stored(id).status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(publisher.events.getLast()).isInstanceOfSatisfying(OrderCancelled.class,
@@ -228,7 +229,7 @@ class OrderApplicationServicesTest {
     }
 
     private static CancelOrderCommand cancelledBy(String customerId, OrderId id) {
-        return new CancelOrderCommand(id, TENANT, new Canceller.Customer(customerId), "Changed my mind");
+        return new CancelOrderCommand(id, List.of(new Canceller.Customer(customerId)), "Changed my mind");
     }
 
     /** The order is not stored again (same version), nothing is published and the command is not logged. */
@@ -292,7 +293,7 @@ class OrderApplicationServicesTest {
     @Test
     void logsCancellation() {
         OrderId id = createOrder();
-        cancel.cancel(new CancelOrderCommand(id, TENANT, new Canceller.Merchant(), "Out of stock"));
+        cancel.cancel(new CancelOrderCommand(id, List.of(new Canceller.Merchant(TENANT)), "Out of stock"));
 
         assertThat(commandLog.applied.getLast())
                 .isEqualTo(new OrderCommandApplied("CancelOrder", id, TENANT, OrderStatus.CREATED,

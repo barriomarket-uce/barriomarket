@@ -40,7 +40,7 @@
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
-import { headers, metricValue, orderBody, signIn, thresholdsPassed } from './lib/gateway.js';
+import { headers, metricValue, orderBody, signIn, tenantOf, thresholdsPassed } from './lib/gateway.js';
 import { isUnmeasured, proxyLatencyMs } from './lib/kong-latency.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
@@ -126,11 +126,12 @@ function observe(response) {
 export function setup() {
   const customer = signIn('PROD_LOAD_CUSTOMER_USERNAME', 'PROD_LOAD_CUSTOMER_PASSWORD').access;
   const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access;
+  const tenantId = tenantOf(owner);
   const setupTags = (name) => ({ name, phase: 'setup' });
 
   const pool = [];
   for (let i = 0; i < POOL_SIZE; i += 1) {
-    const created = http.post(`${BASE_URL}/api/v1/orders`, orderBody(REFERENCE), {
+    const created = http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), {
       headers: headers(customer, true),
       tags: setupTags('pool-create'),
     });
@@ -156,7 +157,7 @@ export function setup() {
     // orders created from this instant, so the clock of this machine does not matter.
     if (!startedAt) startedAt = read.json('createdAt');
   }
-  return { customer, owner, pool, startedAt };
+  return { customer, owner, tenantId, pool, startedAt };
 }
 
 export function readById({ customer, pool }) {
@@ -178,16 +179,16 @@ export function list({ customer, owner }) {
   check(response, { 'list -> 200': (r) => r.status === 200 });
 }
 
-export function create({ customer }) {
+export function create({ customer, tenantId }) {
   const response = observe(
-    http.post(`${BASE_URL}/api/v1/orders`, orderBody(REFERENCE), { headers: headers(customer, true), tags: { name: 'create' } }),
+    http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), { headers: headers(customer, true), tags: { name: 'create' } }),
   );
   check(response, { 'create -> 201': (r) => r.status === 201 });
 }
 
-export function flow({ customer, owner }) {
+export function flow({ customer, owner, tenantId }) {
   const created = observe(
-    http.post(`${BASE_URL}/api/v1/orders`, orderBody(REFERENCE), { headers: headers(customer, true), tags: { name: 'flow-create' } }),
+    http.post(`${BASE_URL}/api/v1/orders`, orderBody(tenantId, REFERENCE), { headers: headers(customer, true), tags: { name: 'flow-create' } }),
   );
   if (!check(created, { 'flow create -> 201': (r) => r.status === 201 })) {
     flowsFailed.add(1);

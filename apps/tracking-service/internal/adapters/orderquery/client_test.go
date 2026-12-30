@@ -50,6 +50,20 @@ func TestOrderForwardsTheIdentity(t *testing.T) {
 	}
 }
 
+func TestACustomerIsForwardedWithoutATenant(t *testing.T) {
+	var got http.Header
+	c := client(t, time.Second, func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header
+		_, _ = w.Write([]byte(`{"orderId":"o-1","status":"IN_TRANSIT"}`))
+	})
+	if _, err := c.Order(t.Context(), "o-1", ports.Identity{UserID: "u-1", Groups: []domain.Group{"CUSTOMER"}}, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := got["X-Tenant-Id"]; sent || got.Get("X-User-Id") != "u-1" {
+		t.Errorf("headers %v", got)
+	}
+}
+
 func TestOrderWithoutTrip(t *testing.T) {
 	c := client(t, time.Second, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"orderId":"o-1","status":"CREATED","tripId":null,"courierId":null,"assignedAt":null}`))

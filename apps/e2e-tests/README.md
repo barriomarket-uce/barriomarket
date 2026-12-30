@@ -52,7 +52,7 @@ the case started, so it does not depend on data written by other tests.
   the courier of the event and its `assignedAt` (polled: the read model is eventually consistent). The
   status can be `ASSIGNED`, `IN_TRANSIT` or `DELIVERED`, and `order-events` can already carry
   `OrderInTransit` and `OrderDelivered`, in that order: it depends on the pace of the simulator. And
-  another customer of the tenant gets `404`.
+  another customer gets `404`.
 - **(b) Cancellation:** the order is cancelled, `OrderCancelled` reaches `order-events`, and `ready`
   answers `409` with an RFC 9457 problem detail.
 - **(c) Invalid transition:** `ready` on a paid order without acceptance answers `409`, and no new
@@ -78,20 +78,26 @@ the case started, so it does not depend on data written by other tests.
   order reads `CANCELLED` and publishes no `OrderInTransit`, nor its trip `TripStarted`. courier-sim is not told about
   the cancellation, so the case waits for its two legs; a second order then goes to the same courier in another trip.
 - **(j) Live tracking** (`e2e/tracking.e2e.ts`, HU-02): in the tracking area, the customer and the staff get a ticket and
-  connect. Both receive several positions with increasing `ts`, then `ended` and the close code 1000. Another customer of
-  the tenant gets `404` and no ticket, a used ticket gets `401`, and a ticket after the delivery gets `409`. Then both
+  connect. Both receive several positions with increasing `ts`, then `ended` and the close code 1000. Another customer
+  gets `404` and no ticket, a used ticket gets `401`, and a ticket after the delivery gets `409`. Then both
   read the route (BM-47), which has every position received live, and the other customer gets `404`. The history is
   written in the background, so the case asks again for up to 10 s. It takes about 23 s: two legs of 10 s, the
   assignment, the close and the history. The latency that the client sees is logged, not checked.
 - **(k) (l) (m) Catalog** (`e2e/catalog.e2e.ts`): through Kong, with the Strapi of Compose. The three demonstration stores,
   a menu, a product and its photo without a token; `401` without a token on the others; and the address of the change
   notices is not public. They need the `web` profile.
+- **(n) to (r) A customer in two stores** (`e2e/multi-store.e2e.ts`, BM-57): through Kong, with the tokens of the issuer.
+  `demo-customer` buys in La Espiga and El Vecino and lists both orders. Each owner lists only their store and gets
+  `404` for the order of the other one: read, every step, ticket and route. `demo-customer-2` gets `404` for both. An
+  `X-Tenant-Id` sent by the client changes nothing. The order of El Vecino is delivered by the couriers of the dispatch
+  area, and the customer cancels the other one. It needs the `web` profile.
 
 ## Identity
 
-Except for the catalog, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
+Except for cases k to r, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
 access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
-`tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. `OrderClient` takes the
+`tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. Neither has a customer (BM-57), whose orders carry the store in
+the body. `OrderClient` takes the
 identity per call: by default the customer (`CUSTOMER`) creates and cancels, the owner
 (`TENANT_OWNER`) moves the order forward and the staff (`TENANT_STAFF`) rejects it. The k6 load test does the same.
 
@@ -124,7 +130,7 @@ third courier-sim runs its only courier, with legs of 10 s and a position every 
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
 | `ORDER_QUERY_METRICS_URL` | `http://localhost:8084/actuator/prometheus` (`load-verify`) |
 | `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
-| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to m) |
+| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to r) |
 | `VERIFY_TIMEOUT_MS` | `60000`: how long `load-verify` waits for the assignments |
 
 ## Freshness of the catalog

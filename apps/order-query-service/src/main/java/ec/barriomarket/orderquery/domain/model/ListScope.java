@@ -1,13 +1,21 @@
 package ec.barriomarket.orderquery.domain.model;
 
 import java.util.Objects;
-import java.util.Optional;
 
-/** Rows a viewer may list: the orders of a tenant, or only those of one customer in it. */
-public record ListScope(String tenantId, Optional<String> customerId) {
+/** Rows a viewer may list: the orders that a tenant received, or the ones that a customer placed in any tenant. */
+public sealed interface ListScope {
 
-    public ListScope {
-        Objects.requireNonNull(tenantId, "tenantId");
-        Objects.requireNonNull(customerId, "customerId");
+    record OfTenant(String tenantId) implements ListScope {
+
+        public OfTenant {
+            Objects.requireNonNull(tenantId, "tenantId");
+        }
+    }
+
+    record OfCustomer(String customerId) implements ListScope {
+
+        public OfCustomer {
+            Objects.requireNonNull(customerId, "customerId");
+        }
     }
 }

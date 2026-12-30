@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -53,12 +54,12 @@ class CancelOrderServiceTest {
         return order.id();
     }
 
-    private static CancelOrderCommand by(Canceller canceller, OrderId id) {
-        return new CancelOrderCommand(id, TENANT, canceller, "Closing early");
+    private static CancelOrderCommand by(OrderId id, Canceller... cancellers) {
+        return new CancelOrderCommand(id, List.of(cancellers), "Closing early");
     }
 
     private static CancelOrderCommand byOwner(OrderId id) {
-        return by(new Canceller.Merchant(), id);
+        return by(id, new Canceller.Merchant(TENANT));
     }
 
     /** Another request changes the order now. */
@@ -151,19 +152,68 @@ class CancelOrderServiceTest {
     void aRequestThatIsNotAllowedNeverReachesTheEngine(OrderStatus status) {
         OrderId id = stored(status);
 
-        assertThatThrownBy(() -> service.cancel(by(new Canceller.Customer(OrderFixtures.CUSTOMER), id)))
+        assertThatThrownBy(() -> service.cancel(by(id, new Canceller.Customer(OrderFixtures.CUSTOMER))))
                 .isInstanceOf(InvalidOrderTransitionException.class);
-        assertThatThrownBy(() -> service.cancel(by(new Canceller.Customer("customer-2"), id)))
+        assertThatThrownBy(() -> service.cancel(by(id, new Canceller.Customer("customer-2"))))
                 .isInstanceOf(OrderNotFoundException.class);
         assertThatThrownBy(() -> service.cancel(
-                new CancelOrderCommand(id, "tenant-2", new Canceller.Merchant(), "Not mine")))
+                by(id, new Canceller.Merchant("tenant-2"))))
                 .isInstanceOf(OrderNotFoundException.class);
         assertThatThrownBy(() -> service.cancel(
-                new CancelOrderCommand(id, TENANT, new Canceller.Merchant(), " ")))
+                new CancelOrderCommand(id, List.of(new Canceller.Merchant(TENANT)), " ")))
                 .isInstanceOf(InvalidOrderException.class);
 
         assertThat(engineCalls).isZero();
         assertUnchanged(id, status);
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"CREATED", "PAID"})
+    void anOwnerCancelsAsACustomerWhatTheyBoughtInAnotherTenant(OrderStatus status) {
+        OrderId id = stored(status);
+
+        service.cancel(by(id, new Canceller.Merchant("tenant-2"), new Canceller.Customer(OrderFixtures.CUSTOMER)));
+
+        assertCancelled(id);
+    }
+
+    @Test
+    void inAnotherTenantAnOwnerHasOnlyTheRightsOfACustomer() {
+        OrderId id = stored(OrderStatus.ACCEPTED);
+
+        assertThatThrownBy(() -> service.cancel(
+                by(id, new Canceller.Merchant("tenant-2"), new Canceller.Customer(OrderFixtures.CUSTOMER))))
+                .isInstanceOf(InvalidOrderTransitionException.class);
+        assertThatThrownBy(() -> service.cancel(
+                by(id, new Canceller.Merchant("tenant-2"), new Canceller.Customer("owner-2"))))
+                .isInstanceOf(OrderNotFoundException.class);
+
+        assertUnchanged(id, OrderStatus.ACCEPTED);
+    }
+
+    @Test
+    void inTheirOwnTenantAnOwnerIsAMerchantAlsoForWhatTheyBought() {
+        OrderId id = stored(OrderStatus.ASSIGNED);
+
+        service.cancel(by(id, new Canceller.Merchant(TENANT), new Canceller.Customer(OrderFixtures.CUSTOMER)));
+
+        assertCancelled(id);
+        assertThat(engineCalls).isOne();
+    }
+
+    @Test
+    void aCustomerWhoLosesAgainstTheAcceptanceIsRefused() {
+        OrderId id = stored(OrderStatus.PAID);
+        repository.beforeSave = () -> {
+            repository.beforeSave = () -> { };
+            change(id, order -> order.accept(NOW));
+        };
+
+        assertThatThrownBy(() -> service.cancel(by(id, new Canceller.Customer(OrderFixtures.CUSTOMER))))
+                .isInstanceOf(InvalidOrderTransitionException.class);
+
+        assertUnchanged(id, OrderStatus.ACCEPTED);
+        assertThat(engineCalls).isZero();
     }
 
     @Test

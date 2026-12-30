@@ -1,5 +1,5 @@
 import { sendJson, type ApiResponse } from './http.js';
-import type { Identity } from './order-client.js';
+import { identityHeaders, type Identity } from './order-client.js';
 
 /** Order as order-query-service returns it (the fields the tests read). */
 export interface OrderView {
@@ -78,6 +78,6 @@ export class OrderQueryClient {
   }
 
   private headers(as: Identity): Record<string, string> {
-    return { 'X-Tenant-Id': this.tenantId, 'X-User-Id': as.userId, 'X-User-Groups': as.groups.join(',') };
+    return identityHeaders(as, this.tenantId);
   }
 }

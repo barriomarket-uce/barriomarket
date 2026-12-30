@@ -10,6 +10,9 @@ public interface OrderRepository {
     /** Orders of other tenants are never returned. */
     Optional<Order> findByIdAndTenant(OrderId id, String tenantId);
 
+    /** The order of a customer, in any tenant. Orders of other customers are never returned. */
+    Optional<Order> findByIdAndCustomer(OrderId id, String customerId);
+
     /**
      * Inserts a new order or updates an existing one.
      *

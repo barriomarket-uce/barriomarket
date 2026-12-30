@@ -15,7 +15,8 @@
         "{workspaceRoot}/infra/helm/bm-service/templates/kongplugin-cors.yaml",
         "{workspaceRoot}/infra/helm/bm-service/templates/service.yaml",
         "{workspaceRoot}/infra/helm/catalog-cms/values.yaml",
-        "{workspaceRoot}/deploy/compose/token-issuer/**/*"
+        "{workspaceRoot}/deploy/compose/token-issuer/**/*",
+        "{workspaceRoot}/apps/catalog-cms/src/seed/stores.json"
       ],
       "options": {
         "cwd": "{workspaceRoot}",
