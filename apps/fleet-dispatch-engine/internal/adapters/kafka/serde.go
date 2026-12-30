@@ -21,7 +21,7 @@ var ErrMalformedRecord = errors.New("malformed avro record")
 // Serde encodes and decodes Avro values in the Confluent wire format: magic byte 0, the 4-byte
 // schema id and the Avro binary body. Subjects follow TopicRecordNameStrategy
 // (<topic>-<record full name>) and schemas are registered on first use, like the Java services
-// (Apicurio runs in memory and is empty after every cycle).
+// (the first cycle of a cluster starts with an empty registry).
 type Serde struct {
 	client  *registry.Client
 	decoder *registry.Decoder

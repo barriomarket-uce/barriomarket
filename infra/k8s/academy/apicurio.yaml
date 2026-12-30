@@ -1,6 +1,7 @@
-# Apicurio Registry with in-memory storage: Avro schemas for the Kafka events, with the
-# Confluent-compatible API at /apis/ccompat/v7 (Annex C.5.2). Producers register their
-# schemas again on every ephemeral cycle.
+# Apicurio Registry: Avro schemas for the Kafka events, with the Confluent-compatible API at /apis/ccompat/v7
+# (Annex C.5.2). It keeps them in Kafka (kafkasql), so a new pod has the same schemas with the same ids. The cluster
+# is ephemeral: producers register their schemas again on every cycle.
+# It ends if it cannot reach Kafka at its start: deploy-platform.sh applies it after the topics of kafka.yaml.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,19 +31,29 @@ spec:
           env:
             - name: QUARKUS_HTTP_CORS_ORIGINS
               value: "*"
+            - name: APICURIO_STORAGE_KIND
+              value: kafkasql
+            - name: APICURIO_KAFKASQL_BOOTSTRAP_SERVERS
+              value: bm-kafka-kafka-bootstrap.bm-messaging.svc:9092
             - name: JAVA_OPTS_APPEND
               value: "-Xms128m -Xmx256m"
+          # Up to 3 minutes to start on a busy node: reading the journal takes about 10 s
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 5
+            failureThreshold: 36
+          # Not ready until it has read the whole journal. Before that it answers 404 to schemas that do exist
           readinessProbe:
             httpGet:
               path: /health/ready
               port: management
-            initialDelaySeconds: 10
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health/live
               port: management
-            initialDelaySeconds: 30
             periodSeconds: 20
           resources:
             requests:

@@ -42,7 +42,7 @@ spring:
         schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
         # tenant-events carries several record types
         value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
-        # Apicurio runs in memory and is empty after every cycle
+        # The registry is empty when a cluster, or a new Kafka, starts
         auto.register.schemas: true
         avro.use.logical.type.converters: true
   task:

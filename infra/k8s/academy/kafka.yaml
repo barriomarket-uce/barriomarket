@@ -150,3 +150,47 @@ metadata:
 spec:
   partitions: 6
   replicas: 1
+---
+# Storage of Apicurio Registry (apicurio.yaml): the journal of its changes, which it reads whole at every start. It needs
+# one partition, and refuses a journal that expires. Compaction would lose changes: the journal is not key and value.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: kafkasql-journal
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: -1
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: kafkasql-snapshots
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: -1
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: registry-events
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: -1
