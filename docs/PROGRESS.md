@@ -1098,6 +1098,14 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | rama 2 | Todos | 0,072 s | 47 ms |
     | `qa` 2 | Todos | 0,072 s | 49 ms |
   - **Pruebas:** 137 unitarias y 72 de integración del servicio (dominio: 128 de 128 líneas); E2E de servicios completa, 30 de 30; E2E web completa, 165; prueba de Kong, 140 de 140; smoke con el pago y las siete API de `/docs/api`.
+  - **En GitHub, sobre la rama** (`f4ab79e`, PR #61, las dos pasan al primer intento):
+
+    | | `qa` (`c31df5d`) | Rama |
+    |---|---|---|
+    | E2E Tests (runs 52771713205 y 52797834173) | 13 min 59 s | 17 min 40 s; 30 casos de servicios y 165 de la web |
+    | Load Tests (runs 52771713373 y 52797839494) | 8 min 16 s; p99 de despacho de 0,260 s y p95 de la proyección de 185 ms | 9 min 6 s; 0,240 s y 96 ms |
+
+    Casi toda la diferencia está en levantar Compose, que construye una imagen más: 161 s más en E2E Tests y 50 s más en Load Tests.
   - **Capacidad, para BM-64.** Reemplaza lo supuesto en BM-60. Medido en Compose: de 227 a 248 MiB en reposo y 269 MiB con carga (4.260 respuestas en 45 s), con límite de 512; de 2 a 3 conexiones en reposo y 5 como máximo. Con eso se mantienen los 384 MiB y las 5 conexiones por réplica, y valen los cálculos de la tabla de BM-60: PROD con 2 réplicas no cabe en 3 nodos (103 %), y con los HPA al máximo harían falta 95 conexiones.
   - **Construcción de imágenes:** la primera, con la caché de Docker vacía y las cinco de Java a la vez, falló porque Maven no encontró el POM del proyecto en su caché compartida. De una en una pasan.
   - **Sin probar:** AWS, y `up.sh` y `zap-scan.sh` completos (solo `helm template`, `bash -n` y sus partes en local).
