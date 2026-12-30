@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -95,7 +96,10 @@ func TestDecodeTrip(t *testing.T) {
 	if got, trip, err := serde.DecodeTrip(t.Context(), data["other type"]); err != nil || got != "CourierAssigned" || trip != (domain.Trip{}) {
 		t.Errorf("other type: %s %+v %v", got, trip, err)
 	}
-	for _, name := range []string{"empty", "no magic byte", "unknown schema", "not a record", "truncated"} {
+	if _, _, err := serde.DecodeTrip(t.Context(), data["unknown schema"]); !errors.Is(err, ErrUnknownSchema) {
+		t.Errorf("unknown schema: %v", err)
+	}
+	for _, name := range []string{"empty", "no magic byte", "not a record", "truncated"} {
 		if _, _, err := serde.DecodeTrip(t.Context(), data[name]); !errors.Is(err, ErrUndecodable) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -153,6 +157,33 @@ func TestBatchSkipsWhatCannotBeDecoded(t *testing.T) {
 		if got := testutil.ToFloat64(c.records.WithLabelValues(labels[0], labels[1])); got != want {
 			t.Errorf("%v = %v, want %v", labels, got, want)
 		}
+	}
+}
+
+// While Apicurio starts it does not answer, and then it says 404 to the schemas it has not read yet.
+func TestASchemaThatAppearsLaterIsNotSkipped(t *testing.T) {
+	started := events.TripStarted{EventID: "e", TripID: "t", OrderID: "o", TenantID: "m", CourierID: "c", OccurredAt: at, Version: 3}
+	answers := slices.Concat(slices.Repeat([]int{http.StatusNotFound}, 9), []int{http.StatusBadGateway},
+		slices.Repeat([]int{http.StatusNotFound}, 9))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if len(answers) > 0 {
+			w.WriteHeader(answers[0])
+			answers = answers[1:]
+			_, _ = w.Write([]byte(`{"error_code":1,"message":"not yet"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"schema": started.Schema().String()})
+	}))
+	t.Cleanup(srv.Close)
+	serde, err := NewSerde(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trips := &fakeTrips{}
+	c := consumer(t, serde, trips)
+	records := []*kgo.Record{{Value: encode(t, 1, started.Schema(), started)}}
+	if done := c.processBatch(make(chan struct{}), records); len(done) != 1 || trips.calls != 1 || len(answers) != 0 {
+		t.Fatalf("done %d, calls %d, answers left %d", len(done), trips.calls, len(answers))
 	}
 }
 

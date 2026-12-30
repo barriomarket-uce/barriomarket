@@ -25,6 +25,7 @@ type ConsumerConfig struct {
 	Topic          string
 	MaxPollRecords int           // records per poll across partitions
 	RetryBackoff   time.Duration // wait before retrying a record after a temporary error
+	SchemaRetries  int           // times that an unknown schema is asked for again before the record is skipped
 	RecordTimeout  time.Duration // budget of one attempt
 	CommitTimeout  time.Duration // budget of one offset commit
 	StatusInterval time.Duration // period of the broker check behind the dependency metric
@@ -38,6 +39,7 @@ func DefaultConsumerConfig(brokers []string) ConsumerConfig {
 		Topic:          FleetEventsTopic,
 		MaxPollRecords: 500,
 		RetryBackoff:   time.Second,
+		SchemaRetries:  10,
 		RecordTimeout:  5 * time.Second,
 		CommitTimeout:  5 * time.Second,
 		StatusInterval: 10 * time.Second,
@@ -272,14 +274,20 @@ func (c *FleetEventsConsumer) processBatch(quit <-chan struct{}, batch []*kgo.Re
 
 // processWithRetry returns false only when the worker is stopped before the record is done.
 func (c *FleetEventsConsumer) processWithRetry(quit <-chan struct{}, rec *kgo.Record) bool {
+	unknownSchema := 0 // answers in a row
 	for {
 		eventType, result, err := c.process(rec)
 		if err == nil {
 			c.records.WithLabelValues(eventType, result).Inc()
 			return true
 		}
+		if errors.Is(err, ErrUnknownSchema) {
+			unknownSchema++
+		} else {
+			unknownSchema = 0
+		}
 		switch {
-		case errors.Is(err, ErrUndecodable):
+		case errors.Is(err, ErrUndecodable), unknownSchema > c.cfg.SchemaRetries:
 			c.skip(rec, eventType, "undecodable", err)
 			return true
 		case errors.Is(err, ports.ErrInvalidEvent):

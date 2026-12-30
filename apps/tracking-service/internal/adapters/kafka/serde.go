@@ -16,10 +16,13 @@ import (
 	"github.com/barriomarket/tracking-service/internal/domain"
 )
 
-// ErrUndecodable marks a record that no retry can decode: it is not in the Confluent wire format, the
-// registry does not know its schema or its content does not match it. A registry that does not answer
-// is a different, temporary error.
+// ErrUndecodable marks a record that no retry can decode: it is not in the Confluent wire format or its
+// content does not match its schema. A registry that does not answer is a different, temporary error.
 var ErrUndecodable = errors.New("undecodable record")
+
+// ErrUnknownSchema marks a record whose schema the registry does not have (404). Apicurio reads the
+// schemas from Kafka when it starts, and for a moment it gives this answer to the ones it has not read yet.
+var ErrUnknownSchema = errors.New("unknown schema")
 
 // Names of the records this service uses. The other types of the topic are ignored.
 const (
@@ -50,7 +53,7 @@ func (s *Serde) DecodeTrip(ctx context.Context, data []byte) (string, domain.Tri
 	if err != nil {
 		var answer registry.Error
 		if errors.As(err, &answer) && answer.StatusCode == http.StatusNotFound {
-			return "", domain.Trip{}, fmt.Errorf("%w: schema %d does not exist", ErrUndecodable, id)
+			return "", domain.Trip{}, fmt.Errorf("%w: %d", ErrUnknownSchema, id)
 		}
 		return "", domain.Trip{}, fmt.Errorf("get schema %d: %w", id, err)
 	}
