@@ -18,8 +18,8 @@ secretName: catalog-cms
 
 # CATALOG_READ_TOKEN and CATALOG_NOTICE_KEY, shared with catalog-service (up.sh)
 linkSecretName: catalog-link
-# Address that receives the change notices
-catalogServiceUrl: http://catalog-service:8080
+# Address that receives the change notices: the Service of the chart bm-service, on its port 80
+catalogServiceUrl: http://catalog-service
 
 # Uploaded photos
 persistence:

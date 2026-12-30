@@ -137,3 +137,12 @@ test('the settings of Kong come from the cluster values and none is optional', (
   });
   assert.throws(() => clusterKongEnv('env:\n  headers: "x"\n'), /env.router_flavor is not set/);
 });
+
+// A wrong port is easy to miss: the changes still show, but only when the cache expires
+test('Strapi sends its change notices to the Service of catalog-service', () => {
+  const service = readFileSync(new URL('templates/service.yaml', CHART), 'utf8');
+  const [, port] = /- name: http\n\s+port: (\d+)/.exec(service);
+  const { catalogServiceUrl } = parse(readFileSync(new URL('../helm/catalog-cms/values.yaml', import.meta.url), 'utf8'));
+  const url = new URL(catalogServiceUrl);
+  assert.deepEqual([url.hostname, url.port || '80'], ['catalog-service', port]);
+});
