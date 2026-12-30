@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "PaymentCaptured",
+  "namespace": "ec.barriomarket.payment.events.v1",
+  "doc": "The customer was charged for an order. Published on payment-events. If the order was already cancelled or rejected, PaymentRefunded follows.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "paymentId", "type": "string", "doc": "Payment id (UUID): the reference of the payment for the order"},
+    {"name": "amount", "type": "string", "doc": "Charged amount, the total of the order: decimal string with scale 2"},
+    {"name": "currency", "type": "string", "default": "USD"}
+  ]
+}

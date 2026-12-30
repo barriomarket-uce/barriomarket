@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "PaymentRefunded",
+  "namespace": "ec.barriomarket.payment.events.v1",
+  "doc": "The whole payment of a cancelled or rejected order was given back. Published on payment-events, always after its PaymentCaptured.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Merchant tenant; also the Kafka record key"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "paymentId", "type": "string", "doc": "Payment id (UUID), the one of PaymentCaptured"},
+    {"name": "amount", "type": "string", "doc": "Refunded amount, always the whole payment: decimal string with scale 2"},
+    {"name": "currency", "type": "string", "default": "USD"}
+  ]
+}
