@@ -18,16 +18,20 @@
 //     the read model is eventually consistent -> 200 with the customer as owner of the order. The
 //     cross-tenant 404 is not checked: every seed user belongs to the demo tenant, so there is no
 //     owner of another tenant to sign in with (covered by the IT and E2E tests instead);
+//   - with SMOKE_CATALOG=1 (catalog-service deployed): GET /api/v1/stores with the customer token, polled for up to
+//     CATALOG_WAIT_S (120) seconds because Strapi loads the stores on its first start -> 200 with stores; the
+//     menu of the first one -> 200; one photo without token -> 200; the stores without token -> 401;
 //   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page, its CSP and the
 //     limit of bm-rate-limit-web, a path under /api/ that no service has -> 404 and not the page, and
-//     /docs/api -> 200 with the openapi.yaml of its four services (REQ-21);
+//     /docs/api -> 200 with the openapi.yaml of its five services (REQ-21);
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
 //   BASE_URL (Kong proxy, e.g. http://localhost:18080), COGNITO_REGION (us-east-1),
 //   COGNITO_CLIENT_ID (bm-api), COGNITO_ENDPOINT (only for a local gateway), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
 //   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0),
-//   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10), SMOKE_WEB (0).
+//   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10), SMOKE_CATALOG (0), CATALOG_WAIT_S (120),
+//   SMOKE_WEB (0).
 //   up.sh passes BURST_SIZE=150 in QA: kubectl port-forward on Windows refuses part of 300
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
@@ -43,6 +47,8 @@ const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
 const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
 const SMOKE_TENANTS = __ENV.SMOKE_TENANTS === '1';
 const SMOKE_ORDER_QUERY = __ENV.SMOKE_ORDER_QUERY === '1';
+const SMOKE_CATALOG = __ENV.SMOKE_CATALOG === '1';
+const CATALOG_WAIT_S = Number(__ENV.CATALOG_WAIT_S || 120);
 const SMOKE_WEB = __ENV.SMOKE_WEB === '1';
 const ORDER_QUERY_WAIT_S = Number(__ENV.ORDER_QUERY_WAIT_S || 10);
 
@@ -114,6 +120,10 @@ const STEPS = {
   tenant_customer: 'GET tenant (CUSTOMER)',
   order_query: 'GET order (CUSTOMER, order-query-service)',
   public_config: 'GET public configuration without token',
+  catalog_stores: 'GET stores (CUSTOMER, catalog-service)',
+  catalog_menu: 'GET menu (CUSTOMER, catalog-service)',
+  catalog_photo: 'GET photo without token (catalog-service)',
+  catalog_no_token: 'GET stores without token',
   web_page: 'GET /login (web)',
   web_unknown_api: 'GET unknown API path (web)',
   web_api_docs: 'GET /docs/api (web)',
@@ -192,6 +202,31 @@ export default function smoke({ customer, owner, tenantId }) {
     });
   }
 
+  if (SMOKE_CATALOG) {
+    let stores = get('/api/v1/stores', customer.access, 'catalog-stores');
+    for (let waited = 0; stores.status === 503 && waited < CATALOG_WAIT_S; waited += 2) {
+      sleep(2);
+      stores = get('/api/v1/stores', customer.access, 'catalog-stores');
+    }
+    record('catalog_stores', stores);
+    const [store] = stores.status === 200 ? stores.json('items') : [];
+    if (check(store, { 'catalog: stores -> 200 with stores': (s) => s !== undefined })) {
+      const menu = get(`/api/v1/stores/${store.slug}/menu`, customer.access, 'catalog-menu');
+      record('catalog_menu', menu);
+      const products = menu.status === 200 ? menu.json('categories').flatMap((category) => category.products) : [];
+      check(menu, { 'catalog: menu -> 200 with products': () => products.length > 0 });
+      const { photoUrl } = products.find((product) => product.photoUrl) || {};
+      const photo = get(photoUrl || '/api/v1/catalog/photos/none', null, 'catalog-photo');
+      record('catalog_photo', photo);
+      check(photo, {
+        'catalog: photo without token -> 200': (r) => r.status === 200 && (r.headers['Content-Type'] || '').startsWith('image/'),
+      });
+    }
+    const anonymousStores = get('/api/v1/stores', null, 'catalog-no-token');
+    record('catalog_no_token', anonymousStores);
+    check(anonymousStores, { 'catalog: stores without token -> 401': (r) => r.status === 401 });
+  }
+
   if (SMOKE_WEB) {
     const page = get('/login', null, 'web-page');
     record('web_page', page);
@@ -214,8 +249,8 @@ export default function smoke({ customer, owner, tenantId }) {
     const specs = list.status === 200 ? list.json() : [];
     check(docs, {
       'web: /docs/api -> 200 with Swagger UI': (r) => r.status === 200 && r.body.includes('/docs/api/swagger-ui-bundle.js'),
-      'web: /docs/api has the four APIs': () =>
-        specs.length === 4 &&
+      'web: /docs/api has the five APIs': () =>
+        specs.length === 5 &&
         specs.every(({ name, url }) => {
           const spec = get(url, null, 'web-api-docs');
           return spec.status === 200 && spec.body.startsWith('openapi: 3.1') && spec.body.includes(`title: ${name}`);

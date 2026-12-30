@@ -1,0 +1,73 @@
+# catalog-service on AWS Academy (chart infra/helm/bm-service).
+# up.sh sets image.repository and image.tag (short commit SHA published by academy-publish.yml).
+containerPort: 8080
+
+# GetStoreProducts, for the services that price an order (ADR-017). Kong has no route to it.
+grpc:
+  enabled: true
+  port: 9090
+
+# No AWS credentials and no database: it reads Strapi (catalog-cms) and keeps copies in Redis.
+awsAccess: false
+
+env:
+  REDIS_ADDR: redis.bm-data.svc:6379
+  STRAPI_URL: http://catalog-cms.bm-apps.svc:1337
+
+# CATALOG_READ_TOKEN and CATALOG_NOTICE_KEY, the same Secret as catalog-cms (up.sh)
+envFromSecrets:
+  - catalog-link
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 96Mi
+  limits:
+    memory: 192Mi
+
+# Chart defaults: readiness /health/ready, liveness /health/live. Neither Strapi nor Redis is part of the
+# readiness: the service answers without any of them, so it can start before Strapi. On SIGTERM it has 20 s to
+# end what is in progress: with the 10 s that the pod waits before it, 30 of the 45 s of the chart.
+probes:
+  readiness:
+    initialDelaySeconds: 2
+  liveness:
+    initialDelaySeconds: 10
+
+metrics:
+  enabled: true
+  path: /metrics
+
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  cpuUtilization: 60
+
+# QA: one replica and no PDB (minAvailable 1 would block node drains). PROD: profile-full.yaml.
+pdb:
+  enabled: false
+
+ingress:
+  # With the access token, for any role (ADR-018)
+  enabled: true
+  paths:
+    - path: /api/v1/stores
+      pathType: Prefix
+    - path: /api/v1/products
+      pathType: Prefix
+  # OPTIONS for the CORS preflight: no other route covers these paths, so without it Kong answers 404
+  methods: [GET, OPTIONS]
+  plugins: [bm-jwt, bm-claims, bm-rate-limit, bm-security-headers]
+  cors:
+    # Development front ends (Vite and Next.js dev servers).
+    origins: ["http://localhost:5173", "http://localhost:3000"]
+  # The photos: an img element does not send the Authorization header. Only the ones of published products. A menu
+  # is one file per product, so they have the limit of the web.
+  public:
+    enabled: true
+    paths:
+      - path: /api/v1/catalog/photos
+        pathType: Prefix
+    methods: [GET]
+    plugins: [bm-strip-identity, bm-rate-limit-web, bm-security-headers]

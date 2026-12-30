@@ -9,8 +9,8 @@
 //   bm-rate-limit rate-limiting: 100 requests/s per client IP, policy local (per Kong
 //                 replica). Above the ~50 RPS that the PROD load test of REQ-08 sends from a
 //                 single machine; the k6 smoke burst exceeds it on purpose to get a 429.
-//   bm-rate-limit-web rate-limiting: 1000 requests/s per client IP, only for "/". A page asks for up to 21
-//                 files with an empty cache, so 25 people behind one IP who open the web in the same second
+//   bm-rate-limit-web rate-limiting: 1000 requests/s per client IP, for "/" and the photos of the catalog. A page
+//                 asks for up to 21 files with an empty cache, so 25 people behind one IP who open the web in the same second
 //                 need 525. With the limit of the API, a page without its scripts never leaves the splash.
 //   bm-strip-identity request-transformer: removes the four identity headers sent by the client. Only
 //                 for the public routes (ingress.public of the chart), which have no bm-claims to

@@ -16,6 +16,11 @@ database:
 # Keys of Strapi, and ADMIN_EMAIL and ADMIN_PASSWORD of the first administrator (up.sh)
 secretName: catalog-cms
 
+# CATALOG_READ_TOKEN and CATALOG_NOTICE_KEY, shared with catalog-service (up.sh)
+linkSecretName: catalog-link
+# Address that receives the change notices
+catalogServiceUrl: http://catalog-service:8080
+
 # Uploaded photos
 persistence:
   size: 1Gi

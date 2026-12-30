@@ -8,7 +8,7 @@ of the project: those are QA and PROD, on AWS Academy.
 
 - Docker with about 8 GiB free, and `kubectl`, `helm`, `node`, `k6` and `go`.
 - [kind](https://github.com/kubernetes-sigs/kind/releases) 0.33.0, in the `PATH` or in `~/.bm-academy/bin/kind`.
-- The images of the services: `npx nx run-many -t docker-build -p order-query-service order-command-service fleet-dispatch-engine tracking-service web`
+- The images of the services: `npx nx run-many -t docker-build -p order-query-service order-command-service fleet-dispatch-engine tracking-service catalog-service catalog-cms web`
 
 ## Use
 
@@ -34,12 +34,16 @@ that file: they neither read nor change yours. To look at the cluster, set `KUBE
 
 | In the cluster | In Docker Compose |
 |---|---|
-| The five services, with the chart `bm-service` and the values of AWS Academy | PostgreSQL, Kafka, Apicurio, Redis and DynamoDB Local |
+| Six services with the chart `bm-service`, and Strapi with its own, with the values of AWS Academy | PostgreSQL, Kafka, Apicurio, Redis and DynamoDB Local |
 | Kong with its Ingress Controller, and its plugins | The token issuer that plays Cognito |
 | metrics-server and Mosquitto | |
 
 Three workers in two zones. With `--profile full`, an HAProxy on `http://localhost:18081` takes the place of the NLB: TCP,
 with the same health check (HTTP every 10 s, two answers to change the state).
+
+Strapi of the cluster uses the database of Compose, but it has its own volume for the photos. It loads both on its first
+start, so if the one of Compose has already started, the stores are there and their photos answer 404. To have them,
+start from an empty database.
 
 ## What it does not test
 

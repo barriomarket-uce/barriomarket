@@ -41,6 +41,8 @@ APPS="$ALL_APPS"
 SMOKE_TENANTS=0
 # Set to 1 when order-query-service is deployed: the smoke test then reads the order it created
 SMOKE_ORDER_QUERY=0
+# Same for catalog-service
+SMOKE_CATALOG=0
 # Same for the web app
 SMOKE_WEB=0
 
@@ -409,6 +411,15 @@ if mqtt_user_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpat
 else
   warn "Secret bm-messaging/mosquitto-auth not found; MQTT Secrets not created: ${MQTT_APPS[*]}."
 fi
+# What Strapi and catalog-service share: the token that reads the catalog and the key that signs the change notices.
+# Created once and never printed. Another run keeps the values, also with --apps, so the running pods stay valid.
+link_literals=()
+for key in CATALOG_READ_TOKEN CATALOG_NOTICE_KEY; do
+  value="$(secret_value catalog-link "$key")"
+  link_literals+=(--from-literal="${key}=${value:-$(openssl rand -hex 32)}")
+done
+apply_secret catalog-link "${link_literals[@]}"
+log "Secret catalog-link applied in namespace ${APP_NAMESPACE}."
 # Strapi, the editor of catalog-service: its own chart, always one replica. The keys and the password of the first
 # administrator are created once and never printed (apps/catalog-cms/README.md tells how to read them).
 deploy_catalog_cms() {
@@ -468,6 +479,9 @@ else
     if [[ "$app" == "order-query-service" ]]; then
       SMOKE_ORDER_QUERY=1
     fi
+    if [[ "$app" == "catalog-service" ]]; then
+      SMOKE_CATALOG=1
+    fi
     if [[ "$app" == "web" ]]; then
       SMOKE_WEB=1
     fi
@@ -487,7 +501,7 @@ SMOKE="infra/k6/smoke.js"
 export COGNITO_REGION="$REGION" COGNITO_CLIENT_ID="$BM_API_CLIENT_ID"
 export SMOKE_CUSTOMER_USERNAME=demo-customer SMOKE_CUSTOMER_PASSWORD
 export SMOKE_OWNER_USERNAME=demo-owner SMOKE_OWNER_PASSWORD
-export SMOKE_TENANTS SMOKE_ORDER_QUERY SMOKE_WEB
+export SMOKE_TENANTS SMOKE_ORDER_QUERY SMOKE_CATALOG SMOKE_WEB
 if [[ ! -f "${ROOT}/${SMOKE}" ]] || ! command -v k6 >/dev/null 2>&1; then
   warn "k6 or ${SMOKE} not available; smoke test skipped."
 elif ! kubectl -n bm-edge get svc kong-kong-proxy >/dev/null 2>&1; then

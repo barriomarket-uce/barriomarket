@@ -29,6 +29,9 @@
 // two targets each: one that never answers and one that lives, and one that cuts the connection after reading the
 // request and one that lives. A POST is only sent again when the connection was never opened.
 //
+// catalog-service (BM-56) has two protected paths and a public one for the photos, with the limit of the web. The
+// address that receives the change notices of Strapi has no route: the web takes it, and answers 404.
+//
 // Requires Docker. Uses host port 18000 (Kong proxy) and one ephemeral port per echo
 // upstream, reached from the container through host.docker.internal.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -159,6 +162,35 @@ async function checkPublicConfig(spoofed) {
   checkSecurityHeaders('CORS preflight of the public configuration', 200, preflight);
 }
 
+async function checkCatalog(token, spoofed) {
+  const photo = await fetch(`${PROXY}/api/v1/catalog/photos/bread.webp?v=1`, { headers: spoofed });
+  const body = await photo.json();
+  check('photo without token -> 200 from catalog-service', photo.status === 200 && body.service === 'catalog-service', `status ${photo.status}, ${body.service}`);
+  check('photo: the identity headers of the client are removed', IDENTITY_HEADERS.every((name) => body.headers[name.toLowerCase()] === undefined));
+  checkNoServerHeaders('photo', 200, photo);
+  checkSecurityHeaders('photo', 200, photo);
+  for (const path of ['/api/v1/stores', '/api/v1/products/SKU-1']) {
+    const preflight = await fetch(`${PROXY}${path}`, {
+      method: 'OPTIONS',
+      headers: { Origin: CORS_ORIGIN, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
+    });
+    check(`CORS preflight of ${path}`, preflight.status === 200 && preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
+  }
+  // Neither the change notices nor Strapi nor another method of the photos
+  for (const [method, path] of [
+    ['POST', '/internal/catalog/changes'],
+    ['POST', '/api/v1/catalog/photos/bread.webp'],
+    ['GET', '/api/v1/catalog/changes'],
+    ['GET', '/admin'],
+    ['GET', '/uploads/bread.webp'],
+    ['GET', '/api/stores'],
+    ['GET', '/metrics'],
+  ]) {
+    const service = await serviceOf(method, path, token);
+    check(`${method} ${path} does not reach the catalog`, service === 'web', String(service));
+  }
+}
+
 async function checkWebRoute(token, spoofed) {
   const order = `/api/v1/orders/${randomUUID()}`;
   const tracking = `/api/v1/tracking/orders/${randomUUID()}`;
@@ -174,6 +206,9 @@ async function checkWebRoute(token, spoofed) {
     ['PUT', `${tenant}/plan`, 'auth-tenant-service'],
     ['GET', `${tracking}/track`, 'tracking-service'],
     ['POST', `${tracking}/tickets`, 'tracking-service'],
+    ['GET', '/api/v1/stores', 'catalog-service'],
+    ['GET', '/api/v1/stores/la-espiga/menu', 'catalog-service'],
+    ['GET', '/api/v1/products/SKU-PAN-YUCA', 'catalog-service'],
   ]) {
     const name = `${method} ${path.replace(/[0-9a-f-]{36}/, '{id}')}`;
     const [anonymous, served] = [await serviceOf(method, path), await serviceOf(method, path, token)];
@@ -234,6 +269,9 @@ async function checkRateLimits(token) {
       ['tenant', RATE_LIMIT_PER_SECOND, 'GET', `/api/v1/tenants/${TENANT}`],
       ['tracking', RATE_LIMIT_PER_SECOND, 'GET', `/api/v1/tracking/orders/${randomUUID()}/track`],
       ['public configuration', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/config'],
+      ['menu', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/stores/la-espiga/menu'],
+      ['product', RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/products/SKU-1'],
+      ['photo', WEB_RATE_LIMIT_PER_SECOND, 'GET', '/api/v1/catalog/photos/bread.webp'],
     ]) {
       const announced = (await quick(agent, path, headers, method)).headers.get('ratelimit-limit');
       check(`${name}: limit of ${limit}/s`, announced === String(limit), `RateLimit-Limit: ${announced}`);
@@ -498,11 +536,13 @@ async function run() {
   const tenantEcho = await startEcho('auth-tenant-service', OWN_HEADERS);
   const webEcho = await startEcho('web', WEB_HEADERS);
   const trackingEcho = await startTrackingEcho();
+  const catalogEcho = await startEcho('catalog-service');
   const ports = {
     'order-command-service': echo.address().port,
     'order-query-service': queryEcho.address().port,
     'auth-tenant-service': tenantEcho.address().port,
     'tracking-service': trackingEcho.address().port,
+    'catalog-service': catalogEcho.address().port,
     web: webEcho.address().port,
   };
   const retries = { silentIp: unusedAddress(), live: await startRecorder(), cut: await startRecorder(true), other: await startRecorder() };
@@ -660,6 +700,7 @@ async function run() {
 
     await checkPublicConfig(spoofed);
     await checkWebRoute(reader, spoofed);
+    await checkCatalog(reader, spoofed);
 
     const limitMs = IDLE_TIMEOUT_MS * IDLE_PERIODS;
     const [pinged, quiet] = await Promise.all([timeOpen('/idle/pinged', limitMs), timeOpen('/idle/quiet', limitMs)]);
@@ -681,6 +722,7 @@ async function run() {
     tenantEcho.close();
     webEcho.close();
     trackingEcho.close();
+    catalogEcho.close();
     trackingEcho.closeAllConnections();
     for (const { server } of [retries.live, retries.cut, retries.other]) server.close();
     rmSync(dir, { recursive: true, force: true });

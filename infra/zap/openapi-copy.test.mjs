@@ -19,8 +19,8 @@ function* objects(value) {
   for (const child of Object.values(value)) yield* objects(child);
 }
 
-test('zap-scan.sh scans the four APIs, and three of them with an order', () => {
-  assert.deepEqual(list('APIS'), ['order-command-service', 'order-query-service', 'auth-tenant-service', 'tracking-service']);
+test('zap-scan.sh scans the five APIs, and three of them with an order', () => {
+  assert.deepEqual(list('APIS'), ['order-command-service', 'order-query-service', 'auth-tenant-service', 'tracking-service', 'catalog-service']);
   assert.deepEqual(list('ORDER_APIS'), ['order-command-service', 'order-query-service', 'tracking-service']);
 });
 
@@ -39,12 +39,23 @@ for (const [api, count] of [['order-command-service', 5], ['order-query-service'
     const parameters = [...objects(expected)].filter(isOrderId);
     assert.equal(parameters.length, count);
     for (const parameter of parameters) parameter.example = ORDER;
-    assert.deepEqual(parse(scanCopy(specOf(api), TARGET, ORDER)), expected);
+    assert.deepEqual(parse(scanCopy(specOf(api), TARGET, { orderId: ORDER })), expected);
   });
 }
 
 test('auth-tenant-service has no orderId: it refuses the order', () => {
-  assert.throws(() => scanCopy(specOf('auth-tenant-service'), TARGET, ORDER), /no orderId/);
+  assert.throws(() => scanCopy(specOf('auth-tenant-service'), TARGET, { orderId: ORDER }), /no orderId/);
+});
+
+test('catalog-service: the photo is the example, and the store and the product already have a real one', () => {
+  const copy = parse(scanCopy(specOf('catalog-service'), TARGET, { file: 'bread_1a2b.webp' }));
+  const [file] = copy.paths['/api/v1/catalog/photos/{file}'].get.parameters;
+  assert.equal(file.example, 'bread_1a2b.webp');
+  // Of the demonstration stores (apps/catalog-cms/src/seed)
+  const stores = JSON.parse(readFileSync(new URL('../../apps/catalog-cms/src/seed/stores.json', import.meta.url), 'utf8'));
+  const store = stores.find(({ slug }) => slug === copy.components.parameters.Slug.example);
+  const [sku] = copy.paths['/api/v1/products/{sku}'].get.parameters;
+  assert.ok(JSON.stringify(store).includes(`"${sku.example}"`));
 });
 
 test('refuses a spec without the relative server', () => {

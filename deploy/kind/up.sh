@@ -5,7 +5,7 @@
 #      ones of the cluster, because they share the consumer groups.
 #   2. The cluster bm-local, in the network of Compose, with its own kubeconfig (~/.bm-academy/kind).
 #   3. Platform: metrics-server, Mosquitto and Kong, with the versions and values of scripts/academy.
-#   4. The services, from the local images, with the values of AWS Academy.
+#   4. The services, from the local images, with the values of AWS Academy. Strapi goes last, with its own chart.
 #   5. With --profile full, an HAProxy in place of the NLB: TCP, with the health check that the NLB uses.
 # Usage: bash deploy/kind/up.sh [--profile integration|full] [--chart-args "<helm arguments for every service>"]
 set -euo pipefail
@@ -17,7 +17,8 @@ VALUES="infra/helm/values/academy"
 source "${HERE}/env.sh"
 # Order: order-query-service first, because tracking-service asks it. auth-tenant-service is not here: neither
 # script calls it.
-SERVICES=(order-query-service order-command-service fleet-dispatch-engine tracking-service web)
+SERVICES=(order-query-service order-command-service fleet-dispatch-engine tracking-service catalog-service web)
+IMAGES=("${SERVICES[@]}" catalog-cms)
 PROFILE="integration"
 CHART_ARGS=()
 
@@ -52,7 +53,7 @@ for cmd in docker kubectl helm node "$KIND"; do
   command -v "$cmd" >/dev/null 2>&1 || fail "'$cmd' is not installed (see deploy/kind/README.md)."
 done
 cd "$ROOT"
-for service in "${SERVICES[@]}"; do
+for service in "${IMAGES[@]}"; do
   docker image inspect "barriomarket/${service}:local" >/dev/null 2>&1 ||
     fail "Image barriomarket/${service}:local not found: npx nx run ${service}:docker-build"
 done
@@ -67,7 +68,7 @@ source "${ROOT}/scripts/academy/lib/pinned.sh"
 
 # --- 1. Docker Compose ---------------------------------------------------------------
 COMPOSE=(docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web)
-"${COMPOSE[@]}" stop kong web auth-tenant-service "${SERVICES[@]:0:4}" >/dev/null 2>&1
+"${COMPOSE[@]}" stop kong auth-tenant-service "${IMAGES[@]}" >/dev/null 2>&1
 # With the jobs that create the topics and the table. They end, and --wait takes that as a failure: the loop
 # below checks what must be running.
 docker compose -f deploy/compose/docker-compose.yml --profile infra up -d --wait >/dev/null 2>&1 || true
@@ -90,7 +91,7 @@ loaded="${KIND_HOME}/images"
 touch "$loaded"
 images=()
 image_ids=""
-for service in "${SERVICES[@]}"; do
+for service in "${IMAGES[@]}"; do
   id="${service} $(docker image inspect --format '{{.Id}}' "barriomarket/${service}:local")"
   image_ids+="${id}"$'\n'
   grep -qxF "$id" "$loaded" || images+=("barriomarket/${service}:local")
@@ -122,6 +123,13 @@ db_secret() {
 db_secret order-command-service order_cmd
 db_secret order-query-service order_qry
 db_secret fleet-dispatch-engine fleet
+db_secret catalog-service catalog
+apply_secret bm-apps catalog-link --from-literal=CATALOG_READ_TOKEN=local-catalog-read-token-0000000000 \
+  --from-literal=CATALOG_NOTICE_KEY=local-catalog-notice-key-0000000000
+apply_secret bm-apps catalog-cms --from-literal=ADMIN_EMAIL=admin@barriomarket.example \
+  --from-literal=ADMIN_PASSWORD=Barrio-local-1 --from-literal=APP_KEYS=local-app-key \
+  --from-literal=API_TOKEN_SALT=local-api-token-salt --from-literal=ADMIN_JWT_SECRET=local-admin-jwt-secret \
+  --from-literal=TRANSFER_TOKEN_SALT=local-transfer-token-salt --from-literal=ENCRYPTION_KEY=local-encryption-key
 
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ --force-update >/dev/null
 helm repo add kong https://charts.konghq.com --force-update >/dev/null
@@ -164,6 +172,12 @@ for service in "${SERVICES[@]}"; do
     "${profile_args[@]}" "${local_args[@]}" "${CHART_ARGS[@]}" >/dev/null
 done
 for service in "${SERVICES[@]}"; do kube -n bm-apps rollout status "deploy/${service}" --timeout=300s; done
+# After the others are ready: catalog-service does not wait for Strapi
+helmk upgrade --install catalog-cms infra/helm/catalog-cms -n bm-apps \
+  --set image.repository=barriomarket/catalog-cms --set image.tag=local --set image.pullPolicy=Never \
+  --set-string demoTenantId=0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90 --set database.ssl=false \
+  --set persistence.storageClassName=standard >/dev/null
+kube -n bm-apps rollout status deploy/catalog-cms --timeout=480s
 
 # --- 5. Balancer ------------------------------------------------------------------------
 if [[ "$PROFILE" == "full" ]]; then
