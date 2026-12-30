@@ -1,5 +1,5 @@
 import L from 'leaflet';
-import type { GeoPoint } from '../shop/catalog';
+import type { GeoPoint } from './geo';
 import type { TrackPoint } from '../tracking/messages';
 import { CourierMotion } from './courier-motion';
 import styles from './order-map.module.css';

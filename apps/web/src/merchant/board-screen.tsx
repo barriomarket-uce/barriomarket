@@ -15,7 +15,7 @@ import { type Column, columnsOf, MAX_PER_STATUS } from './order-board';
 import { NewOrderCard, OrderRow } from './order-card';
 import page from './page.module.css';
 import { SoundSwitch } from './sound-switch';
-import { useNow } from './use-now';
+import { useNow } from '../state/use-now';
 
 const TITLES: Record<Column, string> = { new: 'Nuevos', preparing: 'Preparando', ready: 'Listos para retiro' };
 const COLUMNS = Object.keys(TITLES) as Column[];

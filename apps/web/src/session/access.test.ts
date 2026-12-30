@@ -82,4 +82,12 @@ describe('claims', () => {
     });
     expect(ROLES).toHaveLength(5);
   });
+
+  test('the store is the one of tenant_id, if it is a tenant', () => {
+    const tenant = '15af634e-0c92-4945-ae39-30f197739a34';
+    const user = (claim: unknown) => userOf(fakeToken(['TENANT_OWNER'], 'x', 'rosa', { tenant_id: claim }));
+    expect(user(tenant)?.tenantId).toBe(tenant);
+    expect(user('la-espiga')?.tenantId).toBeUndefined();
+    expect(user(undefined)?.tenantId).toBeUndefined();
+  });
 });

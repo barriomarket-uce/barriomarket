@@ -1,6 +1,7 @@
 // Fails the build when out/ has something of development (the server screen or the key of its address), or when a
 // page that has no map loads Leaflet, or when the address of the map is in more than one place, or when Swagger UI is
-// missing or reaches another page.
+// missing or reaches another page. It also writes what each page of the app weighs.
+import { gzipSync } from 'node:zlib';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,3 +55,16 @@ if (problems.length > 0) {
   process.exit(1);
 }
 console.log(`Build checked: ${files.length} files, nothing of development, Leaflet only for ${PAGE_WITH_MAP} and Swagger UI only for ${API_DOCS}`);
+
+// What the browser downloads to open each page, compressed. The map comes later, and is not here
+const weights = new Map();
+const weightOf = (path) => {
+  if (!weights.has(path)) weights.set(path, gzipSync(readFileSync(join(OUT, path))).length);
+  return weights.get(path);
+};
+const kilobytes = (paths) => (paths.reduce((sum, path) => sum + weightOf(path), 0) / 1_000).toFixed(1).padStart(8);
+console.log(`\nCompressed kB of each page\n${'JS'.padStart(8)}${'CSS'.padStart(8)}`);
+for (const page of files.filter((path) => path.endsWith('.html') && !inDocs(path)).sort()) {
+  const named = [...new Set([...texts.get(page).matchAll(/_next\/static\/[^"'\\?]+\.(?:js|css)/g)].map(([path]) => path))];
+  console.log(`${kilobytes(named.filter((path) => path.endsWith('.js')))}${kilobytes(named.filter((path) => path.endsWith('.css')))}  ${page}`);
+}

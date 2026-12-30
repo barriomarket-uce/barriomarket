@@ -46,7 +46,7 @@ test('from an insecure origin, the user signs in and keeps the session', async (
   await expect(page).toHaveURL(`${origin}/cliente`);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Panadería La Espiga' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tiendas' })).toBeVisible();
 });
 
 /**

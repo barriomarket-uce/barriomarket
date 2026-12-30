@@ -1,4 +1,4 @@
-import type { GeoPoint } from '../shop/catalog';
+import type { GeoPoint } from './geo';
 import type { TrackPoint } from '../tracking/messages';
 import { metersBetween } from './geo';
 

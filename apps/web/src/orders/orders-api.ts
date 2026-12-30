@@ -1,11 +1,13 @@
 import type { ApiClient } from '../api/api-client';
-import type { GeoPoint } from '../shop/catalog';
+import type { GeoPoint } from '../map/geo';
 import { InvalidOrderError, type Order, parseOrder, parseOrderId } from './order';
 
 const WRITE_TIMEOUT_MS = 15_000;
 const READ_TIMEOUT_MS = 10_000;
 
 export interface NewOrder {
+  /** The store that receives it */
+  tenantId: string;
   lines: { productId: string; quantity: number }[];
   street: string;
   /** Empty when the user wrote none */
@@ -34,14 +36,14 @@ export class OrdersApi {
   constructor(private readonly api: Pick<ApiClient, 'request'>) {}
 
   /**
-   * tenantId: the store that receives it. key: the same one repeats the request, and never creates a second order.
+   * key: the same one repeats the request, and never creates a second order.
    * Gives the id of the order, or undefined if it was created but the answer cannot be read.
    */
-  async create(tenantId: string, order: NewOrder, key: string): Promise<string | undefined> {
+  async create(order: NewOrder, key: string): Promise<string | undefined> {
     const response = await this.post(
       '/api/v1/orders',
       {
-        tenantId,
+        tenantId: order.tenantId,
         lines: order.lines.map(({ productId, quantity }) => ({ productId, quantity })),
         deliveryAddress: { street: order.street, ...(order.reference && { reference: order.reference }), ...order.dropoff },
       },

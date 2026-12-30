@@ -48,7 +48,7 @@
 
 **6. Alcance funcional por ahora**
 
-- Una sola tienda: el token del cliente trae un `tenant_id`, y la web se abre como la página de esa tienda. Comprar en varias tiendas llega con el catálogo, en H4.
+- El cliente compra en cualquier tienda del catálogo, de una en una (BM-57 y BM-59).
 - Usuarios de demostración. Más adelante, el registro abierto será solo para clientes; repartidores y comercios entran por invitación.
 - El pago en efectivo aparece como "Próximamente", porque un pedido se acepta solo si ya está pagado.
 
@@ -70,7 +70,7 @@
 
 ## Implementación (BM-42)
 
-- **Catálogo de demostración** dentro de la app: una tienda, 12 productos y 3 direcciones, con un aviso visible. Se reemplaza cuando exista `catalog-service` (H4). La app envía solo los SKU, que son los del catálogo real; los totales del pedido son los del servidor (BM-58).
+- **Direcciones de demostración** dentro de la app: tres, con un aviso visible. El catálogo de demostración que las acompañaba se retiró en BM-59. La app envía solo los SKU; los totales del pedido son los del servidor (BM-58).
 - **Consulta periódica del estado:** la app lee `GET /orders/{id}` cada 5 s mientras la pantalla está visible y el pedido sigue abierto; si falla, espera 10, 20 y 30 s. Descarta solo una `orderVersion` menor: ASSIGNED se deriva en la lectura y no la sube, así que con la misma versión vale siempre la última respuesta. El WebSocket queda para el mapa (BM-48).
 - **Crear un pedido es idempotente (BM-58):** cada pedido lleva una `Idempotency-Key`, que la app guarda con la solicitud y sobrevive a una recarga. La app envía una sola vez aunque se toque dos veces o se cambie de pantalla, y nunca reintenta sola. Sin respuesta, avisa que no sabe si el pedido llegó y que puede volver a intentar sin duplicarlo. Las reglas están en [ADR-017](ADR-017-flujo-de-compra.md#implementación-bm-58).
 - **Sin precarga de rutas:** cada enlace carga su pantalla al usarse. La precarga sumaba una cuarta parte de las solicitudes de una visita, y Kong las limita por IP (1000 por segundo en la web desde BM-48, ADR-010).
@@ -98,7 +98,21 @@
 - **Sin repartidor, el pedido queda parado.** `FAILED_NO_COURIER` es un estado final de `fleet-dispatch-engine` y nadie repite la búsqueda. El tablero lo distingue y el dueño puede cancelar el pedido. **Falta en el backend** volver a buscar repartidor.
 - **La API no dice quién canceló un pedido.** El mensaje a la tienda solo indica que se canceló y el motivo.
 
+## Implementación (BM-59)
+
+- **La web lee el catálogo real.** Usa `GET /stores` y `GET /stores/{slug}/menu`. Una sola copia sirve a todas las pantallas, y dos lecturas simultáneas de lo mismo comparten la solicitud.
+- **Sin consultas periódicas.** Una copia vale 30 s: al abrir una pantalla o volver a la pestaña se renueva si es más vieja, sin quitar lo que se ve. El carrito y el checkout leen siempre al abrirse. Un horario o un agotado que cambia con la pantalla abierta no se ve hasta entonces; el servidor lo comprueba al crear el pedido.
+- **La tienda va en la consulta** (`/cliente/tienda?tienda=<slug>`), porque la exportación estática no tiene rutas dinámicas.
+- **El carrito es de una sola tienda** y guarda su slug, su `tenantId`, los SKU y las cantidades. Nombres, precios y disponibilidad salen del menú. Lo agotado, lo retirado y la tienda cerrada se señalan y bloquean el pago; nada se borra solo.
+- **Confirmar no lee nada más.** El `tenantId` es el del carrito. Un intento con resultado desconocido se repite igual aunque el catálogo no responda, la tienda haya cerrado o el producto esté agotado: la primera solicitud pudo llegar.
+- **El nombre de la tienda de un pedido, y el del comercio, salen del `tenantId`.** Si el catálogo no lo tiene, se muestra un texto neutro; nunca un identificador ni otra tienda.
+- **Un solo color para todas las tiendas** y la inicial como logo: el catálogo no tiene ni color ni logo.
+- **Las fotos son del mismo origen,** así que la CSP no cambia. En `next dev` no se ven, por la cabecera `Cross-Origin-Resource-Policy` de Kong, y queda el dibujo de reserva.
+
 ## Alternativas consideradas
+
+- **Leer el catálogo cada pocos segundos (BM-59):** descartada. Cambia pocas veces al día y Kong limita las solicitudes por IP.
+- **Guardar nombres y precios en el carrito (BM-59):** descartada. Mostraría datos viejos como si fueran actuales.
 
 - **Google Maps o Mapbox:** descartados por ahora. Piden una cuenta con tarjeta y una clave visible en la app.
 - **MapLibre con mapas vectoriales:** descartado. Pesa varias veces más que Leaflet, necesita WebGL y un proveedor de datos.

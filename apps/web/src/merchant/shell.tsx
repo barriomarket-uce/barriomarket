@@ -4,10 +4,10 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { ROLE_NAMES } from '../session/access';
 import { useSession } from '../session/app-session';
-import { STORE } from '../shop/catalog';
+import { useStoreLookup } from '../shop/use-catalog';
 import { Icon } from '../ui/icon';
 import Link from '../ui/link';
-import { storeBrand, StoreLogo } from '../ui/store-brand';
+import { storeBrand, StoreLogo, StoreName } from '../ui/store-brand';
 import { useMerchant } from './merchant';
 import { BOARD_PATH, HISTORY_PATH } from './paths';
 import styles from './shell.module.css';
@@ -16,15 +16,19 @@ import styles from './shell.module.css';
 export function MerchantShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { session } = useSession();
-  const { user, waiting } = useMerchant();
+  const { user, waiting, catalog } = useMerchant();
+  // Its name does not change during the day: once is enough
+  const store = useStoreLookup(catalog, Infinity)(user.tenantId);
   const inHistory = pathname.startsWith(HISTORY_PATH);
   return (
     <div className={`${storeBrand} ${styles.shell}`}>
       <header className={styles.side}>
         <div className={styles.store}>
-          <StoreLogo />
+          <StoreLogo of={store} />
           <span className={styles.names}>
-            <b>{STORE.name.replace('Panadería ', '')}</b>
+            <b>
+              <StoreName of={store} fallback="Tu tienda" />
+            </b>
             <span className={styles.small}>con BarrioMarket</span>
           </span>
         </div>

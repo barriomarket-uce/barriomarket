@@ -2,12 +2,15 @@
 
 import { useSearchParams } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import type { ApiClient } from '../api/api-client';
 import type { Order } from '../orders/order';
 import type { StoreAction } from '../orders/order-status';
 import { OrdersApi } from '../orders/orders-api';
 import type { Role } from '../session/access';
-import type { SessionUser } from '../session/claims';
 import { useApi, useSession } from '../session/app-session';
+import type { SessionUser } from '../session/claims';
+import { CatalogApi } from '../shop/catalog-api';
+import { Catalog } from '../shop/catalog-reader';
 import { Observable } from '../state/observable';
 import { useObservable } from '../state/use-observable';
 import { storeBrand } from '../ui/store-brand';
@@ -33,7 +36,8 @@ class SeenOrder extends Observable<Order | undefined> {
 
 const READ_TIMEOUT_MS = 10_000;
 
-function createServices(api: OrdersApi) {
+function createServices(client: ApiClient) {
+  const api = new OrdersApi(client);
   const seen = new SeenOrder();
   const read = async (id: string, signal: AbortSignal) => {
     const order = await api.get(id, signal);
@@ -50,6 +54,7 @@ function createServices(api: OrdersApi) {
   const chime = new Chime(window.localStorage);
   return {
     api,
+    catalog: new Catalog(new CatalogApi(client)),
     seen,
     read,
     chime,
@@ -87,7 +92,7 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   const client = useApi();
   const { state } = useSession();
   const user = state.status === 'signed-in' ? state.user : NOBODY;
-  const [services] = useState(() => createServices(new OrdersApi(client)));
+  const [services] = useState(() => createServices(client));
   const { seen, board, alert, chime, actions } = services;
   const openId = openOrderOf(useSearchParams());
   const [asking, setAsking] = useState<{ action: 'reject' | 'cancel'; order: Order }>();

@@ -1,4 +1,7 @@
-import type { GeoPoint } from '../shop/catalog';
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+}
 
 const EARTH_RADIUS_M = 6_371_000;
 const radians = (degrees: number) => (degrees * Math.PI) / 180;

@@ -8,6 +8,12 @@ const seconds = new Intl.DateTimeFormat('es-EC', { ...ZONE, hour: '2-digit', min
 export const formatDay = (date: Date): string => day.format(date);
 /** "12:43" */
 export const formatTime = (date: Date): string => time.format(date);
+/** When a store opens again: "a las 11:00" today, and "el 31 dic a las 11:00" any other day of Ecuador. */
+export function formatOpening(opensAt: Date, now: Date): string {
+  const isToday = startOfDay(opensAt).getTime() === startOfDay(now).getTime();
+  return isToday ? `a las ${formatTime(opensAt)}` : `el ${formatDay(opensAt)} a las ${formatTime(opensAt)}`;
+}
+
 /** "hace 6 min". The clock of the device can be behind the one of the server: that is not the future. */
 export function formatAge(since: Date, now: Date): string {
   const minutes = Math.floor((now.getTime() - since.getTime()) / 60_000);

@@ -3,7 +3,7 @@
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  min-height: 28px;
   padding: 0 10px;
   border-radius: var(--radius-pill);
   font-size: 12px;

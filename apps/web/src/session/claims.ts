@@ -1,8 +1,11 @@
+import { parseUuid } from '../api/uuid';
 import { type Role, ROLES } from './access';
 
 export interface SessionUser {
   username: string;
   roles: Role[];
+  /** The store where they work. A customer has none (ADR-014) */
+  tenantId?: string;
 }
 
 /**
@@ -17,5 +20,6 @@ export function userOf(accessToken: string): SessionUser {
   return {
     username: typeof claims['username'] === 'string' ? claims['username'] : '',
     roles: ROLES.filter((role) => groups.includes(role)),
+    tenantId: parseUuid(claims['tenant_id']),
   };
 }

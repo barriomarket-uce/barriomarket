@@ -3,9 +3,8 @@ import type { NewOrder } from '../orders/orders-api';
 import { CognitoError } from '../session/cognito';
 import { Observable } from '../state/observable';
 import type { Cart } from './cart';
-import type { DemoAddress } from './catalog';
+import type { DemoAddress } from './demo-addresses';
 import { type Attempt, AttemptStore, newKey } from './order-attempt';
-import { StoreUnavailableError } from './stores-api';
 
 /** unknown: the order may exist. In every other case it does not. */
 export type FailureReason =
@@ -14,7 +13,6 @@ export type FailureReason =
   | 'products'
   | 'suspended'
   | 'catalog'
-  | 'store-unavailable'
   | 'not-created'
   | 'unknown';
 
@@ -68,23 +66,29 @@ export function failureOf(error: unknown, uncertain = false): CheckoutFailure {
   const answer = answerOf(error);
   if (answer) return answer;
   if (uncertain) return { reason: 'unknown' };
-  if (error instanceof StoreUnavailableError) return { reason: 'store-unavailable' };
   // The request never got past the gateway, or was never sent
   if (error instanceof SessionEndedError || error instanceof CognitoError) return { reason: 'not-created' };
   if (!(error instanceof HttpError) || error.status >= 500 || error.status === 408) return { reason: 'unknown' };
   return { reason: error.status === 400 ? 'invalid' : 'not-created' };
 }
 
-/** Only what the customer decides: the server takes the names, the prices and the pickup from the catalog. */
-export function newOrder(cart: Pick<Cart, 'getState'>, address: DemoAddress, reference: string): NewOrder {
+/**
+ * Only what the customer decides: the server takes the names, the prices and the pickup from the catalog. It needs nothing
+ * of the catalog, so the same cart gives the same order when the catalog does not answer. Nothing for an empty cart.
+ */
+export function newOrder(cart: Pick<Cart, 'getState'>, address: DemoAddress, reference: string): NewOrder | undefined {
+  const { store, lines } = cart.getState();
+  if (!store) return undefined;
   return {
-    lines: cart.getState().map(({ productId, quantity }) => ({ productId, quantity })),
+    tenantId: store.tenantId,
+    lines: lines.map(({ productId, quantity }) => ({ productId, quantity })),
     street: address.street,
     reference: reference.trim(),
     dropoff: address.location,
   };
 }
 
+/** With its store: the same products of another one are another order. */
 const sameOrder = (a: NewOrder, b: NewOrder) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -96,8 +100,7 @@ export class Checkout extends Observable<CheckoutState> {
   private attempt: Attempt | undefined;
 
   constructor(
-    private readonly create: (tenantId: string, order: NewOrder, key: string) => Promise<string | undefined>,
-    private readonly tenantOf: () => Promise<string>,
+    private readonly create: (order: NewOrder, key: string) => Promise<string | undefined>,
     private readonly cart: Pick<Cart, 'take'>,
     private readonly attempts: AttemptStore,
   ) {
@@ -118,6 +121,13 @@ export class Checkout extends Observable<CheckoutState> {
     return attempt !== undefined && (attempt.earlierUncertain || (attempt.uncertain && !sameOrder(attempt.order, order)));
   }
 
+  /** The cart is the one of an order that may have arrived: the user must be able to repeat it, whatever the catalog says. */
+  isUnresolved(cart: Pick<Cart, 'getState'>): boolean {
+    const { store, lines } = cart.getState();
+    const { attempt } = this;
+    return attempt?.uncertain === true && attempt.order.tenantId === store?.tenantId && JSON.stringify(attempt.order.lines) === JSON.stringify(lines);
+  }
+
   /** The checkout screen opens. What the user must still know, or wait for, stays. */
   open(): void {
     const state = this.getState();
@@ -134,22 +144,20 @@ export class Checkout extends Observable<CheckoutState> {
     const last = this.attempt;
     const repeated = last && sameOrder(last.order, order) ? last : undefined;
     const attempt: Attempt = repeated ?? { key: newKey(), order, uncertain: false, earlierUncertain: this.mayDuplicate(order) };
-    this.attempt = attempt;
-    this.attempts.start(attempt);
+    // Until the answer, nobody knows if it arrived: the page can be closed meanwhile
+    this.attempt = { ...attempt, uncertain: true };
+    this.attempts.start(this.attempt);
     this.change({ status: 'sending' });
     try {
-      // A repeated request does not read the store again: it must be the same, and that read could fail
-      const tenantId = attempt.tenantId ?? (await this.tenantOf());
-      this.update({ ...attempt, tenantId, uncertain: true });
-      const orderId = await this.create(tenantId, order, attempt.key);
+      const orderId = await this.create(order, attempt.key);
       this.attempt = undefined;
       this.attempts.forget();
       this.change({ status: 'created' });
-      this.cart.take(order.lines);
+      this.cart.take(order);
       return attempt.earlierUncertain ? {} : { orderId };
     } catch (error) {
       const failure = failureOf(error, attempt.uncertain);
-      this.update({ ...(this.attempt ?? attempt), uncertain: failure.reason === 'unknown' });
+      this.update({ ...attempt, uncertain: failure.reason === 'unknown' });
       this.change({ status: 'failed', ...failure });
       return undefined;
     }

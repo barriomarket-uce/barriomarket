@@ -39,6 +39,13 @@
   gap: 6px;
 }
 
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .line {
   display: flex;
   justify-content: space-between;

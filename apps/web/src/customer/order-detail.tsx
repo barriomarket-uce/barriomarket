@@ -2,26 +2,34 @@ import Link from '../ui/link';
 import type { ReactNode } from 'react';
 import { type Order, shortNumber } from '../orders/order';
 import { deliveryStep, statusView } from '../orders/order-status';
-import { STORE } from '../shop/catalog';
+import type { StoreLookup } from '../shop/catalog-reader';
 import { Banner } from '../ui/banner';
 import { formatDay, formatTime } from '../ui/dates';
 import { Icon } from '../ui/icon';
 import { OrderAmounts } from '../ui/order-amounts';
 import { OrderTimeline } from '../ui/order-timeline';
 import { StatusChip } from '../ui/status-chip';
-import { StoreLogo } from '../ui/store-brand';
+import { StoreLogo, StoreName } from '../ui/store-brand';
 import { TopBar } from '../ui/top-bar';
 import { DeliveredRoute } from './delivered-route';
 import styles from './order-detail.module.css';
 import page from './page.module.css';
-import { orderPath, ORDERS_PATH, SHOP_PATH } from './paths';
+import { orderPath, ORDERS_PATH, storePath } from './paths';
 import { RepeatButton } from './repeat-button';
 
 /** CUS-15: once the order is over, and before that when the user asks for it from the map. */
-export function OrderDetail({ order, notices }: { order: Order; notices: ReactNode }) {
+export function OrderDetail({ order, store, notices }: { order: Order; store: StoreLookup; notices: ReactNode }) {
   const { createdAt } = order.dates;
   const { note } = statusView(order.status);
   const hasMap = deliveryStep(order.status) !== undefined;
+  const storeRow = (
+    <>
+      <StoreLogo of={store} />
+      <b className={styles.name}>
+        <StoreName of={store} />
+      </b>
+    </>
+  );
   return (
     <>
       <TopBar title={`Pedido ${shortNumber(order.id)}`} back={hasMap ? orderPath(order.id) : ORDERS_PATH} />
@@ -43,11 +51,14 @@ export function OrderDetail({ order, notices }: { order: Order; notices: ReactNo
           <Banner tone="error">Pedido cancelado{order.cancellationReason ? `: ${order.cancellationReason}` : '.'}</Banner>
         )}
         {order.status === 'DELIVERED' && <DeliveredRoute order={order} />}
-        <Link href={SHOP_PATH} className={styles.store}>
-          <StoreLogo />
-          <b className={styles.name}>{STORE.name}</b>
-          <Icon name="forward" size={18} />
-        </Link>
+        {store.status === 'known' ? (
+          <Link href={storePath(store.store.slug)} className={styles.store}>
+            {storeRow}
+            <Icon name="forward" size={18} />
+          </Link>
+        ) : (
+          <div className={styles.store}>{storeRow}</div>
+        )}
         <section className={`${page.card} ${page.flat}`} aria-label="Productos y total">
           <OrderAmounts order={order} />
         </section>

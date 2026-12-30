@@ -11,7 +11,8 @@ live map of the delivery (BM-48); and the zone of the store (BM-43).
 |---|---|---|
 | `/` | everyone | SHR-01, then the home of the role or `/login` |
 | `/login` | no session | SHR-02. `?volver=` holds the route that asked for the session |
-| `/cliente` | `CUSTOMER` | CUS-06, the store, and CUS-07, the product, over it |
+| `/cliente` | `CUSTOMER` | CUS-03 and CUS-05, the list of stores |
+| `/cliente/tienda?tienda=<slug>` | `CUSTOMER` | CUS-06, the store, and CUS-07, the product, over it. CUS-08.m1, over any screen that adds to the cart |
 | `/cliente/carrito` | `CUSTOMER` | CUS-08 |
 | `/cliente/confirmar` | `CUSTOMER` | CUS-09 |
 | `/cliente/pedidos` | `CUSTOMER` | CUS-14 |
@@ -32,7 +33,7 @@ route of a zone that the role may enter (`destinationAfterSignIn` in `src/sessio
 src/config    GET /api/v1/config and the address of the server
 src/session   Cognito client, session, roles and zones
 src/api       the only HTTP client of the API
-src/shop      demonstration catalog, money in cents, cart and checkout
+src/shop      stores and menus of the catalog, money in cents, cart, checkout and demonstration addresses
 src/orders    order, status map with the rules of the store, reads, actions and lists, for both zones
 src/state     state outside React, and the periodic reads
 src/tracking  live position of the courier (WebSocket) and the saved route, without React
@@ -60,14 +61,27 @@ e2e           Playwright
 
 ## Zone of the customer
 
-- The catalog, the addresses and the payment are for demonstration, and the screens say so. Nothing else
-  is simulated: the orders are real, and their totals are the ones of the server.
-- The cart lives in `sessionStorage`, by user, and signing out empties it. Only a 201 empties it at the
-  checkout, and takes out only what was ordered.
+- The addresses and the payment are for demonstration, and the screens say so. Nothing else
+  is simulated: the stores and the orders are real, and the totals of an order are the ones of the server.
+- **Catalog** (`src/shop/catalog-reader.ts`): one copy for every screen, and two screens that need the same share the
+  request. Nothing is read periodically:
+  - opening a screen, or coming back to the tab, reads again what is older than 30 s, and shows the copy meanwhile;
+  - the cart and the checkout always read when they open; confirming the order reads nothing;
+  - a rejection for a closed store or for its products reads the menu again;
+  - if a read fails, the copy stays with a warning; without a copy there is "Reintentar".
+- What the catalog answers is checked before use (`src/shop/catalog.ts`), as with the orders, and its prices become cents.
+- **Cart** (`src/shop/cart.ts`): of one store. It keeps the slug and the tenant of the store, the SKUs and the quantities,
+  in `sessionStorage` and by user. Names, prices and availability always come from the menu. Signing out empties it. A 201
+  takes out only what was ordered.
+  - What is sold out or gone is marked and stops the payment until the user takes it out. A closed store stops it too.
+  - Something of another store, or repeating an order, asks before emptying it.
+- The name of a store in an order, or in the zone of the store, comes from its tenant. Without it there is a neutral text.
+- **Photos** (`src/ui/product-photo.tsx`): lazy, in a box of a fixed size, with one drawing for the products without a photo
+  and for the photos that fail.
 - The app sends only the products, their quantity and the address: the prices are of the server.
 - **`Idempotency-Key`** (`src/shop/order-attempt.ts`): it is stored next to the cart with the exact request, and survives a
   reload. The app never repeats a request by itself. Without an answer, trying again sends the same request with the same
-  key, without reading the store again, and only an answer of the service settles it. If the customer changes the order
+  key, whatever the catalog says now, and only an answer of the service settles it. If the customer changes the order
   instead, it is another key, and the app warns that there could be two orders.
 - An open order is read every 5 s while the page is visible. `src/orders/order-status.ts` is the only place
   that knows what each status means.
@@ -213,6 +227,9 @@ npx nx run web:serve   # http://localhost:3000
 
 Open http://localhost:3000/servidor first and save `http://localhost:8088`. That screen exists only under
 `next dev`; `scripts/check-build.mjs` fails if a build has it.
+
+There, every product shows the drawing and not its photo: Kong sends `Cross-Origin-Resource-Policy: same-origin`, so a page
+of `localhost:3000` cannot show the photos of `localhost:8088`. Open http://localhost:8088 to see them.
 
 ## Tests
 

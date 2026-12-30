@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { asStore, cancelButton, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
+import { asStore, cancelButton, changeCatalog, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
 import { expect, signIn, test } from './fixtures';
 import { expectSoon, LONELY_OWNER, openBoard, orderIn, panelOf, placeWithoutCouriers, showColumn } from './merchant';
 
@@ -71,11 +71,48 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Deshacer' }).click();
       await expect(page.getByRole('link', { name: /^Ir a pagar/ })).toBeVisible();
       expect(await seriousProblems(page)).toEqual([]);
-      await page.goto('/cliente');
+      await page.goto('/cliente/tienda?tienda=la-espiga');
       await goToCheckout(page);
       await page.route('**/api/v1/orders', (route) => route.abort());
       await orderButton(page).click();
       await expect(page.getByRole('button', { name: 'Volver a intentar' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+    });
+
+    test('stores, closed store, sold-out product, change of store and a cart that cannot be paid', async ({ page }) => {
+      await signIn(page, 'demo-customer');
+      await expect(page.getByRole('link', { name: /Tienda de prueba: siempre cerrada/ })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.goto('/cliente/tienda?tienda=e2e-closed');
+      await expect(page.getByText(/La tienda está cerrada/)).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.getByRole('button', { name: /^Pan de prueba/ }).click();
+      await expect(page.getByRole('button', { name: 'Tienda cerrada' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.goto('/cliente/tienda?tienda=no-existe');
+      await expect(page.getByRole('heading', { name: 'No encontramos esta tienda' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+
+      await page.goto('/cliente/tienda?tienda=la-espiga');
+      await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();
+      await page.goto('/cliente/tienda?tienda=el-vecino');
+      await page.getByRole('button', { name: 'Agregar Leche entera' }).click();
+      await expect(page.getByRole('dialog', { name: '¿Empezar un carrito nuevo?' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.getByRole('button', { name: 'Cancelar' }).click();
+
+      await changeCatalog(page, '/la-espiga/menu', ({ store, categories }) => {
+        store.open = false;
+        for (const { products } of categories) for (const product of products) product.available = false;
+      });
+      await page.goto('/cliente/tienda?tienda=la-espiga');
+      await expect(page.getByText('Agotado').first()).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.goto('/cliente/carrito');
+      await expect(page.getByText(/La tienda no tiene ahora: Pan de yuca/)).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.goto('/cliente/confirmar');
+      await expect(page.getByText('No disponible')).toBeVisible();
       expect(await seriousProblems(page)).toEqual([]);
     });
 

@@ -6,8 +6,8 @@ import { type Order, shortNumber, unitsOf } from '../orders/order';
 import { OrderList } from '../orders/order-list';
 import { statusView } from '../orders/order-status';
 import { documentVisibility } from '../state/poller';
-import { STORE } from '../shop/catalog';
 import { formatMoney } from '../shop/money';
+import { useStoreLookup } from '../shop/use-catalog';
 import { useObservable } from '../state/use-observable';
 import { Banner } from '../ui/banner';
 import { Button, ButtonLink, TextButton } from '../ui/button';
@@ -15,19 +15,20 @@ import { formatDay } from '../ui/dates';
 import { EmptyState } from '../ui/empty-state';
 import { Skeleton } from '../ui/skeleton';
 import { StatusChip } from '../ui/status-chip';
-import { StoreLogo } from '../ui/store-brand';
+import { StoreLogo, StoreName } from '../ui/store-brand';
 import { TopBar } from '../ui/top-bar';
 import { useCustomer } from './customer';
 import styles from './orders-screen.module.css';
 import page from './page.module.css';
-import { orderPath, SHOP_PATH } from './paths';
+import { orderPath, STORES_PATH } from './paths';
 import { RepeatButton } from './repeat-button';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'producto' : 'productos'}`;
 
 /** CUS-14. */
 export function OrdersScreen() {
-  const { orders: api } = useCustomer();
+  const { orders: api, catalog } = useCustomer();
+  const storeOf = useStoreLookup(catalog);
   const [list] = useState(() => new OrderList((cursor) => api.list({ cursor })));
   const { status, orders, nextCursor, busy, stale } = useObservable(list);
 
@@ -61,7 +62,7 @@ export function OrdersScreen() {
         )}
         {status === 'ready' && orders.length === 0 && (
           <EmptyState icon="bag" title="Aún no tienes pedidos">
-            <ButtonLink href={SHOP_PATH}>Ir a la tienda</ButtonLink>
+            <ButtonLink href={STORES_PATH}>Explorar tiendas</ButtonLink>
           </EmptyState>
         )}
         {active.length > 0 && (
@@ -74,9 +75,11 @@ export function OrdersScreen() {
                 <li key={order.id}>
                   <Link href={orderPath(order.id)} className={`${page.card} ${styles.active}`}>
                     <span className={styles.row}>
-                      <StoreLogo />
+                      <StoreLogo of={storeOf(order.tenantId)} />
                       <span className={styles.text}>
-                        <b>{STORE.name}</b>
+                        <b>
+                          <StoreName of={storeOf(order.tenantId)} />
+                        </b>
                         <span className={page.muted}>
                           {shortNumber(order.id)} · {plural(unitsOf(order))}
                         </span>
@@ -102,9 +105,11 @@ export function OrdersScreen() {
               {past.map((order) => (
                 <li key={order.id} className={styles.past}>
                   <Link href={orderPath(order.id)} className={styles.link}>
-                    <StoreLogo />
+                    <StoreLogo of={storeOf(order.tenantId)} />
                     <span className={styles.text}>
-                      <b>{STORE.name}</b>
+                      <b>
+                        <StoreName of={storeOf(order.tenantId)} />
+                      </b>
                       <span className={page.muted}>
                         {shortNumber(order.id)} · {order.dates.createdAt && `${formatDay(order.dates.createdAt)} · `}
                         {formatMoney(order.total)}

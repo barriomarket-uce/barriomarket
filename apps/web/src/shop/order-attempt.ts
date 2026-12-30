@@ -6,8 +6,6 @@ export const ATTEMPT_PREFIX = 'bm.order.';
 export interface Attempt {
   /** Idempotency-Key of the order */
   key: string;
-  /** Missing until the store is read. From then on it is part of the request, and does not change */
-  tenantId?: string;
   order: NewOrder;
   /** It was sent, and nobody knows if it arrived */
   uncertain: boolean;
@@ -24,6 +22,10 @@ export function newKey(): string {
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 }
 
+/**
+ * An attempt that this app stored before BM-59 has its tenantId outside the order. It is not equal to any order of now, so
+ * it only leaves the warning that there could be two.
+ */
 function isAttempt(value: unknown): value is Attempt {
   const { key, order } = (value ?? {}) as Partial<Attempt>;
   return typeof key === 'string' && Array.isArray(order?.lines) && typeof order.street === 'string' && typeof order.reference === 'string';

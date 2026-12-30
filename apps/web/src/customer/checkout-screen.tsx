@@ -2,23 +2,25 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { DEMO_ADDRESSES, findProduct, STORE } from '../shop/catalog';
 import { type CheckoutFailure, type FailureReason, newOrder } from '../shop/checkout';
+import { DEMO_ADDRESSES } from '../shop/demo-addresses';
 import { formatMoney } from '../shop/money';
 import { useObservable } from '../state/use-observable';
 import { Banner } from '../ui/banner';
-import { Button, ButtonLink } from '../ui/button';
-import { formatDay, formatTime } from '../ui/dates';
+import { Button, ButtonLink, TextButton } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
+import { Skeleton } from '../ui/skeleton';
 import { Icon, type IconName } from '../ui/icon';
+import { closedText } from '../ui/store-state';
 import { TextField } from '../ui/text-field';
 import { TopBar } from '../ui/top-bar';
-import { useCartSummary } from './cart-contents';
+import { CartWarnings } from './cart-contents';
 import styles from './checkout-screen.module.css';
 import { useCustomer } from './customer';
 import page from './page.module.css';
-import { CART_PATH, orderPath, ORDERS_PATH, SHOP_PATH } from './paths';
+import { CART_PATH, orderPath, ORDERS_PATH, STORES_PATH } from './paths';
 import { Totals } from './totals';
+import { type CartView, useCartView } from './use-cart-view';
 
 /** Limit of the API */
 const MAX_REFERENCE = 500;
@@ -29,19 +31,19 @@ const FAILURES: Record<FailureReason, string> = {
   products: 'La tienda ya no tiene alguno de tus productos. Quítalo del carrito y vuelve a intentar.',
   suspended: 'La tienda no está recibiendo pedidos en este momento. Tu carrito sigue aquí.',
   catalog: 'No pudimos confirmar los precios. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar en unos segundos.',
-  'store-unavailable': 'No pudimos consultar la tienda. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar.',
   'not-created': 'Tu pedido no se creó. Espera un momento y vuelve a intentar.',
   unknown: 'No sabemos si tu pedido llegó. Puedes volver a intentar: no se creará dos veces.',
 };
 
 const MAY_DUPLICATE = 'No sabemos si tu pedido anterior llegó. Revísalo en Pedidos: si haces este, podrían ser dos.';
 
-function messageOf({ reason, opensAt, productIds = [] }: CheckoutFailure): string {
-  if (reason === 'closed' && opensAt) {
-    return `La tienda está cerrada. Abre el ${formatDay(opensAt)} a las ${formatTime(opensAt)}. Tu carrito sigue aquí.`;
-  }
-  const names = productIds.flatMap((id) => findProduct(id)?.name ?? []);
-  if (reason === 'products' && names.length > 0) {
+/** The answers after which the menu that this page has is not the one of the store any more. */
+const MENU_CHANGED: readonly FailureReason[] = ['closed', 'products', 'suspended'];
+
+function messageOf({ reason, opensAt, productIds = [] }: CheckoutFailure, nameOf: (id: string) => string | undefined): string {
+  if (reason === 'closed' && opensAt) return `${closedText({ opensAt }, new Date())} Tu carrito sigue aquí.`;
+  const names = productIds.flatMap((id) => nameOf(id) ?? []);
+  if (reason === 'products' && names.length > 0 && names.length === productIds.length) {
     return `La tienda ya no tiene: ${names.join(', ')}. Quítalo del carrito y vuelve a intentar.`;
   }
   return FAILURES[reason];
@@ -50,8 +52,9 @@ function messageOf({ reason, opensAt, productIds = [] }: CheckoutFailure): strin
 /** CUS-09. */
 export function CheckoutScreen() {
   const router = useRouter();
-  const { cart, checkout, setCartNotice } = useCustomer();
-  const { items, subtotal } = useCartSummary();
+  const { cart, catalog, checkout, setCartNotice } = useCustomer();
+  // Opening it reads the prices again. Confirming reads nothing more: the store of the cart is already known
+  const view = useCartView({ revalidate: true });
   const state = useObservable(checkout);
   // After a reload, what was sent: with another address the retry would be another order
   const [addressId, setAddressId] = useState(
@@ -75,21 +78,29 @@ export function CheckoutScreen() {
   const isUncertain = state.status === 'failed' && state.reason === 'unknown';
   // With another content it is a new order, whatever happened with the one of before
   const isRetry = isUncertain && !mayDuplicate;
+  // A retry sends what was sent, and the first one may have arrived: what the catalog says now does not matter
+  const canSubmit = isRetry || view.canPay;
+  // What the cart already says is not said twice
+  const isSaid = state.status === 'failed' && view.blocked === state.reason;
 
   async function submit() {
     if (!order) return;
     const created = await checkout.submit(order);
-    if (!created) return;
+    if (!created) {
+      const result = checkout.getState();
+      if (result.status === 'failed' && MENU_CHANGED.includes(result.reason)) view.retry();
+      return;
+    }
     setCartNotice(undefined);
     if (mounted.current) router.replace(created.orderId ? orderPath(created.orderId) : ORDERS_PATH);
   }
 
-  if (items.length === 0 && !busy) {
+  if (view.status === 'empty' && !busy) {
     return (
       <main className={page.screen}>
-        <TopBar title="Confirmar pedido" back={SHOP_PATH} />
+        <TopBar title="Confirmar pedido" back={STORES_PATH} />
         <EmptyState icon="bag" title="Tu carrito está vacío">
-          <ButtonLink href={SHOP_PATH}>Ir a la tienda</ButtonLink>
+          <ButtonLink href={STORES_PATH}>Explorar tiendas</ButtonLink>
         </EmptyState>
       </main>
     );
@@ -138,24 +149,20 @@ export function CheckoutScreen() {
           <h2 id="resumen" className={page.overline}>
             Resumen
           </h2>
-          <ul className={styles.lines}>
-            {items.map(({ product, quantity, amount }) => (
-              <li key={product.id} className={styles.line}>
-                <span>
-                  {quantity} × {product.name}
-                </span>
-                <span>{formatMoney(amount)}</span>
-              </li>
-            ))}
-          </ul>
-          <Totals subtotal={subtotal} />
+          <Summary view={view} />
         </section>
       </div>
 
       <div className={page.foot}>
-        {state.status === 'failed' && (isRetry || !isUncertain) && (
+        <CartWarnings view={view} />
+        {view.blocked === 'products' && !isRetry && (
+          <ButtonLink href={CART_PATH} tone="neutral" wide>
+            Ir al carrito
+          </ButtonLink>
+        )}
+        {state.status === 'failed' && (isRetry || !isUncertain) && !isSaid && (
           <Banner tone="error" role="alert">
-            {messageOf(state)}
+            {messageOf(state, (id) => catalog.nameOf(id))}
           </Banner>
         )}
         {mayDuplicate && (
@@ -168,11 +175,49 @@ export function CheckoutScreen() {
             Ver mis pedidos
           </ButtonLink>
         )}
-        <Button wide tone={mayDuplicate ? 'neutral' : 'primary'} busy={busy} onClick={submit}>
-          {isRetry ? 'Volver a intentar' : `Hacer pedido · ${formatMoney(subtotal + STORE.deliveryFee)}`}
+        <Button wide tone={mayDuplicate ? 'neutral' : 'primary'} busy={busy} disabled={!canSubmit} onClick={() => void submit()}>
+          {isRetry ? 'Volver a intentar' : view.canPay ? `Hacer pedido · ${formatMoney(view.total)}` : 'Hacer pedido'}
         </Button>
       </div>
     </main>
+  );
+}
+
+/** With the prices of now. Without them, how many products there are. */
+function Summary({ view: { status, units, store, items, subtotal, blocked, retry } }: { view: CartView }) {
+  if (status === 'loading') return <Skeleton rows={1} label="Cargando los precios" />;
+  if (!store) {
+    return (
+      <>
+        <p>
+          {units} {units === 1 ? 'producto' : 'productos'}
+        </p>
+        <Banner tone="warning" role="status">
+          <div className={styles.notice}>
+            {status === 'missing'
+              ? 'Esta tienda ya no está disponible. Tus productos siguen guardados.'
+              : 'No pudimos consultar los precios. Tus productos siguen guardados.'}
+            {status === 'failed' && <TextButton onClick={retry}>Reintentar</TextButton>}
+          </div>
+        </Banner>
+      </>
+    );
+  }
+  return (
+    <>
+      <ul className={styles.lines}>
+        {items.map(({ productId, name = 'Un producto que la tienda ya no vende', quantity, amount, problem }) => (
+          <li key={productId} className={styles.line}>
+            <span>
+              {quantity} × {name}
+            </span>
+            <span>{problem ? 'No disponible' : formatMoney(amount)}</span>
+          </li>
+        ))}
+      </ul>
+      {/* Without some of the products it would be the total of another order */}
+      {blocked !== 'products' && <Totals subtotal={subtotal} deliveryFee={store.deliveryFee} />}
+    </>
   );
 }
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ForbiddenError, HttpError } from '../api/errors';
 import { ORDER_ID, orderJson } from '../orders/testing';
 import type { Role } from '../session/access';
+import { EL_VECINO, storeJson } from '../shop/testing';
 import { BoardScreen } from './board-screen';
 import { HistoryScreen } from './history-screen';
 import { MerchantProvider } from './merchant';
@@ -31,9 +32,12 @@ vi.mock('next/navigation', () => ({
 const request = vi.fn<(path: string, init?: { method?: string; body?: string }) => Promise<Response>>();
 const api = { request };
 let roles: Role[];
+let tenantId: string | undefined;
+/** The answer of the catalog, only for the name of the store */
+let stores: () => Response | Promise<Response>;
 vi.mock('../session/app-session', () => ({
   useApi: () => api,
-  useSession: () => ({ session: { signOut: vi.fn() }, state: { status: 'signed-in', user: { username: 'rosa', roles } } }),
+  useSession: () => ({ session: { signOut: vi.fn() }, state: { status: 'signed-in', user: { username: 'rosa', roles, tenantId } } }),
 }));
 
 type Json = Record<string, unknown>;
@@ -68,6 +72,8 @@ const press = (key: string, more: KeyboardEventInit = {}) => fireEvent.keyDown(d
 
 beforeEach(() => {
   roles = ['TENANT_OWNER'];
+  tenantId = EL_VECINO.tenantId;
+  stores = () => Response.json({ items: [storeJson(), storeJson(EL_VECINO)] });
   stored = [];
   answer = () => new Response(null, { status: 204 });
   for (const name of ['pushState', 'replaceState'] as const) {
@@ -85,6 +91,7 @@ beforeEach(() => {
       if (!response.ok) throw new HttpError(response.status, response.headers.has('Retry-After') ? 2_000 : undefined, response.statusText);
       return response;
     }
+    if (path === '/api/v1/stores') return stores();
     const url = new URL(path, 'http://x');
     const id = url.pathname.split('/')[4];
     if (id) {
@@ -448,4 +455,29 @@ test('the history without orders, and when it cannot be read', async () => {
   request.mockRejectedValue(new HttpError(500));
   await userEvent.click(screen.getByRole('button', { name: 'Cancelados' }));
   expect(await screen.findByRole('heading', { name: 'No pudimos cargar el historial' })).toBeVisible();
+});
+
+test('each merchant sees the name of their store, and its space while it is read', async () => {
+  let respond: (response: Response) => void = () => undefined;
+  stores = () => new Promise((resolve) => (respond = resolve));
+  open(<BoardScreen />);
+  const header = within(screen.getByRole('banner'));
+  expect(header.getByText('Cargando la tienda')).toBeInTheDocument();
+  expect(header.queryByText('Tu tienda')).not.toBeInTheDocument();
+  await act(async () => respond(Response.json({ items: [storeJson(), storeJson(EL_VECINO)] })));
+  expect(header.getByText('Minimarket El Vecino')).toBeVisible();
+  expect(screen.queryByText(/La Espiga/)).not.toBeInTheDocument();
+  expect(reads('/api/v1/stores')).toBe(1);
+});
+
+test.each([
+  ['the catalog does not answer', () => Promise.reject(new HttpError(503)), EL_VECINO.tenantId],
+  ['the store is not in it', () => Response.json({ items: [storeJson()] }), EL_VECINO.tenantId],
+  ['the token has no store', () => Response.json({ items: [storeJson()] }), undefined],
+])('when %s, the name of the store is a neutral text', async (_, catalog, tenant) => {
+  stores = catalog;
+  tenantId = tenant;
+  open(<BoardScreen />);
+  expect(await within(screen.getByRole('banner')).findByText('Tu tienda')).toBeVisible();
+  expect(screen.queryByText(/La Espiga|15af634e/)).not.toBeInTheDocument();
 });

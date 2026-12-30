@@ -1,4 +1,4 @@
-import type { GeoPoint } from '../shop/catalog';
+import type { GeoPoint } from '../map/geo';
 import { parsePoint } from '../orders/order';
 
 export const SUBPROTOCOL = 'bm.tracking.v1';

@@ -1,0 +1,42 @@
+/* The box has its size before the photo, so that nothing moves when it comes or when it fails */
+.photo {
+  display: block;
+  flex: none;
+  width: 88px;
+  height: 88px;
+  border-radius: 16px;
+  /* The drawing keeps its colours in the dark mode, so its background does too */
+  background: linear-gradient(135deg, #f6d9ca, #fbebcb);
+  object-fit: cover;
+}
+
+/* The photos are square: here the whole product is seen, and not the middle of it */
+.large {
+  width: 100%;
+  height: 200px;
+  border-radius: 0;
+  object-fit: contain;
+}
+
+img.large {
+  background: var(--bg-surface-alt);
+}
+
+.bag {
+  fill: #c9a27a;
+}
+
+.fold {
+  fill: #b08a62;
+}
+
+.label {
+  fill: #fffdfb;
+}
+
+.handle {
+  fill: none;
+  stroke: #8a6848;
+  stroke-linecap: round;
+  stroke-width: 3;
+}

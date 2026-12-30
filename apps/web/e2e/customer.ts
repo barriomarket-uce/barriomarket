@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Page, Request } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 import { moveOrder, signIn as tokenOf } from '../scripts/order.mjs';
 import { expect, signIn } from './fixtures';
 
@@ -16,21 +16,54 @@ interface Place {
 /** The stores of these tests. The e2e ones are in apps/e2e-tests/test-stores.json. */
 const STORES = {
   'la-espiga': { sku: 'SKU-PAN-YUCA', owner: 'demo-owner' },
+  'el-vecino': { sku: 'SKU-LECHE-ENTERA', owner: 'demo-owner-vecino' },
   'e2e-tracking': { sku: 'SKU-E2E-TRACKING-PAN', owner: 'owner-e2e-tracking' },
   /** Far from every simulated courier */
   'e2e-no-couriers': { sku: 'SKU-E2E-NO-COURIERS-PAN', owner: 'owner-e2e-no-couriers' },
 } as const;
 type StoreSlug = keyof typeof STORES;
 
-/** The owners of the orders of placeIn. The other orders come from the page, which only has La Espiga. */
+/** The owners of the orders that are not of La Espiga, the store of most tests. */
 const owners = new Map<string, (typeof STORES)[StoreSlug]['owner']>();
+export const isOf = (orderId: string, slug: StoreSlug) => owners.set(orderId, STORES[slug].owner);
 export const ownerOf = (orderId: string) => owners.get(orderId) ?? 'demo-owner';
 
 export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
 
-export async function openStore(page: Page): Promise<void> {
+/** From the list of stores, as a customer does it. */
+export async function openStore(page: Page, name = 'Panadería La Espiga'): Promise<void> {
   await signIn(page, 'demo-customer');
-  await expect(page.getByRole('heading', { level: 1, name: 'Panadería La Espiga' })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+/** An order in "Pedidos". The other tests place orders of the same customer meanwhile, so it can be in a later page. */
+export async function findInOrders(page: Page, orderId: string): Promise<Locator> {
+  const order = page.getByRole('listitem').filter({ hasText: `#${orderId.slice(0, 8)}` });
+  await expect(async () => {
+    const more = page.getByRole('button', { name: 'Ver más' });
+    if (!(await order.isVisible()) && (await more.isVisible())) await more.click({ timeout: 2_000 });
+    await expect(order).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  return order;
+}
+
+/** The answer of the catalog, changed. Without a change, it is down. */
+export async function changeCatalog(page: Page, path: string, change?: (body: MenuBody) => unknown): Promise<void> {
+  await page.route(`**/api/v1/stores${path}`, async (route) => {
+    if (!change) return route.fulfill({ status: 503, contentType: 'application/problem+json', body: '{"status":503}' });
+    const response = await route.fetch();
+    const body = (await response.json()) as MenuBody;
+    change(body);
+    await route.fulfill({ response, json: body });
+  });
+}
+
+/** What the tests change of GET /stores and of GET /stores/{slug}/menu */
+export interface MenuBody {
+  items: { slug: string; name: string; open: boolean; opensAt: string | null }[];
+  store: { open: boolean; opensAt: string | null };
+  categories: { products: { sku: string; available: boolean; photoUrl: string | null }[] }[];
 }
 
 export async function goToCheckout(page: Page): Promise<void> {
