@@ -147,7 +147,8 @@ docker @compose down -v
 
 Kong serves the web app, the API and a development token issuer at `/dev/cognito/`
 (`deploy/compose/token-issuer`), which never leaves Docker Compose. Users, all with the password
-`barrio-local-1`: `demo-customer`, `demo-owner`, `demo-staff`, `demo-courier` and `bm-global-admin`
+`barrio-local-1`: `demo-customer` and `demo-customer-2`; `demo-owner`, `demo-staff` and `demo-courier` of La Espiga;
+`demo-owner-vecino` and `demo-owner-cuchara`, the owners of the other two stores; and `bm-global-admin`
 (answers the MFA challenge, so it cannot sign in). From a phone of the same network, open
 `http://<address of this computer>:8088`.
 

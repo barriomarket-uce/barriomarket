@@ -7,6 +7,7 @@ import { Cart, forgetCarts, summaryOf } from './cart';
 import { DEMO_ADDRESSES, type GeoPoint, SECTIONS, STORE } from './catalog';
 import { Checkout, failureOf, newOrder } from './checkout';
 import { formatMoney, parseAmount, toAmount } from './money';
+import { StoreUnavailableError } from './stores-api';
 
 describe('money', () => {
   test('is counted in whole cents', () => {
@@ -193,6 +194,7 @@ describe('checkout', () => {
     [new HttpError(409), 'suspended'],
     [new HttpError(429), 'not-created'],
     [new HttpError(403), 'not-created'],
+    [new StoreUnavailableError('x', { cause: new NetworkError('x') }), 'store-unavailable'],
     [new SessionEndedError('x'), 'not-created'],
     [new CognitoError('InternalErrorException', '', 500), 'not-created'],
   ])('%s: %s', (error, reason) => {

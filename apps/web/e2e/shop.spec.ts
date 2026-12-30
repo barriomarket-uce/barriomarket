@@ -57,6 +57,21 @@ test('without an answer, it warns, keeps the cart and sends nothing else', async
   expect(requests).toHaveLength(1);
 });
 
+test('without the store it sends no order, keeps the cart and can try again', async ({ page }) => {
+  await openStore(page);
+  await page.getByRole('button', { name: add }).click();
+  await goToCheckout(page);
+  const requests = creations(page);
+  await page.route('**/api/v1/stores/la-espiga', (route) => route.fulfill({ status: 503, json: { status: 503 } }));
+  await orderButton(page).click();
+  await expect(page.getByRole('main')).toContainText('No pudimos consultar la tienda. Tu pedido no se creó y tu carrito sigue aquí.');
+  expect(requests).toHaveLength(0);
+  await page.unroute('**/api/v1/stores/la-espiga');
+  await page.getByRole('button', { name: /^(Hacer pedido|Volver a intentar)/ }).click();
+  await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
+  expect(requests).toHaveLength(1);
+});
+
 test('two taps on "Hacer pedido" create one order', async ({ page }) => {
   await openStore(page);
   await page.getByRole('button', { name: add }).click();

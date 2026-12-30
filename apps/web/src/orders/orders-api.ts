@@ -36,9 +36,10 @@ export interface OrderFilter {
 export class OrdersApi {
   constructor(private readonly api: Pick<ApiClient, 'request'>) {}
 
-  /** Gives the id of the order, or undefined if it was created but the answer cannot be read. */
-  async create(order: NewOrder): Promise<string | undefined> {
+  /** tenantId: the store that receives it. Gives the id of the order, or undefined if it was created but the answer cannot be read. */
+  async create(tenantId: string, order: NewOrder): Promise<string | undefined> {
     const response = await this.post('/api/v1/orders', {
+      tenantId,
       lines: order.lines.map(({ productId, name, quantity, unitPrice }) => ({ productId, name, quantity, unitPrice: toAmount(unitPrice) })),
       deliveryFee: toAmount(order.deliveryFee),
       discount: 0,
