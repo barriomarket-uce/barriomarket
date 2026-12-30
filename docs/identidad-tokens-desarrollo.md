@@ -8,13 +8,15 @@ Guía práctica de ADR-014 (BM-32). Los comandos son de PowerShell y se ejecutan
 
 | Usuario | Grupo | Tenant | Client |
 |---|---|---|---|
-| `demo-customer` | `CUSTOMER` | demo | `bm-api` |
+| `demo-customer` | `CUSTOMER` | ninguno: compra en cualquier tienda | `bm-api` |
 | `demo-owner` | `TENANT_OWNER` | demo | `bm-api` |
 | `demo-staff` | `TENANT_STAFF` | demo | `bm-api` |
 | `demo-courier` | `COURIER` | demo | `bm-api` |
+| `demo-owner-vecino` | `TENANT_OWNER` | Minimarket El Vecino | `bm-api` |
+| `demo-owner-cuchara` | `TENANT_OWNER` | Almuerzos La Cuchara | `bm-api` |
 | `bm-global-admin` | `GLOBAL_ADMIN` | ninguno | solo `bm-admin`, con TOTP |
 
-Tenant demo: `4c89b905-7152-43d5-b67d-faed95558432`. No copies las contraseñas a archivos del repositorio ni a mensajes.
+Tenant demo, el de La Espiga: `4c89b905-7152-43d5-b67d-faed95558432`. Los de las otras dos tiendas están en `apps/catalog-cms/src/seed/stores.json`. No copies las contraseñas a archivos del repositorio ni a mensajes.
 
 ## Obtener un access token (bm-api)
 
@@ -51,7 +53,9 @@ En otra consola:
 
 ```powershell
 $h = @{ Authorization = "Bearer $token" }
+$store = Invoke-RestMethod http://localhost:8000/api/v1/stores/la-espiga -Headers $h
 $body = @{
+  tenantId = $store.tenantId
   lines = @(@{ productId = 'SKU-1'; name = 'Seco de pollo'; unitPrice = 4.5; quantity = 2 })
   deliveryFee = 1.5; discount = 0
   pickup = @{ lat = -0.1807; lon = -78.4678 }
@@ -60,13 +64,13 @@ $body = @{
 Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/v1/orders -Headers $h -ContentType application/json -Body $body
 ```
 
-Kong valida la firma y la expiración, comprueba `token_use=access` y que el `client_id` sea `bm-api` o `bm-admin`, y fija `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope` desde las claims. Si el cliente envía esas cabeceras, Kong las reemplaza.
+Kong valida la firma y la expiración, comprueba `token_use=access` y que el `client_id` sea `bm-api` o `bm-admin`, y fija `X-Tenant-Id`, `X-User-Id`, `X-User-Groups` y `X-User-Scope` desde las claims. Si el cliente envía esas cabeceras, Kong las reemplaza, o las borra si la claim no existe: el token de un cliente no trae `tenant_id`.
 
 | Respuesta | Motivo |
 |---|---|
 | 401 | Sin token, token vencido, ID token o client desconocido |
 | 403 | El grupo no puede ejecutar ese endpoint (RBAC del servicio) |
-| 404 | La orden no existe en el tenant del token |
+| 404 | La orden no existe para quien la pide: no es suya ni de su tienda |
 | 429 | Más de 100 solicitudes por segundo desde la misma IP |
 
 La prueba completa está en `infra/k6/smoke.js`, que `up.sh` ejecuta al final del ciclo.
@@ -83,7 +87,7 @@ La prueba completa está en `infra/k6/smoke.js`, que `up.sh` ejecuta al final de
 
 Hay dos formas de trabajar.
 
-**Con tokens, por Kong (perfil `web`, BM-41).** Kong escucha en `http://localhost:8088` con las rutas y los plugins del clúster, y un emisor de prueba responde como Cognito en `/dev/cognito/`. Los usuarios son los semilla de la tabla de arriba, con la contraseña `barrio-local-1`, y la tienda demo de Compose:
+**Con tokens, por Kong (perfil `web`, BM-41).** Kong escucha en `http://localhost:8088` con las rutas y los plugins del clúster, y un emisor de prueba responde como Cognito en `/dev/cognito/`. Los usuarios son los semilla de la tabla de arriba y `demo-customer-2`, otro cliente que solo existe aquí, con la contraseña `barrio-local-1`. El tenant demo es el de Compose:
 
 ```powershell
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web up -d --build --wait
@@ -100,9 +104,11 @@ El emisor vive en `deploy/compose/token-issuer`, no tiene imagen ni values, y `a
 **Sin Kong, directo a cada servicio.** Se envían las cabeceras que Kong pondría:
 
 ```powershell
-$customer = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
-$owner = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
+$customer = @{ 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
+$owner = @{ 'X-Tenant-Id' = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
 ```
+
+El cliente no lleva `X-Tenant-Id`: la tienda va en `tenantId`, en el cuerpo del pedido, y tiene que ser un UUID.
 
 Las pruebas E2E (`apps/e2e-tests`) y la prueba de carga (`infra/k6/order-dispatch-load.js`) hacen lo mismo. La validación JWT de Kong se prueba sin AWS con:
 

@@ -184,6 +184,34 @@ Rama `feat/BM-33-auth-tenant-service`: `auth-tenant-service` implementa el conte
 - **Mensajes del login:** contraseña incorrecta y usuario inexistente dan el mismo texto. Cognito informa el bloqueo por intentos como `NotAuthorizedException` ("Password attempts exceeded"), así que se distingue por el mensaje. `bm-global-admin` recibe primero el reto `SOFTWARE_TOKEN_MFA` y, si lo completara, el rechazo de la Lambda: los dos muestran que administración no entra por la web.
 - **Desarrollo local:** el perfil `web` de Docker Compose agrega Kong, con las rutas y los plugins del clúster, y un emisor de prueba (`deploy/compose/token-issuer`) con las claims y los errores de Cognito. Crea su par RSA al arrancar. No tiene imagen, ECR ni values, y `auth-tenant-service` no arranca con un endpoint alternativo si el perfil `academy` está activo. Las pruebas E2E y de carga siguen llamando a los servicios sin pasar por Kong.
 
+## Implementación (BM-57)
+
+Un cliente compra en varias tiendas, así que **`CUSTOMER` no pertenece a un tenant**. Lo que ve y hace sale de su `X-User-Id`, y la tienda va en el cuerpo del pedido (`tenantId`). `TENANT_OWNER` y `TENANT_STAFF` siguen atados al tenant de su token, que es obligatorio para ellos. Lo ajeno responde 404. Esta sección reemplaza lo que las anteriores dicen de la tienda del cliente.
+
+| Operación | `CUSTOMER` | `TENANT_OWNER` | `TENANT_STAFF` | Dueño o personal que además es `CUSTOMER` |
+|---|---|---|---|---|
+| Crear | En la tienda del cuerpo | 403 | 403 | En la tienda del cuerpo, como cliente |
+| Leer un pedido, pedir el ticket y ver el recorrido | Los propios, de cualquier tienda | Los de su tienda | Los de su tienda | Los de su tienda y los que compró en otras |
+| Listar | Los propios, de cualquier tienda | Los de su tienda | Los de su tienda | Solo los de su tienda |
+| Cancelar | El propio, en CREATED o PAID | El de su tienda, antes de IN_TRANSIT | 403 | Ver abajo |
+| Confirmar el pago | 403 | El de su tienda | 403 | Según su rol de comercio, solo en su tienda |
+| Aceptar, rechazar y marcar listo | 403 | El de su tienda | El de su tienda | Solo en su tienda; su compra en otra da 404 |
+| Cabecera `X-Tenant-Id` | Se ignora, aunque venga o esté mal formada | Obligatoria (400) | Obligatoria (400) | Obligatoria (400), también para comprar |
+
+**Con los dos roles**
+
+- **Cancelar, dueño y cliente:** en su tienda aplica la regla del comercio, aunque el pedido lo haya hecho él. En otra tienda, la del cliente.
+- **Cancelar, personal y cliente:** solo sus propias compras, con la regla del cliente, también en su tienda.
+- **Listar:** no aparecen sus compras en otras tiendas. Mezclarlas pondría en su tablero pedidos cuyas acciones dan 404. Hoy no existe ese usuario, porque la API no asigna `CUSTOMER` a quien trabaja en un comercio; se decide si algún día lo permite.
+
+**Cómo queda**
+
+- La regla de la cabecera está una sola vez para los servicios Java, en `IdentityHeaders.merchantTenant` (`libs/java/web-identity`). `tracking-service` la repite en Go y reenvía `X-Tenant-Id` a `order-query-service` solo si existe.
+- Al cancelar, el motor de despacho recibe el tenant **del pedido**, no el de quien llama.
+- Kong no cambia: ya borraba el `X-Tenant-Id` del cliente y solo lo escribe si existe la claim.
+- **Usuarios semilla:** `demo-customer` queda sin tenant. `bootstrap.sh` se lo quita si ya lo tenía, sin tocar su contraseña. Se agregan `demo-owner-vecino` y `demo-owner-cuchara`, dueños de las otras dos tiendas del catálogo, cuyos tenants siembra `auth-tenant-service` con los ids de `stores.json`. El emisor de Compose tiene los mismos usuarios y, además, `demo-customer-2`, que solo existe ahí.
+- **Hueco hasta BM-58:** `order-command-service` trata un tenant desconocido como activo, así que acepta un `tenantId` inventado. BM-58 lo cierra al consultar el catálogo.
+
 ## Alternativas consideradas
 
 - **Keycloak in-cluster:** descartada. La guía oficial de *sizing* indica ≈ 1000 MB base por pod, y no cabe con margen en los ≈ 1,4 GiB que quedan en QA. Además, como los ciclos son efímeros, habría que importar el realm con una clave de firma fija en cada ciclo para que la clave cargada en Kong siga siendo válida.
