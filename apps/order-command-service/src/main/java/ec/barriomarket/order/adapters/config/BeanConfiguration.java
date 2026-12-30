@@ -21,6 +21,7 @@ import ec.barriomarket.order.ports.in.RejectOrderUseCase;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
 import ec.barriomarket.order.ports.out.OrderCommandLog;
 import ec.barriomarket.order.ports.out.OrderRepository;
+import ec.barriomarket.order.ports.out.StoreCatalog;
 import ec.barriomarket.order.ports.out.TenantStatusQuery;
 import ec.barriomarket.order.ports.out.TenantStatusStore;
 import ec.barriomarket.order.ports.out.TripCanceller;
@@ -36,8 +37,8 @@ import java.time.Clock;
 /**
  * Wires the framework-free application services and wraps each use case in a transactional
  * decorator: the order and its outbox rows are stored atomically (READ COMMITTED + @Version).
- * The cancellation is the exception: it waits for the dispatch engine, so it opens its own short
- * transactions through {@link UnitOfWork}.
+ * The creation and the cancellation are the exceptions: they wait for the catalog and for the dispatch engine, so
+ * they open their own short transactions through {@link UnitOfWork}.
  */
 @Configuration(proxyBeanMethods = false)
 public class BeanConfiguration {
@@ -67,11 +68,10 @@ public class BeanConfiguration {
     @Bean
     CreateOrderUseCase createOrderUseCase(OrderRepository repository, DomainEventPublisher publisher,
                                           OrderCommandLog commandLog, OrderPricingPolicy pricing,
-                                          TenantStatusQuery tenantStatus, Clock clock,
-                                          TransactionTemplate useCaseTransaction) {
-        return new TransactionalCreateOrderUseCase(
-                new CreateOrderService(repository, publisher, commandLog, pricing, tenantStatus, clock),
-                useCaseTransaction);
+                                          TenantStatusQuery tenantStatus, StoreCatalog catalog, UnitOfWork unitOfWork,
+                                          Clock clock) {
+        return new CreateOrderService(repository, publisher, commandLog, pricing, tenantStatus, catalog, unitOfWork,
+                clock);
     }
 
     /** One idempotent upsert per event: no surrounding transaction needed. */

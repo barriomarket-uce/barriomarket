@@ -3,16 +3,25 @@ package ec.barriomarket.order.adapters.out.persistence;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.domain.model.Submission;
+import ec.barriomarket.order.ports.out.DuplicateSubmissionException;
 import ec.barriomarket.order.ports.out.OrderRepository;
+import ec.barriomarket.order.ports.out.PlacedOrder;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /** JPA implementation of {@link OrderRepository}; runs inside the use case transaction. */
 @Component
 public class OrderRepositoryAdapter implements OrderRepository {
+
+    /** V4__order_idempotency.sql */
+    private static final String IDEMPOTENCY_CONSTRAINT = "orders_customer_idempotency_key";
 
     private final SpringDataOrderRepository jpa;
 
@@ -28,6 +37,28 @@ public class OrderRepositoryAdapter implements OrderRepository {
     @Override
     public Optional<Order> findByIdAndCustomer(OrderId id, String customerId) {
         return jpa.findByIdAndCustomerId(id.value(), customerId).map(OrderPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public Optional<PlacedOrder> findPlaced(String customerId, UUID idempotencyKey) {
+        return jpa.findByCustomerIdAndIdempotencyKey(customerId, idempotencyKey)
+                .map(e -> new PlacedOrder(new OrderId(e.getId()), e.getRequestHash()));
+    }
+
+    @Override
+    public void place(Order order, Submission submission) {
+        OrderJpaEntity entity = OrderPersistenceMapper.newEntity(order);
+        entity.setSubmission(submission.key(), submission.requestHash());
+        try {
+            // Flush here so the constraint answers inside the use case, not at commit time
+            jpa.saveAndFlush(entity);
+        } catch (DataIntegrityViolationException e) {
+            if (e.getCause() instanceof ConstraintViolationException violation
+                    && IDEMPOTENCY_CONSTRAINT.equals(violation.getConstraintName())) {
+                throw new DuplicateSubmissionException(e);
+            }
+            throw e;
+        }
     }
 
     @Override

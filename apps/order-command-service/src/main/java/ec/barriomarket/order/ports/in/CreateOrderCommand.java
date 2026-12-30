@@ -1,19 +1,17 @@
 package ec.barriomarket.order.ports.in;
 
 import ec.barriomarket.order.domain.model.DeliveryAddress;
-import ec.barriomarket.order.domain.model.GeoPoint;
-import ec.barriomarket.order.domain.model.Money;
-import ec.barriomarket.order.domain.model.OrderLine;
+import ec.barriomarket.order.domain.model.RequestedLine;
 
 import java.util.List;
+import java.util.UUID;
 
+/** What a customer decides about an order. Everything else comes from the catalog (ADR-017). */
 public record CreateOrderCommand(
         String tenantId,
         String customerId,
-        List<OrderLine> lines,
-        Money deliveryFee,
-        Money discount,
-        GeoPoint pickup,
+        UUID idempotencyKey,
+        List<RequestedLine> lines,
         DeliveryAddress deliveryAddress) {
 
     public CreateOrderCommand {

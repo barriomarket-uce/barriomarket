@@ -58,17 +58,15 @@ class OrderFlowIT extends AbstractIntegrationTest {
                     h.set("X-User-Groups", "CUSTOMER");
                 })
                 .header("X-Correlation-Id", "corr-flow-it")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("""
                         {
                           "tenantId": "%s",
                           "lines": [
-                            {"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 2},
-                            {"productId": "SKU-2", "name": "Jugo de mora", "unitPrice": 1.25, "quantity": 1}
+                            {"productId": "SKU-1", "quantity": 2},
+                            {"productId": "SKU-2", "quantity": 1}
                           ],
-                          "deliveryFee": 1.50,
-                          "discount": 0.50,
-                          "pickup": {"lat": -0.2105, "lon": -78.4910},
                           "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "reference": "Lobby", "lat": -0.1765, "lon": -78.4790}
                         }
                         """.formatted(TENANT))
@@ -293,14 +291,12 @@ class OrderFlowIT extends AbstractIntegrationTest {
     }
 
     private static String createOrder(RestClient client, String tenant) {
-        return (String) client.post().contentType(MediaType.APPLICATION_JSON)
+        return (String) client.post().header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body("""
                         {
                           "tenantId": "%s",
-                          "lines": [{"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 1}],
-                          "deliveryFee": 1.50,
-                          "discount": 0.00,
-                          "pickup": {"lat": -0.2105, "lon": -78.4910},
+                          "lines": [{"productId": "SKU-1", "quantity": 1}],
                           "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "lat": -0.1765, "lon": -78.4790}
                         }
                         """.formatted(tenant))

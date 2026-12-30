@@ -3,16 +3,14 @@ package ec.barriomarket.order.adapters.in.rest;
 import ec.barriomarket.order.adapters.in.rest.dto.CancellationRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderResponse;
-import ec.barriomarket.order.adapters.in.rest.dto.OrderLineRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.PaymentConfirmationRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.RejectionRequest;
 import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.DeliveryAddress;
 import ec.barriomarket.order.domain.model.GeoPoint;
-import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.OrderId;
-import ec.barriomarket.order.domain.model.OrderLine;
 import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.domain.model.RequestedLine;
 import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
@@ -35,12 +33,14 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -50,6 +50,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints.
@@ -64,7 +65,10 @@ import java.util.UUID;
         content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
 public class OrderController {
 
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+
     private static final String PROBLEM_JSON = "application/problem+json";
+    private static final Pattern UUID_FORMAT = Pattern.compile(CreateOrderRequest.UUID);
 
     private final CreateOrderUseCase createOrder;
     private final ConfirmPaymentUseCase confirmPayment;
@@ -88,24 +92,46 @@ public class OrderController {
     @Operation(operationId = "createOrder", summary = "Place an order",
             description = """
                     Creates the order in CREATED and records OrderCreated (topic order-events). The store is the \
-                    tenantId of the body: a customer may buy in any of them.""")
+                    tenantId of the body: a customer may buy in any of them. The names, the prices, the delivery \
+                    fee and the pickup come from the catalog. Every rejection has a stable "code", and stores \
+                    nothing. Repeating the request with its Idempotency-Key gives the same order.""")
     @AllowedGroups(Group.CUSTOMER)
-    @ApiResponse(responseCode = "201", description = "Order created; Location points to the order")
-    @ApiResponse(responseCode = "409", description = "The store (tenantId) is suspended and receives no orders",
+    @ApiResponse(responseCode = "201", description = """
+            Order created, now or by an earlier request with the same key; Location points to the order""")
+    @ApiResponse(responseCode = "404", description = "code STORE_NOT_FOUND: the catalog has no such store",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = """
+            code STORE_CLOSED, with opensAt if the store has a next opening; PRODUCTS_UNAVAILABLE, with the SKUs in \
+            unknownProducts and soldOutProducts; or STORE_SUSPENDED""",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "422", description = """
+            code IDEMPOTENCY_KEY_REUSED: the customer has an order with this key and another content""",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = """
+            code CATALOG_UNAVAILABLE: the prices could not be confirmed and there is no order. Repeat the request \
+            after Retry-After""",
+            headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<CreateOrderResponse> create(@Parameter(hidden = true) RequestContext context,
+                                                      @Parameter(required = true, description = """
+                                                              One per order that the customer wants. Send the same \
+                                                              one to repeat a request whose answer did not arrive. \
+                                                              Two customers can use the same key.""",
+                                                              example = "5b0a4d5e-3c1f-4f57-9a55-0d8b6b8f2a10",
+                                                              schema = @Schema(type = "string", format = "uuid"))
+                                                      @RequestHeader(name = IDEMPOTENCY_KEY, required = false)
+                                                      String idempotencyKey,
                                                       @Valid @RequestBody CreateOrderRequest request) {
         // The customer is the caller (claim sub, X-User-Id): nobody places an order for someone else.
         String customerId = context.userId();
-        List<OrderLine> lines = request.lines().stream().map(OrderController::toLine).toList();
+        List<RequestedLine> lines = request.lines().stream()
+                .map(line -> new RequestedLine(line.productId(), line.quantity())).toList();
         OrderId id = createOrder.create(new CreateOrderCommand(
                 // As the other services write it
                 request.tenantId().toLowerCase(Locale.ROOT),
                 customerId,
+                toKey(idempotencyKey),
                 lines,
-                Money.of(request.deliveryFee()),
-                Money.of(request.discount()),
-                new GeoPoint(request.pickup().lat(), request.pickup().lon()),
                 new DeliveryAddress(request.deliveryAddress().street(), request.deliveryAddress().reference(),
                         new GeoPoint(request.deliveryAddress().lat(), request.deliveryAddress().lon()))));
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri().path("/{id}")
@@ -224,7 +250,14 @@ public class OrderController {
         return cancellers;
     }
 
-    private static OrderLine toLine(OrderLineRequest line) {
-        return new OrderLine(line.productId(), line.name(), Money.of(line.unitPrice()), line.quantity());
+    /** UUID.fromString also accepts shorter texts, so the format is checked first. */
+    private static UUID toKey(String header) {
+        if (header == null || header.isBlank()) {
+            throw new InvalidIdempotencyKeyException("The Idempotency-Key header is required");
+        }
+        if (!UUID_FORMAT.matcher(header).matches()) {
+            throw new InvalidIdempotencyKeyException("The Idempotency-Key header must be a UUID");
+        }
+        return UUID.fromString(header);
     }
 }

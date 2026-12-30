@@ -1,9 +1,12 @@
 package ec.barriomarket.order.domain.model;
 
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
+import ec.barriomarket.order.ports.in.CreateOrderCommand;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Builders shared by the unit tests. */
 public final class OrderFixtures {
@@ -22,6 +25,18 @@ public final class OrderFixtures {
         return List.of(
                 new OrderLine("SKU-1", "Empanada de viento", Money.of("1.50"), 4),
                 new OrderLine("SKU-2", "Colada morada", Money.of("2.25"), 2));
+    }
+
+    /** The store that sells {@link #lines()}. */
+    public static StoreOffer offer() {
+        return new StoreOffer(PICKUP, Money.of("1.00"), true, null, lines().stream().collect(Collectors.toMap(
+                OrderLine::productId, l -> new StoreOffer.Product(l.name(), l.unitPrice(), true))));
+    }
+
+    /** What a customer sends to buy {@link #lines()}, or the products of FakeCatalogServer. */
+    public static CreateOrderCommand request(String tenantId, String customerId) {
+        return new CreateOrderCommand(tenantId, customerId, UUID.randomUUID(),
+                List.of(new RequestedLine("SKU-1", 4), new RequestedLine("SKU-2", 2)), ADDRESS);
     }
 
     public static Order newOrder() {

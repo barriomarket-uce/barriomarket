@@ -12,7 +12,6 @@ import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
 import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
 import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
-import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
@@ -89,9 +88,7 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
     }
 
     private OrderId readyOrder() {
-        OrderId id = create.create(new CreateOrderCommand(tenant, OrderFixtures.CUSTOMER, OrderFixtures.lines(),
-                ec.barriomarket.order.domain.model.Money.of("1.00"), ec.barriomarket.order.domain.model.Money.ZERO,
-                OrderFixtures.PICKUP, OrderFixtures.ADDRESS));
+        OrderId id = create.create(OrderFixtures.request(tenant, OrderFixtures.CUSTOMER));
         pay.confirmPayment(new ConfirmPaymentCommand(id, tenant, "PAY-1"));
         accept.accept(new AcceptOrderCommand(id, tenant));
         ready.markReady(new MarkOrderReadyCommand(id, tenant));

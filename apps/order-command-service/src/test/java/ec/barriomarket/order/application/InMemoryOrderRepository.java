@@ -3,16 +3,24 @@ package ec.barriomarket.order.application;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.domain.model.Submission;
+import ec.barriomarket.order.ports.out.DuplicateSubmissionException;
 import ec.barriomarket.order.ports.out.OrderRepository;
+import ec.barriomarket.order.ports.out.PlacedOrder;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Fake repository that mimics optimistic locking: each save bumps the stored version. */
-final class InMemoryOrderRepository implements OrderRepository {
+class InMemoryOrderRepository implements OrderRepository {
+
+    private record Key(String customerId, UUID idempotencyKey) {
+    }
 
     private final Map<OrderId, Order.Snapshot> store = new HashMap<>();
+    private final Map<Key, PlacedOrder> placed = new HashMap<>();
     /** Runs before every save: another request that changes the order in the meantime. */
     Runnable beforeSave = () -> { };
 
@@ -28,6 +36,25 @@ final class InMemoryOrderRepository implements OrderRepository {
         return Optional.ofNullable(store.get(id))
                 .filter(s -> s.customerId().equals(customerId))
                 .map(Order::rehydrate);
+    }
+
+    @Override
+    public Optional<PlacedOrder> findPlaced(String customerId, UUID idempotencyKey) {
+        return Optional.ofNullable(placed.get(new Key(customerId, idempotencyKey)));
+    }
+
+    @Override
+    public void place(Order order, Submission submission) {
+        Key key = new Key(order.snapshot().customerId(), submission.key());
+        if (placed.containsKey(key)) {
+            throw new DuplicateSubmissionException(null);
+        }
+        placed.put(key, new PlacedOrder(order.id(), submission.requestHash()));
+        save(order);
+    }
+
+    int size() {
+        return store.size();
     }
 
     @Override

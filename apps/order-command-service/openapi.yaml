@@ -22,9 +22,21 @@ paths:
   /api/v1/orders:
     post:
       description: "Creates the order in CREATED and records OrderCreated (topic order-events).\
-        \ The store is the tenantId of the body: a customer may buy in any of them."
+        \ The store is the tenantId of the body: a customer may buy in any of them.\
+        \ The names, the prices, the delivery fee and the pickup come from the catalog.\
+        \ Every rejection has a stable \"code\", and stores nothing. Repeating the\
+        \ request with its Idempotency-Key gives the same order."
       operationId: createOrder
       parameters:
+      - description: One per order that the customer wants. Send the same one to repeat
+          a request whose answer did not arrive. Two customers can use the same key.
+        example: 5b0a4d5e-3c1f-4f57-9a55-0d8b6b8f2a10
+        in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
       - description: "Tenant (merchant) of the caller, from the claim tenant_id. Required\
           \ for TENANT_OWNER and TENANT_STAFF; ignored for a CUSTOMER, who belongs\
           \ to no tenant. Set by Kong; any value sent by the client is replaced."
@@ -70,7 +82,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateOrderResponse"
-          description: Order created; Location points to the order
+          description: "Order created, now or by an earlier request with the same\
+            \ key; Location points to the order"
         "400":
           content:
             application/problem+json:
@@ -83,12 +96,40 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: The caller is in none of the groups CUSTOMER
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "code STORE_NOT_FOUND: the catalog has no such store"
         "409":
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-          description: The store (tenantId) is suspended and receives no orders
+          description: "code STORE_CLOSED, with opensAt if the store has a next opening;\
+            \ PRODUCTS_UNAVAILABLE, with the SKUs in unknownProducts and soldOutProducts;\
+            \ or STORE_SUSPENDED"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "code IDEMPOTENCY_KEY_REUSED: the customer has an order with\
+            \ this key and another content"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "code CATALOG_UNAVAILABLE: the prices could not be confirmed\
+            \ and there is no order. Repeat the request after Retry-After"
+          headers:
+            Retry-After:
+              description: Seconds
+              schema:
+                type: integer
+              style: simple
       summary: Place an order
       tags:
       - orders
@@ -522,28 +563,18 @@ components:
       - reason
     CreateOrderRequest:
       type: object
-      description: "Checkout of a new order. total = sum(lines) + deliveryFee - discount,\
-        \ never below 0."
+      description: "Checkout of a new order. The server takes the names, the prices,\
+        \ the delivery fee and the pickup from the catalog. Any other field is ignored."
       properties:
         deliveryAddress:
           $ref: "#/components/schemas/DeliveryAddressRequest"
-        deliveryFee:
-          type: number
-          example: 1.0
-          minimum: 0.00
-        discount:
-          type: number
-          example: 0.0
-          minimum: 0.00
         lines:
           type: array
+          description: Each product in one line only
           items:
             $ref: "#/components/schemas/OrderLineRequest"
           maxItems: 100
           minItems: 0
-        pickup:
-          $ref: "#/components/schemas/GeoPointRequest"
-          description: Merchant location
         tenantId:
           type: string
           format: uuid
@@ -551,10 +582,7 @@ components:
           pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
       required:
       - deliveryAddress
-      - deliveryFee
-      - discount
       - lines
-      - pickup
       - tenantId
     CreateOrderResponse:
       type: object
@@ -597,53 +625,26 @@ components:
       - lat
       - lon
       - street
-    GeoPointRequest:
-      type: object
-      description: WGS84 coordinate
-      properties:
-        lat:
-          type: number
-          format: double
-          example: -0.2105
-          maximum: 90
-          minimum: -90
-        lon:
-          type: number
-          format: double
-          example: -78.491
-          maximum: 180
-          minimum: -180
-      required:
-      - lat
-      - lon
     OrderLineRequest:
       type: object
-      description: "One product of the order, priced at checkout"
+      description: One product of the order. Its name and its price are the ones of
+        the catalog
       properties:
-        name:
-          type: string
-          example: Empanada de viento
-          maxLength: 255
-          minLength: 0
         productId:
           type: string
-          example: SKU-EMPANADA
+          description: SKU of the product in the catalog
+          example: SKU-PAN-YUCA
           maxLength: 64
           minLength: 0
         quantity:
           type: integer
           format: int32
           example: 4
-        unitPrice:
-          type: number
-          description: "USD, 2 decimals"
-          example: 1.5
-          minimum: 0.00
+          maximum: 20
+          minimum: 1
       required:
-      - name
       - productId
       - quantity
-      - unitPrice
     PaymentConfirmationRequest:
       type: object
       properties:

@@ -1,5 +1,6 @@
 package ec.barriomarket.order.it;
 
+import ec.barriomarket.order.adapters.out.grpc.FakeCatalogServer;
 import ec.barriomarket.order.adapters.out.grpc.FakeDispatchServer;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -55,7 +56,11 @@ public abstract class AbstractIntegrationTest {
     /** Stands in for fleet-dispatch-engine: it cancels every trip unless a test says otherwise. */
     protected static final FakeDispatchServer ENGINE = new FakeDispatchServer();
 
+    /** Stands in for catalog-service: every tenant has an open store unless a test says otherwise. */
+    protected static final FakeCatalogServer CATALOG = new FakeCatalogServer();
+
     static {
+        CATALOG.start();
         ENGINE.start();
         ENGINE.warmUp(); // the tests use the deadline of production
         Startables.deepStart(POSTGRES, KAFKA, APICURIO).join();
@@ -71,6 +76,7 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.kafka.producer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
         registry.add("spring.kafka.consumer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
         registry.add("fleet.grpc.target", ENGINE::target);
+        registry.add("catalog.grpc.target", CATALOG::target);
         registry.add("outbox.relay.initial-delay-ms", () -> "0");
         // Every context shares the database: only FleetEventsConsumerIT starts this consumer
         registry.add("bm.fleet-events.auto-startup", () -> "false");

@@ -11,7 +11,6 @@ import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
 import ec.barriomarket.order.domain.model.Canceller;
-import ec.barriomarket.order.domain.model.Money;
 import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderFixtures;
 import ec.barriomarket.order.domain.model.OrderId;
@@ -21,7 +20,6 @@ import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
-import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.RecordTenantStatusCommand;
 import ec.barriomarket.order.ports.in.RejectOrderCommand;
@@ -32,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 
 import static ec.barriomarket.order.domain.model.OrderFixtures.NOW;
 import static ec.barriomarket.order.domain.model.OrderFixtures.TENANT;
@@ -61,7 +60,7 @@ class OrderApplicationServicesTest {
         commandLog = new RecordingCommandLog();
         tenantStatus = new InMemoryTenantStatus();
         create = new CreateOrderService(repository, publisher, commandLog, new OrderPricingPolicy(), tenantStatus,
-                clock);
+                (tenant, skus) -> Optional.of(OrderFixtures.offer()), new RecordingUnitOfWork(), clock);
         pay = new ConfirmPaymentService(repository, publisher, commandLog, clock);
         accept = new AcceptOrderService(repository, publisher, commandLog, clock);
         reject = new RejectOrderService(repository, publisher, commandLog, clock);
@@ -72,8 +71,7 @@ class OrderApplicationServicesTest {
     }
 
     private OrderId createOrder() {
-        return create.create(new CreateOrderCommand(TENANT, OrderFixtures.CUSTOMER, OrderFixtures.lines(),
-                Money.of("1.00"), Money.ZERO, OrderFixtures.PICKUP, OrderFixtures.ADDRESS));
+        return create.create(OrderFixtures.request(TENANT, OrderFixtures.CUSTOMER));
     }
 
     @Test

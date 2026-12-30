@@ -4,6 +4,7 @@ import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
+import ec.barriomarket.order.domain.model.Submission;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
 import ec.barriomarket.order.ports.out.OrderCommandApplied;
 import ec.barriomarket.order.ports.out.OrderCommandLog;
@@ -37,9 +38,19 @@ final class OrderChangeHandler {
         storeAndPublish(command, previous, order);
     }
 
-    /** Stores a new or changed order, publishes its events and logs the command. */
+    /** Stores a changed order, publishes its events and logs the command. */
     void storeAndPublish(String command, OrderStatus previous, Order order) {
         repository.save(order);
+        publish(command, previous, order);
+    }
+
+    /** The same for a new order. */
+    void placeAndPublish(String command, Order order, Submission submission) {
+        repository.place(order, submission);
+        publish(command, null, order);
+    }
+
+    private void publish(String command, OrderStatus previous, Order order) {
         order.pullEvents().forEach(publisher::publish);
         commandLog.commandApplied(new OrderCommandApplied(command, order.id(), order.tenantId(), previous,
                 order.status(), order.nextVersion()));

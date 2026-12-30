@@ -115,15 +115,10 @@ class RecordTripProgressServiceTest {
     @Test
     void aVersionConflictIsAnErrorSoTheEventIsRetried() {
         Order order = OrderFixtures.storedOrder(OrderStatus.ASSIGNED, 0);
-        RecordTripProgressService conflicting = service(new OrderRepository() {
+        RecordTripProgressService conflicting = service(new InMemoryOrderRepository() {
             @Override
             public Optional<Order> findByIdAndTenant(OrderId id, String tenantId) {
                 return Optional.of(order);
-            }
-
-            @Override
-            public Optional<Order> findByIdAndCustomer(OrderId id, String customerId) {
-                throw new AssertionError("the trip events look for the order by tenant");
             }
 
             @Override
