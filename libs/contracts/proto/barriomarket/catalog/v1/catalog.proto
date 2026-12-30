@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package barriomarket.catalog.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "CatalogProto";
+option java_package = "ec.barriomarket.contracts.catalog.v1";
+
+// Published catalog, for the services that price an order (ADR-017). Internal: it is not behind Kong.
+service CatalogService {
+  // Reads a store and some of its products, all from the same copy of the catalog.
+  //   INVALID_ARGUMENT  tenant_id is not a lower case UUID, there is no SKU or more than 100, or one of
+  //                     them is empty or longer than 64 characters
+  //   NOT_FOUND         the tenant has no published store
+  //   UNAVAILABLE       Strapi does not answer and there is no saved copy; try again
+  rpc GetStoreProducts(GetStoreProductsRequest) returns (GetStoreProductsResponse);
+}
+
+message GetStoreProductsRequest {
+  string tenant_id = 1;
+  // From 1 to 100. A repeated SKU counts once.
+  repeated string skus = 2;
+}
+
+message GetStoreProductsResponse {
+  Store store = 1;
+  // In the order of the request. Sold out products are here too, with available = false.
+  repeated Product products = 2;
+  // The SKUs that this store does not have, also when another store has them.
+  repeated string unknown_skus = 3;
+}
+
+message Store {
+  string tenant_id = 1;
+  string slug = 2;
+  string name = 3;
+  GeoPoint location = 4;
+  // USD with 2 decimals, e.g. "0.90".
+  string delivery_fee = 5;
+  // At the time of the answer.
+  bool open = 6;
+  // Next opening. Not set when the store is open or has no opening hours.
+  google.protobuf.Timestamp opens_at = 7;
+}
+
+message Product {
+  string sku = 1;
+  string name = 2;
+  // USD with 2 decimals, e.g. "4.50".
+  string price = 3;
+  bool available = 4;
+}
+
+message GeoPoint {
+  double latitude = 1;
+  double longitude = 2;
+}

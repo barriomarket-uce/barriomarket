@@ -14,7 +14,7 @@ The system is made up of 13 services organized by Bounded Context (DDD), with he
 |---|---|
 | Java 21 + Spring Boot | `auth-tenant-service`, `order-command-service`, `order-query-service`, `payment-service`*, `inventory-service`* |
 | Go 1.27 | `fleet-dispatch-engine`, `tracking-service` |
-| Node 22 + TypeScript | `catalog-service`* (with Strapi) |
+| Node 22 + TypeScript | `catalog-service` (with Strapi) |
 | Python 3.12 | `notification-service`*, `reporting-service`* (GraphQL), `ai-vision-service`* |
 | Off the shelf | Kong (API gateway), `n8n-orchestrator`* |
 

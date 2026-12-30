@@ -1,0 +1,79 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "catalog-service",
+  "projectType": "application",
+  "sourceRoot": "apps/catalog-service/src",
+  "tags": ["scope:catalog", "type:app", "lang:ts"],
+  "namedInputs": {
+    "noticeContract": ["{workspaceRoot}/libs/contracts/http/**/*"]
+  },
+  "targets": {
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default"],
+      "options": { "cwd": "{projectRoot}", "command": "tsc -p tsconfig.json" }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "default",
+        "protoContracts",
+        "{workspaceRoot}/eslint.config.mjs",
+        "{workspaceRoot}/.spectral.yaml",
+        { "externalDependencies": ["@stoplight/spectral-cli", "@bufbuild/buf", "ts-proto"] }
+      ],
+      "options": {
+        "cwd": "{projectRoot}",
+        "parallel": false,
+        "commands": [
+          "eslint . --max-warnings 0",
+          "node scripts/generate.mjs --check",
+          "spectral lint openapi.yaml --ruleset ../../.spectral.yaml --fail-severity hint"
+        ]
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["typecheck"],
+      "inputs": ["default", "noticeContract"],
+      "outputs": ["{projectRoot}/coverage"],
+      "options": { "cwd": "{projectRoot}", "command": "vitest run --coverage" }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["production"],
+      "outputs": ["{projectRoot}/dist"],
+      "options": { "cwd": "{projectRoot}", "command": "tsc -p tsconfig.build.json" }
+    },
+    "integration-test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["test"],
+      "inputs": ["default"],
+      "options": { "cwd": "{projectRoot}", "command": "vitest run --config vitest.integration.config.ts" }
+    },
+    "generate": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "cwd": "{projectRoot}", "command": "node scripts/generate.mjs" }
+    },
+    "docker-build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --load -f apps/catalog-service/Dockerfile -t barriomarket/catalog-service:local ."
+      }
+    },
+    "docker-push": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "docker buildx build --platform linux/amd64,linux/arm64 -f apps/catalog-service/Dockerfile -t ${ECR_REGISTRY}/barriomarket/catalog-service:${IMAGE_TAG} --push ."
+      }
+    }
+  }
+}

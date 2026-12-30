@@ -11,6 +11,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/
 COPY apps/e2e-tests/package.json apps/e2e-tests/
+COPY apps/catalog-service/package.json apps/catalog-service/
 # No install scripts: the one of the root is husky, and the dependencies of this app need none
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --ignore-scripts --no-audit --no-fund --workspace apps/web --include-workspace-root=false
@@ -21,6 +22,7 @@ COPY apps/auth-tenant-service/openapi.yaml apps/auth-tenant-service/
 COPY apps/order-command-service/openapi.yaml apps/order-command-service/
 COPY apps/order-query-service/openapi.yaml apps/order-query-service/
 COPY apps/tracking-service/openapi.yaml apps/tracking-service/
+COPY apps/catalog-service/openapi.yaml apps/catalog-service/
 RUN cd apps/web && npx --no-install next build && node scripts/build-api-docs.mjs && node scripts/check-build.mjs \
     && node scripts/csp-hashes.mjs out /csp-hashes.conf
 
