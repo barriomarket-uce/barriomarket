@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "StockConfirmed",
+  "namespace": "ec.barriomarket.inventory.events.v1",
+  "doc": "The units of a paid order left the store. Published on inventory-events.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Tenant id (UUID); also the Kafka record key"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}}
+  ]
+}

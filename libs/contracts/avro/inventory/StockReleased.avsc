@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "StockReleased",
+  "namespace": "ec.barriomarket.inventory.events.v1",
+  "doc": "The units of an order went back to the stock of the store. Published on inventory-events.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Unique event id (UUID); consumers deduplicate on it"},
+    {"name": "orderId", "type": "string", "doc": "Order id (UUID)"},
+    {"name": "tenantId", "type": "string", "doc": "Tenant id (UUID); also the Kafka record key"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "reason", "type": "string", "doc": "RELEASED (the order was cancelled or rejected) or EXPIRED (it was not confirmed in time)"}
+  ]
+}
