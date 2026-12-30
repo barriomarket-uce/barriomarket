@@ -21,6 +21,7 @@ COPY apps/web/ apps/web/
 COPY apps/auth-tenant-service/openapi.yaml apps/auth-tenant-service/
 COPY apps/order-command-service/openapi.yaml apps/order-command-service/
 COPY apps/order-query-service/openapi.yaml apps/order-query-service/
+COPY apps/payment-service/openapi.yaml apps/payment-service/
 COPY apps/tracking-service/openapi.yaml apps/tracking-service/
 COPY apps/catalog-service/openapi.yaml apps/catalog-service/
 COPY apps/inventory-service/openapi.yaml apps/inventory-service/

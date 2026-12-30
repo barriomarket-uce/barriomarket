@@ -34,6 +34,7 @@
         "{workspaceRoot}/apps/inventory-service/openapi.yaml",
         "{workspaceRoot}/apps/order-command-service/openapi.yaml",
         "{workspaceRoot}/apps/order-query-service/openapi.yaml",
+        "{workspaceRoot}/apps/payment-service/openapi.yaml",
         "{workspaceRoot}/apps/tracking-service/openapi.yaml"
       ],
       "outputs": ["{projectRoot}/out"],

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the six services with an
+# OWASP ZAP API scan of the public gateway (REQ-05, BM-35): the OpenAPI of the seven services with an
 # API behind Kong (order-command-service, order-query-service, auth-tenant-service,
-# tracking-service, catalog-service and inventory-service), scanned with the official ZAP image pinned by version and digest.
+# tracking-service, catalog-service, inventory-service and payment-service), scanned with the official ZAP
+# image pinned by version and digest.
 #   - Left out: the WebSocket of tracking-service (/ws/v1/tracking). OpenAPI does not describe it and
 #     zap-api-scan.py does not test the messages of a WebSocket. The report says so.
 #   - Target: the NLB with --profile full, a kubectl port-forward to Kong with --profile
@@ -16,6 +17,9 @@
 #   - Catalog: catalog-service is scanned with a store, a product and a photo of the demonstration data.
 #   - Stock: inventory-service is scanned with a SKU that no store sells, so the scan never changes the stock of
 #     a real product. It leaves that row, and the ones of the values that ZAP tries, in the store of the user.
+#   - Payments: payment-service is scanned as demo-customer (another seed user would only get 403) with a DELIVERED
+#     order of that customer. It was paid without this service, so every payment answers 409 and nothing is charged.
+#     One payment is tried first, and without that 409 nothing is scanned (infra/zap/payment-check.mjs).
 #   - Rules: infra/zap/rules.tsv (a false positive is IGNOREd there with its justification).
 #   - Result: HTML and JSON reports per API in ~/.bm-academy/zap/<timestamp>/ (outside the
 #     repository); zap-report.mjs fails if any High alert lacks a justified IGNORE.
@@ -31,7 +35,9 @@ RULES="${ROOT}/infra/zap/rules.tsv"
 
 PROFILE="integration"
 SEED_USER="demo-owner"
-APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service,catalog-service,inventory-service"
+# Pays, so it is the one of the scan of payment-service
+CUSTOMER_USER="demo-customer"
+APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service,catalog-service,inventory-service,payment-service"
 # The ones that get the id of a delivered order
 ORDER_APIS="order-command-service,order-query-service,tracking-service"
 
@@ -56,7 +62,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,24p' "$0"
+      sed -n '2,28p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -107,11 +113,13 @@ TARGET_HOST="${TARGET_HOST%%:*}"
 persistent_init
 CLIENT_ID="$(persistent_output bm_api_client_id)"
 [[ -n "$CLIENT_ID" ]] || fail "Output bm_api_client_id of the persistent stack not found."
-SEED_PASSWORD="$(seed_store_get "$SEED_USER")"
-[[ -n "$SEED_PASSWORD" ]] || fail "Password of ${SEED_USER} not found."
-# shellcheck disable=SC2016 # JavaScript template literals, expanded by node
-ZAP_AUTH_HEADER_VALUE="Bearer $(
-  COGNITO_REGION="$REGION" COGNITO_CLIENT_ID="$CLIENT_ID" SEED_USER="$SEED_USER" SEED_PASSWORD="$SEED_PASSWORD" node -e '
+# token_of <seed user>: prints its access token
+token_of() {
+  local user="$1" password
+  password="$(seed_store_get "$user")"
+  [[ -n "$password" ]] || fail "Password of ${user} not found."
+  # shellcheck disable=SC2016 # JavaScript template literals, expanded by node
+  COGNITO_REGION="$REGION" COGNITO_CLIENT_ID="$CLIENT_ID" SEED_USER="$user" SEED_PASSWORD="$password" node -e '
     const { COGNITO_REGION: region, COGNITO_CLIENT_ID: clientId, SEED_USER: user, SEED_PASSWORD: password } = process.env;
     fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
       method: "POST",
@@ -122,13 +130,15 @@ ZAP_AUTH_HEADER_VALUE="Bearer $(
       if (!token) { console.error(`InitiateAuth for ${user} returned ${r.status}`); process.exit(1); }
       process.stdout.write(token);
     });'
-)"
-unset SEED_PASSWORD
+}
+IFS=',' read -r -a SELECTED <<<"$APIS"
+CUSTOMER_TOKEN=""
+[[ ",${APIS}," != *",payment-service,"* ]] || CUSTOMER_TOKEN="Bearer $(token_of "$CUSTOMER_USER")"
+ZAP_AUTH_HEADER_VALUE="Bearer $(token_of "$SEED_USER")"
 export ZAP_AUTH_HEADER_VALUE ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_SITE="$TARGET_HOST"
 log "Target ${TARGET} as ${SEED_USER}; reports in ${WORK}"
 
 # --- Delivered order ------------------------------------------------------------------------
-IFS=',' read -r -a SELECTED <<<"$APIS"
 uses_order() { [[ ",${ORDER_APIS}," == *",$1,"* ]]; }
 ORDER_ID=""
 ORDER_VERSION=""
@@ -143,6 +153,20 @@ for api in "${SELECTED[@]}"; do
   log "Order ${ORDER_ID}: DELIVERED, version ${ORDER_VERSION}"
   break
 done
+
+# The one of the customer is looked for with their token, so it belongs to them
+PAID_ORDER_ID=""
+if [[ -n "$CUSTOMER_TOKEN" ]]; then
+  status=0
+  order="$(ZAP_AUTH_HEADER_VALUE="$CUSTOMER_TOKEN" node "${ROOT}/infra/zap/delivered-order.mjs" find "$GATEWAY")" || status=$?
+  [[ "$status" -ne 3 ]] ||
+    fail "${CUSTOMER_USER} has no DELIVERED order, and nothing was scanned. Run first: bash scripts/academy/tracking-latency.sh --profile ${PROFILE}"
+  [[ "$status" -eq 0 ]] || fail "Could not look for a DELIVERED order of ${CUSTOMER_USER}; nothing was scanned."
+  read -r PAID_ORDER_ID _ <<<"$order"
+  ZAP_AUTH_HEADER_VALUE="$CUSTOMER_TOKEN" node "${ROOT}/infra/zap/payment-check.mjs" "$GATEWAY" "$PAID_ORDER_ID" ||
+    fail "The order ${PAID_ORDER_ID} cannot be used to scan payment-service; nothing was scanned."
+  log "Order ${PAID_ORDER_ID} of ${CUSTOMER_USER}: already paid, a payment answers 409"
+fi
 
 # --- Scan ------------------------------------------------------------------------------------
 cp "$RULES" "${WORK}/rules.tsv"
@@ -166,12 +190,17 @@ for api in "${SELECTED[@]}"; do
     copy_args+=("file=${photo}")
   fi
   if [[ "$api" == "inventory-service" ]]; then copy_args+=("sku=SKU-ZAP"); fi
+  token="$ZAP_AUTH_HEADER_VALUE"
+  if [[ "$api" == "payment-service" ]]; then
+    token="$CUSTOMER_TOKEN"
+    copy_args+=("orderId=${PAID_ORDER_ID}" "body.orderId=${PAID_ORDER_ID}")
+  fi
   node "${ROOT}/infra/zap/openapi-copy.mjs" "${copy_args[@]}"
   log "Scanning ${api} ..."
   status=0
   # -I: warnings do not change the exit code (zap-report.mjs decides); 2 threads per host stay
   # below the 100 requests/s per IP of bm-rate-limit.
-  MSYS_NO_PATHCONV=1 docker run --rm -v "${mount_dir}:/zap/wrk:rw" \
+  ZAP_AUTH_HEADER_VALUE="$token" MSYS_NO_PATHCONV=1 docker run --rm -v "${mount_dir}:/zap/wrk:rw" \
     "${add_host[@]}" \
     -e ZAP_AUTH_HEADER_VALUE -e ZAP_AUTH_HEADER -e ZAP_AUTH_HEADER_SITE \
     "$ZAP_IMAGE" zap-api-scan.py -t "/zap/wrk/${api}.yaml" -f openapi -c rules.tsv -I -s \

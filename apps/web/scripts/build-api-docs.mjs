@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Services with an openapi.yaml. Also in the inputs of web:build (project.json) and in the Dockerfile. */
-export const SERVICES = ['auth-tenant-service', 'catalog-service', 'inventory-service', 'order-command-service', 'order-query-service', 'tracking-service'];
+export const SERVICES = ['auth-tenant-service', 'catalog-service', 'inventory-service', 'order-command-service', 'order-query-service', 'payment-service', 'tracking-service'];
 const FROM_SWAGGER_UI = [
   'swagger-ui.css',
   'swagger-ui-bundle.js',

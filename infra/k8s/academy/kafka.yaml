@@ -138,3 +138,15 @@ metadata:
 spec:
   partitions: 6
   replicas: 1
+---
+# PaymentCaptured and PaymentRefunded from payment-service (key tenantId)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: payment-events
+  namespace: bm-messaging
+  labels:
+    strimzi.io/cluster: bm-kafka
+spec:
+  partitions: 6
+  replicas: 1

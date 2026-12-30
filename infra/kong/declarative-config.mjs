@@ -26,6 +26,7 @@ export const ROUTES = [
   { service: 'catalog-service', path: '/api/v1/stores', pathType: 'Prefix', methods: ['GET', 'OPTIONS'], ...withToken },
   { service: 'catalog-service', path: '/api/v1/products', pathType: 'Prefix', methods: ['GET', 'OPTIONS'], ...withToken },
   { service: 'inventory-service', path: '/api/v1/inventory', pathType: 'Prefix', methods: ['GET', 'PUT', 'OPTIONS'], ...withToken },
+  { service: 'payment-service', path: '/api/v1/payments', pathType: 'Prefix', methods: ['GET', 'POST', 'OPTIONS'], ...withToken },
   // An img element does not send the token. The limit of the web: a menu is one file per product
   { service: 'catalog-service', path: '/api/v1/catalog/photos', pathType: 'Prefix', methods: ['GET'], ...withoutToken, plugins: [stripIdentity, webRateLimit, securityHeaders] },
   // Without methods, or it would win over the API routes that list none. Its own limit: a page is many files (ADR-010)

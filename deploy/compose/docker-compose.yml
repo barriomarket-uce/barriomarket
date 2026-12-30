@@ -8,8 +8,8 @@
 # Ports on the host: 5432 PostGIS, 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
 # 8000 DynamoDB Local, 8081 order-command-service, 8082 fleet-dispatch-engine, 8083 auth-tenant-service,
 # 8084 order-query-service, 8086 tracking-service, 8087 catalog-service (9091 gRPC), 8088 Kong (web profile: web
-# app, API and sign-in), 8089 inventory-service (9092 gRPC), 1338 catalog-cms (only from this computer:
-# http://localhost:1338/admin; CATALOG_CMS_PORT changes it).
+# app, API and sign-in), 8089 inventory-service (9092 gRPC), 8090 payment-service, 1338
+# catalog-cms (only from this computer: http://localhost:1338/admin; CATALOG_CMS_PORT changes it).
 # RabbitMQ and Mailpit are added with their first consumer.
 name: barriomarket
 
@@ -80,7 +80,8 @@ services:
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic fleet-events --partitions 6 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic tenant-events --partitions 3 --replication-factor 1 --config retention.ms=-1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic inventory-events --partitions 6 --replication-factor 1
-        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events,tenant-events,inventory-events
+        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic payment-events --partitions 6 --replication-factor 1
+        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events,tenant-events,inventory-events,payment-events
     healthcheck:
       disable: true
 
@@ -299,6 +300,36 @@ services:
       SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
       # The demo tenant of auth-tenant-service, whose stock Flyway seeds
       DEMO_TENANT_ID: ${DEMO_TENANT_ID:-0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90}
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      apicurio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+
+  # Charges the orders of the customers with a simulated gateway, and refunds the closed ones (behind Kong)
+  payment-service:
+    profiles: [apps]
+    build:
+      context: ../..
+      dockerfile: apps/payment-service/Dockerfile
+    image: barriomarket/payment-service:local
+    restart: unless-stopped
+    mem_limit: 512m
+    ports: ["8090:8080"]
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: barriomarket
+      DB_USER: svc_payment
+      DB_PASSWORD: dev_payment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
     depends_on:
       postgres: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
