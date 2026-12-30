@@ -1,0 +1,84 @@
+.screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  /* The bar of the cart never covers the last store */
+  padding-bottom: 76px;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 20px 20px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.store {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+.store:hover {
+  box-shadow: var(--shadow-2);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 700;
+}
+
+.data {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* Only the logo is faded: the text must still be readable */
+.closed .logo {
+  opacity: 0.5;
+}
+
+.closed .name {
+  color: var(--text-secondary);
+}
+
+.logo {
+  display: flex;
+}
+
+@media (min-width: 1024px) {
+  .screen {
+    max-width: 1336px;
+    margin: 0 auto;
+    padding: 24px 8px 96px;
+  }
+
+  .list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+}

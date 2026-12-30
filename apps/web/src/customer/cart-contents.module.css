@@ -80,3 +80,15 @@
 .final dt {
   color: inherit;
 }
+
+/* Not with opacity: the text must still be readable */
+.unavailable {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.problem {
+  color: var(--feedback-danger);
+  font-size: 13px;
+  font-weight: 700;
+}

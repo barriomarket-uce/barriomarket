@@ -1,4 +1,5 @@
-import type { GeoPoint } from '../shop/catalog';
+import { parseUuid } from '../api/uuid';
+import type { GeoPoint } from '../map/geo';
 import { type Cents, parseAmount } from '../shop/money';
 
 export interface OrderLine {
@@ -25,6 +26,8 @@ export type Moment = (typeof MOMENTS)[number];
 /** Order of order-query-service. */
 export interface Order {
   id: string;
+  /** Its store. Missing if the answer has none that can be read: the order is shown all the same */
+  tenantId?: string;
   /** Any text: a status that this version does not know must not break a screen */
   status: string;
   version: number;
@@ -47,11 +50,9 @@ export class InvalidOrderError extends Error {
   override name = 'InvalidOrderError';
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** Order id from the address bar, or undefined when it cannot be one. */
 export function parseOrderId(text: string | null): string | undefined {
-  return text && UUID.test(text) ? text.toLowerCase() : undefined;
+  return parseUuid(text);
 }
 
 /** What people read and say: the first 8 characters. */
@@ -86,6 +87,7 @@ export function parseOrder(value: unknown): Order {
   try {
     return {
       id,
+      tenantId: parseUuid(raw['tenantId']),
       status,
       version: raw['orderVersion'],
       lines: (raw['lines'] as Record<string, unknown>[]).map((line) => ({

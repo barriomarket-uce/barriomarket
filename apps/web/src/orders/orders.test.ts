@@ -3,8 +3,9 @@ import { InvalidOrderError, type Order, parseOrder, parseOrderId, shortNumber } 
 import { mergeOrders, OrderList } from './order-list';
 import { deliveryStep, isCancellableByCustomer, preparationText, statusView } from './order-status';
 import { OrdersApi } from './orders-api';
+import { aMenu, COFFEE, storeJson, YUCA } from '../shop/testing';
 import { reorder } from './reorder';
-import { anOrder, HOME_POINT, ORDER_ID, orderJson, STORE_POINT } from './testing';
+import { anOrder, HOME_POINT, ORDER_ID, orderJson, STORE_POINT, TENANT_ID } from './testing';
 
 describe('order', () => {
   test('is read from the answer of the API', () => {
@@ -73,7 +74,6 @@ describe('status map', () => {
 });
 
 describe('API', () => {
-  const TENANT = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90';
   const answering = (response: () => Response) => {
     const request = vi.fn<(path: string, init?: { body?: string }) => Promise<Response>>(async () => response());
     return { request, api: new OrdersApi({ request }) };
@@ -83,11 +83,11 @@ describe('API', () => {
     const { request, api } = answering(() => Response.json({ orderId: ORDER_ID, status: 'CREATED' }, { status: 201 }));
     const point = { lat: -0.18, lon: -78.47 };
     const lines = [{ productId: 'SKU-A', quantity: 3 }];
-    expect(await api.create(TENANT, { lines, street: 'Calle', reference: '', dropoff: point }, 'key-1')).toBe(ORDER_ID);
+    expect(await api.create({ tenantId: TENANT_ID, lines, street: 'Calle', reference: '', dropoff: point }, 'key-1')).toBe(ORDER_ID);
     expect(request.mock.calls[0]?.[1]).toMatchObject({ headers: { 'Idempotency-Key': 'key-1', 'Content-Type': 'application/json' } });
     // Neither a price nor a place: the server takes them from the catalog
     expect(JSON.parse(request.mock.calls[0]?.[1]?.body ?? '')).toEqual({
-      tenantId: TENANT,
+      tenantId: TENANT_ID,
       lines: [{ productId: 'SKU-A', quantity: 3 }],
       deliveryAddress: { street: 'Calle', ...point },
     });
@@ -96,7 +96,7 @@ describe('API', () => {
   test('an order whose answer cannot be read exists all the same', async () => {
     const { api } = answering(() => new Response('<html>', { status: 201 }));
     const point = { lat: 0, lon: 0 };
-    expect(await api.create(TENANT, { lines: [], street: '', reference: '', dropoff: point }, 'key-1')).toBeUndefined();
+    expect(await api.create({ tenantId: TENANT_ID, lines: [], street: '', reference: '', dropoff: point }, 'key-1')).toBeUndefined();
   });
 
   test('gives the cursor back as it came', async () => {
@@ -185,11 +185,18 @@ describe('list', () => {
   });
 });
 
-test('repeating an order takes what is still sold', () => {
+test('an order without a store that can be read is an order all the same', () => {
+  expect(parseOrder(orderJson({ tenantId: TENANT_ID.toUpperCase() })).tenantId).toBe(TENANT_ID);
+  for (const tenantId of [null, undefined, 'la-espiga', 7]) expect(parseOrder(orderJson({ tenantId })).tenantId).toBeUndefined();
+});
+
+test('repeating an order takes what the store can sell now', () => {
   const line = { productId: 'SKU-CAFE', name: 'Café pasado', quantity: 30, unitPrice: 90 };
   const gone = { productId: 'SKU-OLD', name: 'Pan de ayer', quantity: 1, unitPrice: 10 };
-  expect(reorder(anOrder({ lines: [line, gone, gone] }))).toEqual({
+  const soldOut = { productId: 'SKU-PAN-YUCA', name: 'Pan de yuca', quantity: 1, unitPrice: 35 };
+  const menu = aMenu(storeJson(), [COFFEE, { ...YUCA, available: false }]);
+  expect(reorder(anOrder({ lines: [line, gone, soldOut, gone] }), menu)).toEqual({
     lines: [{ productId: 'SKU-CAFE', quantity: 20 }],
-    missing: ['Pan de ayer'],
+    missing: ['Pan de ayer', 'Pan de yuca'],
   });
 });

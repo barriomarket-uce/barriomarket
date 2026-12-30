@@ -1,52 +1,65 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Order } from '../orders/order';
 import { reorder } from '../orders/reorder';
+import { findStore } from '../shop/catalog-reader';
 import { Button } from '../ui/button';
-import dialog from '../ui/dialog.module.css';
-import { Modal } from '../ui/modal';
+import { closedText } from '../ui/store-state';
 import { useCustomer } from './customer';
 import { CART_PATH } from './paths';
 
-/** Fills the cart with the products of an order that are still sold, and asks before replacing another cart. */
+const NO_ANSWER = 'No pudimos consultar la tienda. Vuelve a intentar.';
+const NO_STORE = 'La tienda de este pedido ya no está disponible.';
+
+/** Fills the cart with the products of an order that its store can sell now. If something fails, the cart stays as it is. */
 export function RepeatButton({ order, small = false }: { order: Order; small?: boolean }) {
   const router = useRouter();
-  const { cart, showToast, setCartNotice } = useCustomer();
-  const [asking, setAsking] = useState(false);
+  const { catalog, repeatInCart, showToast, setCartNotice } = useCustomer();
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  function fill() {
-    const { lines, missing } = reorder(order);
-    cart.replace(lines);
-    setCartNotice(missing.length > 0 ? `Ya no está en el catálogo: ${missing.join(', ')}.` : undefined);
-    router.push(CART_PATH);
+  /** Gives what to say when it cannot be repeated */
+  async function repeat(): Promise<string | undefined> {
+    // The order has the tenant of the store, and its menu is read by the slug
+    const stores = await catalog.readStores();
+    const found = findStore(catalog.getState(), order.tenantId);
+    if (found.status !== 'known') return stores.status === 'ready' ? NO_STORE : NO_ANSWER;
+    const menu = await catalog.readMenu(found.store.slug);
+    if (menu.status === 'missing') return NO_STORE;
+    // A copy that could not be renewed does not say what there is now
+    if (menu.status !== 'ready' || menu.stale) return NO_ANSWER;
+    const { store } = menu.value;
+    if (!store.open) return closedText(store, new Date());
+    const { lines, missing } = reorder(order, menu.value);
+    if (lines.length === 0) return 'La tienda ya no tiene estos productos.';
+    // The user went to another screen meanwhile
+    if (!mounted.current) return undefined;
+    repeatInCart(store, lines, () => {
+      setCartNotice(missing.length > 0 ? `La tienda no tiene ahora: ${missing.join(', ')}.` : undefined);
+      router.push(CART_PATH);
+    });
+    return undefined;
   }
 
-  function repeat() {
-    if (reorder(order).lines.length === 0) showToast({ text: 'Estos productos ya no están en el catálogo' });
-    else if (cart.getState().length > 0) setAsking(true);
-    else fill();
+  async function onClick() {
+    setBusy(true);
+    const problem = await repeat();
+    if (!mounted.current) return;
+    setBusy(false);
+    if (problem) showToast({ text: problem });
   }
 
   return (
-    <>
-      <Button size="md" tone={small ? 'neutral' : 'primary'} wide={!small} onClick={repeat}>
-        {small ? 'Repetir' : 'Repetir pedido'}
-      </Button>
-      {asking && (
-        <Modal variant="dialog" title="¿Reemplazar tu carrito?" onClose={() => setAsking(false)}>
-          <p className={dialog.text}>Tu carrito ya tiene productos. Si repites este pedido, los reemplazaremos.</p>
-          <div className={dialog.actions}>
-            <Button size="md" tone="neutral" wide onClick={() => setAsking(false)}>
-              Volver
-            </Button>
-            <Button size="md" wide onClick={fill}>
-              Reemplazar
-            </Button>
-          </div>
-        </Modal>
-      )}
-    </>
+    <Button size="md" tone={small ? 'neutral' : 'primary'} wide={!small} busy={busy} onClick={() => void onClick()}>
+      {small ? 'Repetir' : 'Repetir pedido'}
+    </Button>
   );
 }

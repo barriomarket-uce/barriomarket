@@ -92,6 +92,7 @@
 
 /* At least 44 px to touch, although it looks like text */
 .link {
+  flex: none;
   min-height: var(--size-touch-min);
   padding: 0 12px;
   border: 0;

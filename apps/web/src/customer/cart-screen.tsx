@@ -1,36 +1,32 @@
 'use client';
 
-import { STORE } from '../shop/catalog';
-import { formatMoney } from '../shop/money';
 import { ButtonLink } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { TopBar } from '../ui/top-bar';
-import { CartContents, EmptyCartButton, useCartSummary } from './cart-contents';
+import { CartContents, EmptyCartButton, PayLink } from './cart-contents';
 import page from './page.module.css';
-import { CHECKOUT_PATH, SHOP_PATH } from './paths';
+import { STORES_PATH, storePath } from './paths';
+import { useCartView } from './use-cart-view';
 
-/** CUS-08. */
+/** CUS-08. Opening it reads the prices again. */
 export function CartScreen() {
-  const { items, subtotal } = useCartSummary();
-  const isEmpty = items.length === 0;
+  const view = useCartView({ revalidate: true });
   return (
     <main className={page.screen}>
-      <TopBar title="Tu carrito" back={SHOP_PATH}>
-        {!isEmpty && <EmptyCartButton />}
+      <TopBar title="Tu carrito" back={view.slug ? storePath(view.slug) : STORES_PATH}>
+        {view.status !== 'empty' && <EmptyCartButton />}
       </TopBar>
-      {isEmpty ? (
+      {view.status === 'empty' ? (
         <EmptyState icon="bag" title="Tu carrito está vacío">
-          <ButtonLink href={SHOP_PATH}>Ir a la tienda</ButtonLink>
+          <ButtonLink href={STORES_PATH}>Explorar tiendas</ButtonLink>
         </EmptyState>
       ) : (
         <>
           <div className={page.body}>
-            <CartContents />
+            <CartContents view={view} />
           </div>
           <div className={page.foot}>
-            <ButtonLink href={CHECKOUT_PATH} wide>
-              Ir a pagar · {formatMoney(subtotal + STORE.deliveryFee)}
-            </ButtonLink>
+            <PayLink view={view} />
           </div>
         </>
       )}

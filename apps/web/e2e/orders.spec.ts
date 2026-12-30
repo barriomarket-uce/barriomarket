@@ -1,4 +1,4 @@
-import { asStore, cancelButton, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder } from './customer';
+import { asStore, cancelButton, findInOrders, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder } from './customer';
 import { expect, test } from './fixtures';
 
 test('the store confirms the payment and accepts, and the screen changes by itself', async ({ page }) => {
@@ -23,8 +23,8 @@ test('a customer cancels an order and finds it in "Anteriores"', async ({ page }
   await dialog.getByRole('button', { name: 'Cancelar pedido' }).click();
   await expect(page.getByText('Pedido cancelado: Me equivoqué')).toBeVisible(NEXT_READ);
   await page.getByRole('link', { name: 'Volver' }).click();
-  const past = page.getByRole('region', { name: 'Anteriores' }).getByRole('listitem').filter({ hasText: `#${id.slice(0, 8)}` });
-  await expect(past).toContainText('Cancelado');
+  await findInOrders(page, id);
+  await expect(page.getByRole('region', { name: 'Anteriores' }).getByRole('listitem').filter({ hasText: `#${id.slice(0, 8)}` })).toContainText('Cancelado');
 });
 
 test('the store rejects, and the customer reads the reason', async ({ page }) => {

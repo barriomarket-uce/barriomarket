@@ -1,15 +1,31 @@
-import type { Cents } from './money';
+import { parseUuid } from '../api/uuid';
+import { type Cents, parseAmount } from './money';
 
-/** Demonstration catalog: one store, fixed in the app, until catalog-service exists (ADR-015). */
-export type Drawing = 'loaf' | 'roll' | 'pastry' | 'cake' | 'cookie' | 'cup' | 'glass' | 'bag';
+/** What identifies a store: the slug reads its menu, and the tenant receives its orders. */
+export interface StoreRef {
+  slug: string;
+  tenantId: string;
+}
+
+export interface Store extends StoreRef {
+  name: string;
+  neighbourhood?: string;
+  deliveryFee: Cents;
+  open: boolean;
+  /** Next opening. Missing when it is open, or when it has no opening hours */
+  opensAt?: Date;
+}
 
 export interface Product {
-  /** Stable: carts and orders refer to it */
+  /** Its SKU: carts and orders refer to it */
   id: string;
   name: string;
-  description: string;
+  description?: string;
   price: Cents;
-  drawing: Drawing;
+  /** False when it is sold out */
+  available: boolean;
+  /** Path on the server of the API */
+  photoUrl?: string;
 }
 
 export interface Section {
@@ -18,79 +34,93 @@ export interface Section {
   products: readonly Product[];
 }
 
-export interface GeoPoint {
-  lat: number;
-  lon: number;
+export interface Menu {
+  store: Store;
+  sections: readonly Section[];
 }
 
-export interface DemoAddress {
-  id: string;
-  label: string;
-  street: string;
-  location: GeoPoint;
+/** The answer is not the one of the contract. */
+export class InvalidCatalogError extends Error {
+  override name = 'InvalidCatalogError';
 }
 
-export const STORE = {
-  /** In catalog-service, which has its tenantId */
-  slug: 'la-espiga',
-  name: 'Panadería La Espiga',
-  shortName: 'La Espiga',
-  initial: 'E',
-  neighbourhood: 'Batán Alto, Quito',
-  // Guanguiltagua y Alberto Guerrero Martínez, inside the dispatch area of the demonstration
-  // (apps/e2e-tests/dispatch-area.json)
-  location: { lat: -0.18229, lon: -78.47344 },
-  deliveryFee: 90,
-} as const;
+const SLUG = /^(?=.{1,255}$)[a-z0-9]+(-[a-z0-9]+)*$/;
+const PHOTO = /^\/api\/v1\/catalog\/photos\/[^/]+$/;
 
-export const SECTIONS: readonly Section[] = [
-  {
-    id: 'panes',
-    name: 'Panes',
-    products: [
-      { id: 'SKU-PAN-YUCA', name: 'Pan de yuca', description: 'Recién horneado, con queso de hoja.', price: 35, drawing: 'roll' },
-      { id: 'SKU-PAN-AGUA', name: 'Pan de agua', description: 'Crujiente, ideal para el café.', price: 20, drawing: 'roll' },
-      { id: 'SKU-PAN-INTEGRAL', name: 'Pan integral de molde', description: 'Con linaza y ajonjolí, 12 rebanadas.', price: 275, drawing: 'loaf' },
-      { id: 'SKU-EMPANADA', name: 'Empanada de viento', description: 'Rellena de queso y espolvoreada con azúcar.', price: 80, drawing: 'pastry' },
-    ],
-  },
-  {
-    id: 'dulces',
-    name: 'Dulces',
-    products: [
-      { id: 'SKU-TORTA-CHOCOLATE', name: 'Torta de chocolate', description: 'Porción de bizcocho húmedo con ganache de cacao fino de aroma.', price: 250, drawing: 'cake' },
-      { id: 'SKU-QUESADILLA', name: 'Quesadilla quiteña', description: 'Masa fina con relleno dulce de queso.', price: 110, drawing: 'cookie' },
-      { id: 'SKU-APLANCHADO', name: 'Aplanchado', description: 'Hojaldre crocante con glaseado de limón.', price: 65, drawing: 'pastry' },
-    ],
-  },
-  {
-    id: 'bebidas',
-    name: 'Bebidas',
-    products: [
-      { id: 'SKU-CAFE', name: 'Café pasado', description: 'Café de altura, taza de 8 onzas.', price: 100, drawing: 'cup' },
-      { id: 'SKU-CHOCOLATE', name: 'Chocolate caliente', description: 'Con leche y una pizca de canela.', price: 150, drawing: 'cup' },
-      { id: 'SKU-JUGO-MORA', name: 'Jugo de mora', description: 'Fruta fresca, vaso de 12 onzas.', price: 140, drawing: 'glass' },
-    ],
-  },
-  {
-    id: 'combos',
-    name: 'Combos',
-    products: [
-      { id: 'SKU-COMBO-DESAYUNO', name: 'Desayuno del barrio', description: 'Café pasado, dos panes de yuca y un jugo de mora.', price: 290, drawing: 'bag' },
-      { id: 'SKU-COMBO-FAMILIAR', name: 'Funda familiar', description: 'Diez panes de agua y cinco panes de yuca.', price: 340, drawing: 'bag' },
-    ],
-  },
-];
-
-/** The browser gives no location over HTTP, so the delivery goes to one of these. They are street corners, not homes. */
-export const DEMO_ADDRESSES: readonly DemoAddress[] = [
-  { id: 'casa', label: 'Casa', street: 'Guanguiltagua y Arosemena Tola, Batán Alto', location: { lat: -0.17765, lon: -78.47215 } },
-  { id: 'oficina', label: 'Oficina', street: 'Av. 6 de Diciembre y Av. Portugal, Iñaquito', location: { lat: -0.18213, lon: -78.47866 } },
-  { id: 'familia', label: 'Familia', street: 'Av. Eloy Alfaro y José Correa, Iñaquito', location: { lat: -0.17732, lon: -78.47355 } },
-];
-
-const PRODUCTS = new Map(SECTIONS.flatMap(({ products }) => products).map((product) => [product.id, product]));
-
-export function findProduct(id: string): Product | undefined {
-  return PRODUCTS.get(id);
+/** Identifier of a store, or undefined when it cannot be one. */
+export function parseSlug(value: unknown): string | undefined {
+  return typeof value === 'string' && SLUG.test(value) ? value : undefined;
 }
+
+type Raw = Record<string, unknown>;
+const raw = (value: unknown): Raw => (typeof value === 'object' && value !== null ? (value as Raw) : {});
+const optionalText = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined);
+
+function required<T>(value: T | undefined, name: string): T {
+  if (value === undefined) throw new InvalidCatalogError(`Without a valid ${name}`);
+  return value;
+}
+
+function flag(value: unknown, name: string): boolean {
+  return required(typeof value === 'boolean' ? value : undefined, name);
+}
+
+function amount(value: unknown, name: string): Cents {
+  try {
+    return parseAmount(String(value));
+  } catch (error) {
+    throw new InvalidCatalogError(`Without a valid ${name}`, { cause: error });
+  }
+}
+
+function list<T>(value: unknown, name: string, parse: (item: Raw) => T): T[] {
+  return required(Array.isArray(value) ? value : undefined, name).map((item) => parse(raw(item)));
+}
+
+function parseStore(store: Raw): Store {
+  const opensAt = new Date(optionalText(store['opensAt']) ?? NaN);
+  return {
+    slug: required(parseSlug(store['slug']), 'slug'),
+    tenantId: required(parseUuid(store['tenantId']), 'tenantId'),
+    name: required(optionalText(store['name']), 'name'),
+    neighbourhood: optionalText(store['neighbourhood']),
+    deliveryFee: amount(store['deliveryFee'], 'deliveryFee'),
+    open: flag(store['open'], 'open'),
+    opensAt: Number.isNaN(opensAt.getTime()) ? undefined : opensAt,
+  };
+}
+
+function parseProduct(product: Raw): Product {
+  const photoUrl = optionalText(product['photoUrl']);
+  return {
+    id: required(optionalText(product['sku']), 'sku'),
+    name: required(optionalText(product['name']), 'name'),
+    description: optionalText(product['description']),
+    price: amount(product['price'], 'price'),
+    available: flag(product['available'], 'available'),
+    photoUrl: photoUrl && PHOTO.test(photoUrl) ? photoUrl : undefined,
+  };
+}
+
+/** GET /stores */
+export function parseStores(body: unknown): Store[] {
+  return list(raw(body)['items'], 'items', parseStore);
+}
+
+/** GET /stores/{slug}/menu */
+export function parseMenu(body: unknown): Menu {
+  const menu = raw(body);
+  return {
+    store: parseStore(raw(menu['store'])),
+    sections: list(menu['categories'], 'categories', (category) => ({
+      id: required(optionalText(category['id']), 'id'),
+      name: required(optionalText(category['name']), 'name'),
+      products: list(category['products'], 'products', parseProduct),
+    })),
+  };
+}
+
+export const productsOf = (menu: Menu): Product[] => menu.sections.flatMap(({ products }) => products);
+
+/** The open ones first; the rest of the order is the one of the API. */
+export const openFirst = (stores: readonly Store[]): Store[] => [...stores].sort((a, b) => Number(b.open) - Number(a.open));

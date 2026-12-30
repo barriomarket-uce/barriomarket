@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-58-server-priced-orders` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-59-real-catalog` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-58 (pedido calculado por el servidor), probado en Compose, sin AWS. Sigue BM-59 (pantallas con varias tiendas). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56) y BM-57 (compra en varias tiendas, PR #57) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-59 (web del cliente con el catálogo real), probada en Compose, sin AWS. Sigue BM-60 (`inventory-service`). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57) y BM-58 (pedido calculado por el servidor, PR #58) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-30
 
@@ -1013,6 +1013,18 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Functional Tests en el PR** falló una vez (run 52719600772, 92 de 93): `UnfinishedStubbingException` en `TenantEventsConsumerIT`. El consumidor seguía leyendo eventos de otras clases y llamaba al spy mientras la prueba lo preparaba. Ahora la prueba detiene el contenedor, prepara el spy y lo arranca. El mismo choque era posible en `FleetEventsConsumerIT` y en `ProjectionConsumerIT` de `order-query-service`, y se corrigió igual. En `AtomicityIT` no: nada llama a su spy desde otro hilo. Las tres pasan 10 veces seguidas.
   - **Sin probar:** `pod-recovery.sh` y los demás scripts que actúan sobre un clúster, y un escaneo ZAP nuevo.
   - **Para BM-59:** la web sigue con su catálogo de demostración; el total que muestra después de comprar ya es el del servidor.
+
+- 2026-12-30: **La web compra con el catálogo real** (`feat/BM-59-real-catalog`, BM-59). BM-58 está en `qa` (PR #58, `2379b29`, seis workflows en verde). Probado en Compose, sin AWS. No se marca ningún REQ.
+  - **Qué hay:** lista de tiendas en `/cliente`, tienda en `/cliente/tienda?tienda=<slug>`, fotos del catálogo y diálogo de cambio de tienda. Un cliente compra en las tres tiendas. Decisiones en [ADR-015](adr/ADR-015-apps-cliente-y-dominio.md#implementación-bm-59).
+  - **Se retira** el catálogo de demostración, con sus dibujos y su prueba contra el seed. Quedan las tres direcciones de demostración.
+  - **Carrito:** de una sola tienda; guarda la tienda, los SKU y las cantidades. Lo agotado, lo retirado y la tienda cerrada se señalan y bloquean el pago. Un carrito con el formato anterior se descarta.
+  - **BM-58 se conserva:** un resultado desconocido se repite igual, con su clave y su tienda, aunque el catálogo no responda, la tienda haya cerrado o el producto esté agotado. Confirmar ya no lee la tienda, así que las pruebas de esa lectura pasaron a "catálogo caído al abrir el checkout".
+  - **Nombre de la tienda** en pedidos, detalle y seguimiento, y en el panel de cada comercio, que mostraba "La Espiga" a todos los dueños.
+  - **Contratos:** no cambia ninguna API, ni Kong, ni Strapi, ni el seed.
+  - **Tamaño comprimido por página** (`check-build.mjs`, que ahora lo informa): hasta 4,1 kB más de JS (carrito y confirmación) y entre 0,5 kB menos y 0,4 kB más de CSS. `/cliente` pasa de 214,7 a 215,4 kB; la tienda, que ahora es otra página, pesa 219,7 kB. El aumento es la lectura y validación del catálogo.
+  - **Pruebas:** `nx affected -t lint typecheck test integration-test build` (solo afecta a `web`), 481 pruebas unitarias; E2E de servicios completa (22) y E2E web completa por Kong, 165 de 165 en móvil y escritorio, con axe en claro y oscuro. La primera pasada web dio 164: una prueba buscaba su pedido solo en la primera página de "Pedidos", y otra que corría a la vez crea 20 del mismo cliente. Ahora lo busca también en las siguientes.
+  - **Simulado en las pruebas:** la compra en La Cuchara, que abre de 11:00 a 16:00. Se interceptan "abierta" y la respuesta a `POST /orders`; se comprueba la solicitud que sale. También lo agotado y el catálogo caído.
+  - **Sin probar:** AWS y un teléfono real.
 
 ---
 

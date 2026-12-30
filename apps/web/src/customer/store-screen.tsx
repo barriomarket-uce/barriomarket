@@ -1,78 +1,116 @@
 'use client';
 
-import Link from '../ui/link';
 import { useState } from 'react';
-import { MAX_QUANTITY } from '../shop/cart';
-import { type Product, SECTIONS, STORE } from '../shop/catalog';
+import { type Product, productsOf, type Store } from '../shop/catalog';
 import { formatMoney } from '../shop/money';
-import { ButtonLink } from '../ui/button';
+import { useMenu } from '../shop/use-catalog';
+import { useNow } from '../state/use-now';
+import { Banner } from '../ui/banner';
+import { Button, ButtonLink, TextButton } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { Icon } from '../ui/icon';
-import { ProductArt } from '../ui/product-art';
-import { CartContents, EmptyCartButton, useCartSummary } from './cart-contents';
-import { useCustomer } from './customer';
-import { CART_PATH, CHECKOUT_PATH } from './paths';
-import { ProductSheet } from './product-sheet';
+import Link from '../ui/link';
+import { ProductPhoto } from '../ui/product-photo';
+import { Skeleton } from '../ui/skeleton';
 import { storeBrand, StoreLogo } from '../ui/store-brand';
+import { closedText, StoreState } from '../ui/store-state';
+import { TopBar } from '../ui/top-bar';
+import { CartBar } from './cart-bar';
+import { CartContents, EmptyCartButton, PayLink } from './cart-contents';
+import { useCustomer } from './customer';
+import page from './page.module.css';
+import { STORES_PATH } from './paths';
+import { ProductSheet } from './product-sheet';
 import styles from './store-screen.module.css';
+import { useCartView } from './use-cart-view';
 import { useSectionInView } from './use-section-in-view';
 
-/** CUS-06, and CUS-07 over it. On a computer, the cart is next to the menu. */
-export function StoreScreen() {
-  const { cart, showToast } = useCustomer();
-  const { items, count, subtotal } = useCartSummary();
-  const [open, setOpen] = useState<Product>();
-  const section = useSectionInView();
+const anchorOf = (sectionId: string) => `seccion-${sectionId}`;
 
-  function addOne(product: Product) {
-    if (cart.quantityOf(product.id) >= MAX_QUANTITY) return showToast({ text: `El máximo es ${MAX_QUANTITY} por producto` });
-    cart.add(product.id);
-    showToast({ text: `Agregado: ${product.name}` });
+/** CUS-06, and CUS-07 over it. On a computer, the cart is next to the menu. */
+export function StoreScreen({ slug }: { slug: string }) {
+  const { catalog, addToCart } = useCustomer();
+  const menu = useMenu(catalog, slug);
+  const cart = useCartView();
+  const now = useNow();
+  const [openId, setOpen] = useState<string>();
+  const sections = menu.status === 'ready' ? menu.value.sections.filter(({ products }) => products.length > 0) : [];
+  const current = useSectionInView(sections.map(({ id }) => anchorOf(id)));
+
+  if (menu.status === 'missing') return <StoreNotFound />;
+  if (menu.status !== 'ready') {
+    return (
+      <main className={page.screen}>
+        <TopBar title="Tienda" back={STORES_PATH} />
+        <div className={page.body}>
+          {menu.status === 'loading' ? (
+            <Skeleton rows={6} label="Cargando la tienda" />
+          ) : (
+            <EmptyState icon="no-signal" title="No pudimos cargar la tienda" text="Revisa tu conexión y vuelve a intentar.">
+              <Button onClick={() => void catalog.readMenu(slug, 0)}>Reintentar</Button>
+            </EmptyState>
+          )}
+        </div>
+      </main>
+    );
   }
 
+  const { store } = menu.value;
+  // As the menu of now has it: it can be read again while the sheet is open
+  const open = productsOf(menu.value).find(({ id }) => id === openId);
+  const refresh = () => void catalog.readMenu(slug, 0);
   return (
     <main className={`${storeBrand} ${styles.screen}`}>
       <div className={styles.menu}>
-        <div className={styles.cover} aria-hidden="true">
-          <Wheat />
+        <div className={styles.cover}>
+          <Link href={STORES_PATH} className={styles.back} aria-label="Volver">
+            <Icon name="back" size={22} />
+          </Link>
+          <span className={styles.picture}>
+            <Icon name="store" size={150} stroke={0.8} />
+          </span>
         </div>
         <div className={styles.store}>
-          <StoreLogo size="medium" />
+          <StoreLogo of={{ status: 'known', store }} size="medium" />
           <div className={styles.about}>
-            <h1 className={styles.name}>{STORE.name}</h1>
+            <h1 className={styles.name}>{store.name}</h1>
             <p className={styles.data}>
-              {STORE.neighbourhood} · envío {formatMoney(STORE.deliveryFee)}
+              {store.neighbourhood && `${store.neighbourhood} · `}envío {formatMoney(store.deliveryFee)}
             </p>
-            <p className={styles.demo}>Catálogo de demostración</p>
+            <StoreState store={store} now={now} />
           </div>
         </div>
-        <nav className={styles.tabs} aria-label="Secciones del menú">
-          {SECTIONS.map(({ id, name }) => (
-            <a key={id} href={`#${id}`} className={styles.tab} aria-current={id === section ? 'true' : undefined}>
+        {(!store.open || menu.stale) && (
+          <div className={styles.notice}>
+            <Banner tone="warning" role="status">
+              <div className={styles.noticeText}>
+                {store.open
+                  ? 'No pudimos actualizar el menú. Mostramos lo último que sabemos.'
+                  : `${closedText(store, now)} Puedes ver el menú, pero no agregar productos.`}
+                <TextButton onClick={refresh}>Actualizar</TextButton>
+              </div>
+            </Banner>
+          </div>
+        )}
+        {sections.length === 0 ? (
+          <EmptyState icon="store" title="Esta tienda aún no tiene productos" />
+        ) : (
+          <nav className={styles.tabs} aria-label="Secciones del menú">
+            {sections.map(({ id, name }) => (
+              <a key={id} href={`#${anchorOf(id)}`} className={styles.tab} aria-current={anchorOf(id) === current ? 'true' : undefined}>
+                {name}
+              </a>
+            ))}
+          </nav>
+        )}
+        {sections.map(({ id, name, products }) => (
+          <section key={id} id={anchorOf(id)} className={styles.section} aria-labelledby={`${anchorOf(id)}-titulo`}>
+            <h2 id={`${anchorOf(id)}-titulo`} className={styles.heading}>
               {name}
-            </a>
-          ))}
-        </nav>
-        {SECTIONS.map((section) => (
-          <section key={section.id} id={section.id} className={styles.section} aria-labelledby={`${section.id}-titulo`}>
-            <h2 id={`${section.id}-titulo`} className={styles.heading}>
-              {section.name}
             </h2>
             <ul className={styles.products}>
-              {section.products.map((product) => (
-                <li key={product.id} className={styles.row}>
-                  <button type="button" className={styles.product} aria-haspopup="dialog" onClick={() => setOpen(product)}>
-                    <span className={styles.text}>
-                      <span className={styles.title}>{product.name}</span>
-                      <span className={styles.description}>{product.description}</span>
-                      <span className={styles.title}>{formatMoney(product.price)}</span>
-                    </span>
-                    <ProductArt drawing={product.drawing} />
-                  </button>
-                  <button type="button" className={styles.add} aria-label={`Agregar ${product.name}`} onClick={() => addOne(product)}>
-                    <Icon name="plus" size={18} stroke={2.6} />
-                  </button>
-                </li>
+              {products.map((product) => (
+                <Row key={product.id} store={store} product={product} onOpen={() => setOpen(product.id)} onAdd={() => addToCart(store, product)} />
               ))}
             </ul>
           </section>
@@ -82,43 +120,56 @@ export function StoreScreen() {
       <aside className={styles.panel} aria-label="Tu carrito">
         <div className={styles.panelHead}>
           <h2 className={styles.heading}>Tu carrito</h2>
-          {items.length > 0 && <EmptyCartButton />}
+          {cart.status !== 'empty' && <EmptyCartButton />}
         </div>
-        {items.length > 0 ? (
-          <>
-            <CartContents />
-            <ButtonLink href={CHECKOUT_PATH} wide>
-              Ir a pagar · {formatMoney(subtotal + STORE.deliveryFee)}
-            </ButtonLink>
-          </>
-        ) : (
+        {cart.status === 'empty' ? (
           <EmptyState icon="bag" title="Tu carrito está vacío" text="Agrega algo del menú para empezar." />
+        ) : (
+          <>
+            <CartContents view={cart} />
+            <PayLink view={cart} />
+          </>
         )}
       </aside>
 
-      {count > 0 && (
-        <Link href={CART_PATH} className={styles.cartBar}>
-          <span>
-            <span className={styles.count}>{count}</span>
-            Ver carrito
-          </span>
-          <span>{formatMoney(subtotal)}</span>
-        </Link>
-      )}
-      {open && <ProductSheet product={open} mode="add" onClose={() => setOpen(undefined)} />}
+      <div className={styles.bar}>
+        <CartBar view={cart} />
+      </div>
+      {open && <ProductSheet store={store} product={open} mode="add" onClose={() => setOpen(undefined)} />}
     </main>
   );
 }
 
-/** Own drawing of the cover. */
-function Wheat() {
+function Row({ store, product, onOpen, onAdd }: { store: Store; product: Product; onOpen: () => void; onAdd: () => void }) {
+  const { name, description, price, available, photoUrl } = product;
+  const canAdd = store.open && available;
   return (
-    <svg className={styles.wheat} viewBox="0 0 120 120">
-      <path d="M60 116V30" />
-      {[34, 50, 66, 82].map((y) => (
-        <path key={y} d={`M60 ${y + 14}c-14-1-20-9-20-20 12 0 20 7 20 20zM60 ${y + 14}c14-1 20-9 20-20-12 0-20 7-20 20z`} />
-      ))}
-      <path d="M60 32c-8-8-8-18 0-28 8 10 8 20 0 28z" />
-    </svg>
+    <li className={canAdd ? styles.row : `${styles.row} ${styles.unavailable}`}>
+      <button type="button" className={styles.product} aria-haspopup="dialog" onClick={onOpen}>
+        <span className={styles.text}>
+          <span className={styles.title}>{name}</span>
+          {description && <span className={styles.description}>{description}</span>}
+          <span className={styles.title}>{formatMoney(price)}</span>
+          {!available && <span className={styles.soldOut}>Agotado</span>}
+        </span>
+        <span className={styles.photo}>
+          <ProductPhoto url={photoUrl} />
+        </span>
+      </button>
+      <button type="button" className={styles.add} aria-label={`Agregar ${name}`} disabled={!canAdd} onClick={onAdd}>
+        <Icon name="plus" size={18} stroke={2.6} />
+      </button>
+    </li>
+  );
+}
+
+/** Also when the address has something that cannot be a store. */
+export function StoreNotFound() {
+  return (
+    <main className={page.screen}>
+      <EmptyState icon="search" heading="h1" title="No encontramos esta tienda" text="Revisa el enlace o búscala en la lista de tiendas.">
+        <ButtonLink href={STORES_PATH}>Explorar tiendas</ButtonLink>
+      </EmptyState>
+    </main>
   );
 }

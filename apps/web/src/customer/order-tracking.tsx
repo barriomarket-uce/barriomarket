@@ -5,6 +5,7 @@ import type { Covered } from '../map/map-view';
 import { type Order, shortNumber } from '../orders/order';
 import { DELIVERY_STEPS, deliveryStep, preparationText } from '../orders/order-status';
 import { READ_SIDE_DELAYS_MS, readUntil } from '../orders/read-until';
+import type { StoreLookup } from '../shop/catalog-reader';
 import { useObservable } from '../state/use-observable';
 import { TrackingFeed, type TrackingState } from '../tracking/tracking-feed';
 import { ButtonLink } from '../ui/button';
@@ -12,6 +13,7 @@ import { formatTimeWithSeconds } from '../ui/dates';
 import { Icon } from '../ui/icon';
 import Link from '../ui/link';
 import { StatusChip } from '../ui/status-chip';
+import { StoreName } from '../ui/store-brand';
 import { useTracking } from './use-tracking';
 import styles from './order-tracking.module.css';
 import { orderPath, ORDERS_PATH } from './paths';
@@ -22,13 +24,14 @@ const ZOOM_BUTTONS = 68;
 
 interface OrderTrackingProps {
   order: Order;
+  store: StoreLookup;
   notices: ReactNode;
   /** Reads the order now */
   refresh: () => Promise<Order | undefined>;
 }
 
 /** CUS-12: from the moment the store accepts until the order arrives. The courier is on the map while in transit. */
-export function OrderTracking({ order, notices, refresh }: OrderTrackingProps) {
+export function OrderTracking({ order, store, notices, refresh }: OrderTrackingProps) {
   const tracking = useTracking();
   const [feed] = useState(
     () =>
@@ -91,7 +94,12 @@ export function OrderTracking({ order, notices, refresh }: OrderTrackingProps) {
               <Icon name="back" size={22} />
             </Link>
             <div className={`${styles.glass} ${styles.title}`}>
-              <h1 className={styles.number}>Pedido {shortNumber(order.id)}</h1>
+              <div className={styles.names}>
+                <h1 className={styles.number}>Pedido {shortNumber(order.id)}</h1>
+                <p className={styles.store}>
+                  <StoreName of={store} />
+                </p>
+              </div>
               <StatusChip status={order.status} />
             </div>
           </div>

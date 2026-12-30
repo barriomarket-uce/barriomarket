@@ -78,7 +78,7 @@
 
 **Web.** Guarda la clave con la solicitud exacta y la tienda, y sobreviven a una recarga.
 
-- Tras un resultado desconocido repite la misma solicitud, sin volver a leer la tienda. Solo una respuesta del servicio para esa clave lo resuelve: una sesión vencida, el límite de Kong o la red lo dejan como desconocido.
+- Tras un resultado desconocido repite la misma solicitud, diga lo que diga el catálogo (BM-59). Solo una respuesta del servicio para esa clave lo resuelve: una sesión vencida, el límite de Kong o la red lo dejan como desconocido.
 - Si el usuario cambia el contenido, la clave es nueva y podría haber dos pedidos. La app lo avisa.
 
 **Descartado**

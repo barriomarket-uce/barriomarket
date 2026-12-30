@@ -3,17 +3,24 @@
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { OrdersApi } from '../orders/orders-api';
 import { useApi, useSession } from '../session/app-session';
-import { Cart } from '../shop/cart';
-import { STORE } from '../shop/catalog';
+import { Cart, type CartLine, MAX_QUANTITY } from '../shop/cart';
+import type { Product, StoreRef } from '../shop/catalog';
+import { CatalogApi } from '../shop/catalog-api';
+import { Catalog, findStore } from '../shop/catalog-reader';
 import { Checkout } from '../shop/checkout';
 import { AttemptStore } from '../shop/order-attempt';
-import { StoresApi } from '../shop/stores-api';
 import { Toast, type ToastMessage } from '../ui/toast';
+import { type CartChange, ChangeStoreDialog } from './change-store-dialog';
 
 interface Customer {
   orders: OrdersApi;
+  catalog: Catalog;
   cart: Cart;
   checkout: Checkout;
+  /** Adds a product. If the cart is of another store, it asks first */
+  addToCart: (store: StoreRef, product: Product, quantity?: number) => void;
+  /** Starts the cart again with the lines of an order. If there is a cart, it asks first. done: once they are there */
+  repeatInCart: (store: StoreRef, lines: readonly CartLine[], done: () => void) => void;
   showToast: (message: ToastMessage) => void;
   /** Something about the cart that stays until the user closes it */
   cartNotice?: string;
@@ -29,21 +36,46 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
   const username = state.status === 'signed-in' ? state.user.username : '';
   const [services] = useState(() => {
     const orders = new OrdersApi(api);
-    const stores = new StoresApi(api);
+    const catalog = new Catalog(new CatalogApi(api));
     const cart = new Cart(window.sessionStorage, username);
-    const checkout = new Checkout(
-      (tenantId, order, key) => orders.create(tenantId, order, key),
-      () => stores.tenantOf(STORE.slug),
-      cart,
-      new AttemptStore(window.sessionStorage, username),
-    );
-    return { orders, cart, checkout };
+    const checkout = new Checkout((order, key) => orders.create(order, key), cart, new AttemptStore(window.sessionStorage, username));
+    return { orders, catalog, cart, checkout };
   });
+  const { cart, catalog } = services;
   const [toast, setToast] = useState<ToastMessage>();
   const [cartNotice, setCartNotice] = useState<string>();
+  const [change, setChange] = useState<CartChange>();
+
+  function ask(adding: CartChange['adding'], store: StoreRef, run: () => void) {
+    // The name does not change while the user reads the question
+    const from = findStore(catalog.getState(), cart.getState().store?.tenantId);
+    setChange({ adding, sameStore: cart.accepts(store), from: from.status === 'known' ? from.store.name : undefined, run });
+  }
+
+  function addToCart(store: StoreRef, { id, name }: Product, quantity = 1) {
+    if (cart.quantityOf(id) >= MAX_QUANTITY) return setToast({ text: `El máximo es ${MAX_QUANTITY} por producto` });
+    const added = { text: `Agregado: ${name}` };
+    if (cart.add(store, id, quantity)) return setToast(added);
+    ask('product', store, () => {
+      cart.replace(store, [{ productId: id, quantity }]);
+      setCartNotice(undefined);
+      setToast(added);
+    });
+  }
+
+  function repeatInCart(store: StoreRef, lines: readonly CartLine[], done: () => void) {
+    const fill = () => {
+      cart.replace(store, lines);
+      done();
+    };
+    if (cart.getState().store) ask('order', store, fill);
+    else fill();
+  }
+
   return (
-    <CustomerContext value={{ ...services, showToast: setToast, cartNotice, setCartNotice }}>
+    <CustomerContext value={{ ...services, addToCart, repeatInCart, showToast: setToast, cartNotice, setCartNotice }}>
       {children}
+      {change && <ChangeStoreDialog change={change} onClose={() => setChange(undefined)} />}
       <Toast message={toast} onDone={() => setToast(undefined)} />
     </CustomerContext>
   );

@@ -1,11 +1,10 @@
-import { creations, goToCheckout, isPhone, NEXT_READ, openStore, orderButton, placeOrder } from './customer';
+import { changeCatalog, creations, goToCheckout, isPhone, NEXT_READ, openStore, orderButton, placeOrder } from './customer';
 import { expect, signIn, test } from './fixtures';
 
 const add = 'Agregar Pan de yuca';
 
 test('a customer buys: store, product, cart, checkout and a pending order', async ({ page }) => {
   await openStore(page);
-  await expect(page.getByText('Catálogo de demostración')).toBeVisible();
   await page.getByRole('button', { name: /^Torta de chocolate/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Torta de chocolate' });
   await sheet.getByRole('button', { name: 'Uno más de Torta de chocolate' }).click();
@@ -59,7 +58,10 @@ test('without an answer, it warns and keeps the cart, and trying again after a r
   expect(requests).toHaveLength(1);
 
   await page.reload();
-  await page.route('**/api/v1/stores/la-espiga', (route) => route.fulfill({ status: 503, json: { status: 503 } }));
+  // Neither the catalog nor what it says now matters: the order is the same
+  await changeCatalog(page, '/la-espiga/menu');
+  await page.reload();
+  await expect(page.getByText(/No pudimos consultar los precios/)).toBeVisible();
   await again.click();
   await expect(page).toHaveURL(`/cliente/pedido?id=${orderId}`);
   expect(requests).toHaveLength(2);
@@ -90,17 +92,19 @@ test('the rejections of the service keep the cart and explain', async ({ page })
   await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
 });
 
-test('without the store it sends no order, keeps the cart and can try again', async ({ page }) => {
+test('without the catalog it sends no order, keeps the cart and can try again', async ({ page }) => {
   await openStore(page);
   await page.getByRole('button', { name: add }).click();
   await goToCheckout(page);
   const requests = creations(page);
-  await page.route('**/api/v1/stores/la-espiga', (route) => route.fulfill({ status: 503, json: { status: 503 } }));
-  await orderButton(page).click();
-  await expect(page.getByRole('main')).toContainText('No pudimos consultar la tienda. Tu pedido no se creó y tu carrito sigue aquí.');
+  await changeCatalog(page, '/la-espiga/menu');
+  await page.reload();
+  await expect(page.getByRole('main')).toContainText('No pudimos consultar los precios. Tus productos siguen guardados.');
+  await expect(orderButton(page)).toBeDisabled();
   expect(requests).toHaveLength(0);
-  await page.unroute('**/api/v1/stores/la-espiga');
-  await page.getByRole('button', { name: /^(Hacer pedido|Volver a intentar)/ }).click();
+  await page.unroute('**/api/v1/stores/la-espiga/menu');
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await orderButton(page).click();
   await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
   expect(requests).toHaveLength(1);
 });
@@ -159,6 +163,7 @@ test('the product sheet keeps the focus, closes with Escape and gives the focus 
 test('an order is placed from an insecure origin too', async ({ page, baseURL }) => {
   const origin = `http://barriomarket.test:${new URL(baseURL ?? '').port}`;
   await signIn(page, 'demo-customer', `${origin}/login`);
+  await page.getByRole('link', { name: 'Panadería La Espiga' }).click();
   await page.getByRole('button', { name: add }).click();
   await goToCheckout(page);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
@@ -174,11 +179,12 @@ test('an order can be repeated, and it asks before replacing a cart', async ({ p
   await expect(page.getByRole('main')).toContainText('Subtotal$0,70');
   await page.goBack();
   await page.getByRole('button', { name: 'Repetir pedido' }).click();
-  const dialog = page.getByRole('dialog', { name: '¿Reemplazar tu carrito?' });
-  await dialog.getByRole('button', { name: 'Volver' }).click();
+  const dialog = page.getByRole('dialog', { name: '¿Empezar un carrito nuevo?' });
+  await expect(dialog).toContainText('Tu carrito ya tiene productos de esta tienda. Si repites este pedido, lo vaciaremos.');
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: 'Repetir pedido' }).click();
-  await dialog.getByRole('button', { name: 'Reemplazar' }).click();
+  await dialog.getByRole('button', { name: 'Vaciar y agregar' }).click();
   await expect(page).toHaveURL('/cliente/carrito');
 
   async function cancelOrder() {

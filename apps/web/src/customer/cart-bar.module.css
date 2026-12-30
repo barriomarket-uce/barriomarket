@@ -1,0 +1,35 @@
+.bar {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--size-bottomnav-mobile) + 10px);
+  left: 16px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding: 0 18px;
+  border-radius: 18px;
+  background: var(--brand-primary);
+  color: var(--text-on-brand);
+  box-shadow: var(--shadow-3);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.count {
+  margin-right: 8px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--text-on-brand);
+  color: var(--brand-primary);
+}
+
+@media (min-width: 1024px) {
+  .bar {
+    right: 28px;
+    bottom: 28px;
+    left: auto;
+    width: 360px;
+  }
+}

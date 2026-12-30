@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { StoreScreen } from '../../../customer/store-screen';
+import { StoresScreen } from '../../../customer/stores-screen';
 
-export const metadata: Metadata = { title: 'Panadería La Espiga' };
+export const metadata: Metadata = { title: 'Tiendas' };
 
-export default function StorePage() {
-  return <StoreScreen />;
+export default function StoresPage() {
+  return <StoresScreen />;
 }
