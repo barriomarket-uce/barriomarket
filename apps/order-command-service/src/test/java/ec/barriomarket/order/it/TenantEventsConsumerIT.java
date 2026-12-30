@@ -87,11 +87,13 @@ class TenantEventsConsumerIT extends AbstractIntegrationTest {
     @Test
     @Order(2)
     void aTransientErrorIsRetriedUntilTheEventIsApplied() {
-        startConsumer();
+        // Mockito cannot stub the spy while the consumer calls it with the events of other tests
+        registry.getListenerContainer("tenant-status").stop();
         String tenant = UUID.randomUUID().toString();
         DataAccessResourceFailureException down = new DataAccessResourceFailureException("database down");
         doThrow(down).doThrow(down).doThrow(down).doCallRealMethod()
                 .when(store).record(eq(tenant), any(), anyLong(), any());
+        startConsumer();
 
         TenantEventsTestProducer.suspended(bootstrapServers(), registryUrl(), tenant, 1);
 

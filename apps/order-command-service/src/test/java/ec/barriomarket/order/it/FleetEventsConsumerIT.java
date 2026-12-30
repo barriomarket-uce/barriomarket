@@ -207,11 +207,14 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
 
         // The owner cancels after the consumer loaded the order and before it stores the pickup
         AtomicInteger attempts = new AtomicInteger();
+        // Mockito cannot stub the spy while the consumer calls it with the events of other tests
+        container().stop();
         doAnswer(invocation -> {
             attempts.incrementAndGet();
             CompletableFuture.runAsync(() -> cancelByOwner(raced)).join();
             return invocation.callRealMethod();
         }).when(repository).save(argThat(o -> o != null && o.id().equals(raced) && o.status() == OrderStatus.IN_TRANSIT));
+        container().start();
         fleet.started(tenant, raced.toString(), "corr");
         fleet.assigned(tenant, next.toString(), "corr");
 
