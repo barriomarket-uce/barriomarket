@@ -1052,6 +1052,14 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     El fallo suelto es el que ya se conocía de este equipo, esta vez en `qa`.
   - **Pruebas:** 104 unitarias y 57 de integración del servicio (dominio: 135 de 139 líneas); E2E de servicios completa, 25 de 25; E2E web completa; prueba de Kong, 133 de 133; smoke, con el stock y las seis API de `/docs/api`.
   - **`nx affected`:** pasa. Con todos los servicios a la vez, las pruebas de integración de `tracking-service` fallaron dos veces al arrancar los contenedores de Testcontainers en este equipo; solas pasan. La rama no toca ese servicio.
+  - **En GitHub, sobre la rama** (`8a3c829`, PR #60, las dos pasan al primer intento):
+
+    | | `qa` (`0595965`) | Rama |
+    |---|---|---|
+    | E2E Tests (runs 52746045369 y 52760876119) | 12 min 50 s; 22 casos de servicios y 165 de la web | 15 min 22 s; 25 y 165 |
+    | Load Tests (runs 52746045281 y 52760881386) | 8 min 5 s; p99 de despacho de 0,143 s y p95 de la proyección de 136 ms | 10 min 3 s; 0,097 s y 80 ms |
+
+    Casi toda la diferencia está en levantar Compose: 104 s más en E2E Tests y 91 s más en Load Tests, donde ahora se construye una imagen más. El tiempo varía entre corridas: en `2379b29`, E2E Tests tardó 15 min 12 s.
   - **Capacidad, para BM-64.** Medido en Compose: 213 MiB en reposo y 265 MiB a saturación, con límite de 512; 2 conexiones en reposo y 5 como máximo. Lo demás es cálculo, con 384 MiB y 5 conexiones por réplica. `payment-service` se supone igual, porque también es Java.
 
     | | Hoy | Con inventory | Con inventory y payment |
