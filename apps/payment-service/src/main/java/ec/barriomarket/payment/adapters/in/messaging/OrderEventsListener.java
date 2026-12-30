@@ -3,6 +3,7 @@ package ec.barriomarket.payment.adapters.in.messaging;
 import ec.barriomarket.payment.domain.exception.InvalidPaymentDataException;
 import ec.barriomarket.payment.domain.model.PayableOrder;
 import ec.barriomarket.payment.ports.in.TrackOrderUseCase;
+import ec.barriomarket.shared.kafka.SkippedEventsMeter;
 import ec.barriomarket.shared.web.CorrelationIdFilter;
 import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecord;

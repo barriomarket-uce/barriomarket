@@ -1,13 +1,14 @@
 package ec.barriomarket.payment.adapters.config;
 
-import ec.barriomarket.payment.adapters.in.messaging.SkippedEventsMeter;
 import ec.barriomarket.payment.adapters.out.messaging.PaymentAvroMapper;
 import ec.barriomarket.payment.adapters.out.messaging.PaymentOutboxPublisher;
 import ec.barriomarket.payment.ports.out.PaymentEventPublisher;
 import ec.barriomarket.shared.kafka.ConsumerErrorHandlers;
+import ec.barriomarket.shared.kafka.SkippedEventsMeter;
 import ec.barriomarket.shared.outbox.OutboxConfiguration;
 import ec.barriomarket.shared.outbox.OutboxIdentity;
 import ec.barriomarket.shared.outbox.OutboxStore;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -36,6 +37,16 @@ public class MessagingConfiguration {
     @Bean
     PaymentEventPublisher paymentEventPublisher(OutboxStore store, PaymentAvroMapper mapper) {
         return new PaymentOutboxPublisher(store, mapper);
+    }
+
+    /**
+     * payment_order_events_skipped_total{reason}. Any increase needs a person: if the event was a cancellation, the order
+     * keeps the money that was charged.
+     */
+    @Bean
+    SkippedEventsMeter skippedOrderEvents(MeterRegistry registry) {
+        return new SkippedEventsMeter(registry, "payment.order.events.skipped",
+                "Order events that were skipped: each one may be a cancellation that was not refunded");
     }
 
     /** A record that cannot be deserialized is logged, skipped and counted; every other error is repeated for ever. */
