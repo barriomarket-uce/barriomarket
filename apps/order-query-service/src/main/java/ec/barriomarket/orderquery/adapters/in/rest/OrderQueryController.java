@@ -54,8 +54,8 @@ public class OrderQueryController {
     @GetMapping(path = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "getOrder", summary = "Read one order",
             description = """
-                    A customer reads the orders they placed; TENANT_OWNER and TENANT_STAFF read every order of \
-                    their tenant. The read model is eventually consistent: right after POST /api/v1/orders \
+                    A customer reads the orders they placed, in any store; TENANT_OWNER and TENANT_STAFF read \
+                    every order of their tenant. A caller with both roles reads both. The read model is eventually consistent: right after POST /api/v1/orders \
                     (or a state change) this endpoint can still answer 404 (or the previous status) for a few \
                     hundred milliseconds. Retry with a short backoff.""")
     @AllowedGroups({Group.CUSTOMER, Group.TENANT_OWNER, Group.TENANT_STAFF})
@@ -72,8 +72,8 @@ public class OrderQueryController {
     @Operation(operationId = "listOrders", summary = "List orders, newest first",
             description = """
                     Keyset pagination: pass the nextCursor of a page to get the next one (no offsets). A customer \
-                    lists the orders they placed in the tenant of their token; TENANT_OWNER and TENANT_STAFF list \
-                    every order of their tenant. Eventually consistent, like GET /api/v1/orders/{orderId}.""")
+                    lists the orders they placed, in any store; TENANT_OWNER and TENANT_STAFF list every order of \
+                    their tenant, and only those when they are customers too. Eventually consistent, like GET /api/v1/orders/{orderId}.""")
     @AllowedGroups({Group.CUSTOMER, Group.TENANT_OWNER, Group.TENANT_STAFF})
     @ApiResponse(responseCode = "200", description = "One page of orders")
     public OrderPageResponse list(

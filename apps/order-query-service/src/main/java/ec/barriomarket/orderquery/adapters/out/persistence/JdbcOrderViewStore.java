@@ -132,15 +132,26 @@ public class JdbcOrderViewStore implements OrderViewStore {
 
     @Override
     public List<OrderView> findPage(ListScope scope, OrderFilter filter, Optional<PageKey> after, int limit) {
+        PageQuery query = pageQuery(scope, filter, after, limit);
+        return jdbc.sql(query.sql()).params(query.params()).query(this::map).list();
+    }
+
+    /** The statement of a page. Each scope has its index in the migrations; the tests check their plans. */
+    static PageQuery pageQuery(ListScope scope, OrderFilter filter, Optional<PageKey> after, int limit) {
         StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS).append("""
                  FROM orders
-                WHERE tenant_id = :tenantId AND customer_id IS NOT NULL AND status IS NOT NULL""");
+                WHERE customer_id IS NOT NULL AND status IS NOT NULL""");
         Map<String, Object> params = new HashMap<>();
-        params.put("tenantId", scope.tenantId());
-        scope.customerId().ifPresent(customer -> {
-            sql.append(" AND customer_id = :customerId");
-            params.put("customerId", customer);
-        });
+        switch (scope) {
+            case ListScope.OfTenant tenant -> {
+                sql.append(" AND tenant_id = :tenantId");
+                params.put("tenantId", tenant.tenantId());
+            }
+            case ListScope.OfCustomer customer -> {
+                sql.append(" AND customer_id = :customerId");
+                params.put("customerId", customer.customerId());
+            }
+        }
         filter.status().ifPresent(status -> {
             sql.append(" AND status = :status");
             params.put("status", status.name());
@@ -161,7 +172,10 @@ public class JdbcOrderViewStore implements OrderViewStore {
         });
         sql.append(" ORDER BY created_at DESC, order_id DESC LIMIT :limit");
         params.put("limit", limit);
-        return jdbc.sql(sql.toString()).params(params).query(this::map).list();
+        return new PageQuery(sql.toString(), params);
+    }
+
+    record PageQuery(String sql, Map<String, Object> params) {
     }
 
     private OrderView map(ResultSet rs, int row) throws SQLException {

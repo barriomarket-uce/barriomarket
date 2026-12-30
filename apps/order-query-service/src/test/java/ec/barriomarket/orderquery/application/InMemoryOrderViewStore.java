@@ -43,8 +43,10 @@ final class InMemoryOrderViewStore implements OrderViewStore {
     public List<OrderView> findPage(ListScope scope, OrderFilter filter, Optional<PageKey> after, int limit) {
         return rows.values().stream().map(OrderView::restore)
                 .filter(o -> !o.isPartial())
-                .filter(o -> o.tenantId().equals(scope.tenantId()))
-                .filter(o -> scope.customerId().map(c -> c.equals(o.customerId())).orElse(true))
+                .filter(o -> switch (scope) {
+                    case ListScope.OfTenant tenant -> tenant.tenantId().equals(o.tenantId());
+                    case ListScope.OfCustomer customer -> customer.customerId().equals(o.customerId());
+                })
                 .filter(o -> filter.status().map(s -> s == o.status()).orElse(true))
                 .filter(o -> filter.from().map(f -> !o.createdAt().isBefore(f)).orElse(true))
                 .filter(o -> filter.to().map(t -> o.createdAt().isBefore(t)).orElse(true))

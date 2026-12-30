@@ -71,6 +71,11 @@ class OrderQueryControllerTest {
         return request.header("X-Tenant-Id", tenant).header("X-User-Id", user).header("X-User-Groups", groups);
     }
 
+    /** A customer has no tenant_id in the token. */
+    private static MockHttpServletRequestBuilder asCustomer(MockHttpServletRequestBuilder request, String user) {
+        return request.header("X-User-Id", user).header("X-User-Groups", "CUSTOMER");
+    }
+
     private static OrderView assignedOrder() {
         OrderView view = Facts.partial();
         List.of(Facts.created(), Facts.paid(), Facts.accepted(), Facts.ready(), Facts.assigned())
@@ -85,7 +90,7 @@ class OrderQueryControllerTest {
                 .forEach(f -> view.apply(f, Facts.T0.plusSeconds(10)));
         when(store.findById(ORDER)).thenReturn(Optional.of(view));
 
-        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), TENANT, CUSTOMER, "CUSTOMER"))
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), CUSTOMER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.rejectionReason").value("out of stock"))
@@ -99,7 +104,7 @@ class OrderQueryControllerTest {
         OrderView view = OrderView.restore(Snapshots.withEveryFieldDifferent());
         when(store.findById(ORDER)).thenReturn(Optional.of(view));
 
-        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), "the-tenant", "the-customer", "CUSTOMER"))
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), "the-customer"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cancellationReason").value("the cancellation reason"))
                 .andExpect(jsonPath("$.rejectionReason").value("the rejection reason"))
@@ -113,7 +118,7 @@ class OrderQueryControllerTest {
     void theCustomerReadsTheirOrder() throws Exception {
         when(store.findById(ORDER)).thenReturn(Optional.of(assignedOrder()));
 
-        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), TENANT, CUSTOMER, "CUSTOMER"))
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), CUSTOMER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orderId").value(ORDER))
                 .andExpect(jsonPath("$.status").value("ASSIGNED"))
@@ -140,7 +145,7 @@ class OrderQueryControllerTest {
     void anotherCustomerAndAnotherTenantGet404() throws Exception {
         when(store.findById(ORDER)).thenReturn(Optional.of(assignedOrder()));
 
-        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), TENANT, "customer-2", "CUSTOMER"))
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), "customer-2"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Order not found"))
                 .andExpect(jsonPath("$.orderId").value(ORDER));
@@ -152,7 +157,7 @@ class OrderQueryControllerTest {
     void anOrderNotProjectedYetIs404() throws Exception {
         when(store.findById(ORDER)).thenReturn(Optional.empty());
 
-        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), TENANT, CUSTOMER, "CUSTOMER"))
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), CUSTOMER))
                 .andExpect(status().isNotFound());
     }
 
@@ -167,19 +172,48 @@ class OrderQueryControllerTest {
         verifyNoInteractions(store);
     }
 
-    @Test
-    void missingIdentityHeadersAre400() throws Exception {
-        mvc.perform(get("/api/v1/orders/{id}", ORDER).header("X-User-Groups", "CUSTOMER")
-                        .header("X-User-Id", CUSTOMER))
+    @ParameterizedTest
+    @ValueSource(strings = {"TENANT_OWNER", "TENANT_STAFF", "CUSTOMER,TENANT_OWNER"})
+    void aMerchantWithoutATenantIs400(String groups) throws Exception {
+        mvc.perform(get("/api/v1/orders").header("X-User-Groups", groups).header("X-User-Id", CUSTOMER))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Missing request context"));
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void aCallerWithoutAUserIs400() throws Exception {
+        mvc.perform(get("/api/v1/orders/{id}", ORDER).header("X-User-Groups", "CUSTOMER"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Missing request context"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"tenant-b", "not a tenant"})
+    void theTenantHeaderOfACustomerIsIgnored(String tenant) throws Exception {
+        when(store.findById(ORDER)).thenReturn(Optional.of(assignedOrder()));
+
+        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), tenant, CUSTOMER, "CUSTOMER")).andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/orders"), tenant, CUSTOMER, "CUSTOMER")).andExpect(status().isOk());
+        verify(store).findPage(eq(new ListScope.OfCustomer(CUSTOMER)), any(), any(), anyInt());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CUSTOMER,TENANT_OWNER", "CUSTOMER,TENANT_STAFF"})
+    void withBothRolesTheyOpenWhatTheyBoughtElsewhereAndListTheirTenant(String groups) throws Exception {
+        when(store.findById(ORDER)).thenReturn(Optional.of(assignedOrder()));
+
+        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), "tenant-b", CUSTOMER, groups)).andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/orders/{id}", ORDER), "tenant-b", "someone", groups)).andExpect(status().isNotFound());
+        mvc.perform(as(get("/api/v1/orders"), "tenant-b", CUSTOMER, groups)).andExpect(status().isOk());
+        verify(store).findPage(eq(new ListScope.OfTenant("tenant-b")), any(), any(), anyInt());
     }
 
     @Test
     void theCustomerListsInTheirOwnScopeWithFilters() throws Exception {
         when(store.findPage(any(), any(), any(), anyInt())).thenReturn(List.of(assignedOrder()));
 
-        mvc.perform(as(get("/api/v1/orders"), TENANT, CUSTOMER, "CUSTOMER")
+        mvc.perform(asCustomer(get("/api/v1/orders"), CUSTOMER)
                         .param("status", "ASSIGNED")
                         .param("from", "2026-12-10T00:00:00Z")
                         .param("to", "2026-12-11T00:00:00Z")
@@ -190,7 +224,7 @@ class OrderQueryControllerTest {
                 .andExpect(jsonPath("$.nextCursor").doesNotExist());
 
         ArgumentCaptor<OrderFilter> filter = ArgumentCaptor.forClass(OrderFilter.class);
-        verify(store).findPage(eq(new ListScope(TENANT, Optional.of(CUSTOMER))), filter.capture(),
+        verify(store).findPage(eq(new ListScope.OfCustomer(CUSTOMER)), filter.capture(),
                 eq(Optional.empty()), eq(6));
         assertThat(filter.getValue().status()).contains(ReadStatus.ASSIGNED);
         assertThat(filter.getValue().from()).contains(Instant.parse("2026-12-10T00:00:00Z"));
@@ -216,7 +250,7 @@ class OrderQueryControllerTest {
         mvc.perform(as(get("/api/v1/orders"), TENANT, "owner-1", "TENANT_OWNER").param("limit", "2")
                         .param("cursor", cursor))
                 .andExpect(status().isOk());
-        verify(store).findPage(eq(new ListScope(TENANT, Optional.empty())), any(),
+        verify(store).findPage(eq(new ListScope.OfTenant(TENANT)), any(),
                 eq(Optional.of(new PageKey(Facts.T0.plusSeconds(1), "o-1"))), eq(3));
     }
 

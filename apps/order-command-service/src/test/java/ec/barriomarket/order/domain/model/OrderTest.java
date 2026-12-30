@@ -33,7 +33,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 class OrderTest {
 
-    private static final Canceller MERCHANT = new Canceller.Merchant();
+    private static final Canceller MERCHANT = new Canceller.Merchant(OrderFixtures.TENANT);
+    private static final Canceller OTHER_MERCHANT = new Canceller.Merchant("tenant-2");
     private static final Canceller OWN_CUSTOMER = new Canceller.Customer(CUSTOMER);
     private static final Canceller OTHER_CUSTOMER = new Canceller.Customer("customer-2");
 
@@ -201,9 +202,17 @@ class OrderTest {
     }
 
     @Test
+    void theMerchantOfAnotherTenantDoesNotFindTheOrderWhateverItsStatus() {
+        for (OrderStatus status : OrderStatus.values()) {
+            assertThatThrownBy(() -> storedOrder(status, 2).cancel(OTHER_MERCHANT, "Not mine", NOW))
+                    .as("%s", status).isInstanceOf(OrderNotFoundException.class);
+        }
+    }
+
+    @Test
     void checkingACancellationAppliesTheSameRulesWithoutChangingTheOrder() {
         for (OrderStatus status : OrderStatus.values()) {
-            for (Canceller canceller : new Canceller[] {MERCHANT, OWN_CUSTOMER, OTHER_CUSTOMER}) {
+            for (Canceller canceller : new Canceller[] {MERCHANT, OTHER_MERCHANT, OWN_CUSTOMER, OTHER_CUSTOMER}) {
                 for (String reason : new String[] {"Too busy", " "}) {
                     Order checked = OrderFixtures.storedOrder(status, 3);
                     Order.Snapshot before = checked.snapshot();

@@ -64,6 +64,7 @@ class OrderControllerTest {
 
     private static final String VALID_ORDER = """
             {
+              "tenantId": "15af634e-0c92-4945-ae39-30f197739a34",
               "lines": [{"productId": "SKU-1", "name": "Empanada", "unitPrice": 1.50, "quantity": 4}],
               "deliveryFee": 1.00,
               "discount": 0.00,
@@ -72,6 +73,8 @@ class OrderControllerTest {
             }
             """;
 
+    /** The tenantId of VALID_ORDER: not the tenant of the merchants of these tests. */
+    private static final String STORE = "15af634e-0c92-4945-ae39-30f197739a34";
     private static final String TENANT = "tenant-1";
     private static final String USER = "user-1";
 
@@ -98,13 +101,13 @@ class OrderControllerTest {
 
     @Test
     void createForASuspendedTenantIs409() throws Exception {
-        when(createOrder.create(any())).thenThrow(new TenantSuspendedException(TENANT));
+        when(createOrder.create(any())).thenThrow(new TenantSuspendedException(STORE));
 
         mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
                 .andExpect(status().isConflict())
                 .andExpect(header().string("Content-Type", "application/problem+json"))
                 .andExpect(jsonPath("$.title").value("Tenant suspended"))
-                .andExpect(jsonPath("$.tenantId").value(TENANT));
+                .andExpect(jsonPath("$.tenantId").value(STORE));
     }
 
     @Test
@@ -113,7 +116,7 @@ class OrderControllerTest {
         when(createOrder.create(any())).thenReturn(id);
 
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
-                        .header("X-Tenant-Id", TENANT).header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER")
+                        .header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER")
                         .header("X-Correlation-Id", "corr-123"))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/api/v1/orders/" + id.value()))
@@ -124,7 +127,7 @@ class OrderControllerTest {
         ArgumentCaptor<CreateOrderCommand> captor = ArgumentCaptor.forClass(CreateOrderCommand.class);
         verify(createOrder).create(captor.capture());
         CreateOrderCommand command = captor.getValue();
-        assertThat(command.tenantId()).isEqualTo("tenant-1");
+        assertThat(command.tenantId()).as("the store of the body").isEqualTo(STORE);
         assertThat(command.customerId()).as("the customer is the caller").isEqualTo(USER);
         assertThat(command.lines()).singleElement()
                 .satisfies(l -> assertThat(l.unitPrice()).isEqualTo(Money.of("1.50")));
@@ -145,7 +148,8 @@ class OrderControllerTest {
     void invalidBodyReturns400ProblemWithFieldErrors() throws Exception {
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"lines": [{"productId": "", "name": "X", "unitPrice": -1, "quantity": 0}],
+                                {"tenantId": "15af634e-0c92-4945-ae39-30f197739a34",
+                                 "lines": [{"productId": "", "name": "X", "unitPrice": -1, "quantity": 0}],
                                  "deliveryFee": 1.00, "discount": 0,
                                  "pickup": {"lat": 120, "lon": 0},
                                  "deliveryAddress": {"street": "S", "lat": 0, "lon": 0}}
@@ -167,12 +171,50 @@ class OrderControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
-    @Test
-    void missingTenantReturns400() throws Exception {
-        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
-                        .header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER"))
+    static Stream<String> ordersWithoutAStore() {
+        String field = "\"tenantId\": \"" + STORE + "\",";
+        return Stream.of("", "\"tenantId\": null,", "\"tenantId\": \"\",", "\"tenantId\": \"la-espiga\",",
+                        "\"tenantId\": \"1-1-1-1-1\",", "\"tenantId\": \"" + STORE + " \",")
+                .map(other -> VALID_ORDER.replace(field, other));
+    }
+
+    @ParameterizedTest(name = "[{index}]")
+    @MethodSource("ordersWithoutAStore")
+    void anOrderNeedsTheIdOfAStore(String body) throws Exception {
+        mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.title").value("Validation failed"))
+                .andExpect(content().string(containsString("tenantId")));
+        verifyNoInteractions(createOrder);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CUSTOMER", "CUSTOMER,TENANT_OWNER", "CUSTOMER,TENANT_STAFF"})
+    void theStoreIsTheOneOfTheBodyNeverTheOneOfTheToken(String groups) throws Exception {
+        when(createOrder.create(any())).thenReturn(OrderId.newId());
+
+        mvc.perform(as(post("/api/v1/orders"), groups).contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_ORDER.replace(STORE, STORE.toUpperCase(java.util.Locale.ROOT))))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<CreateOrderCommand> captor = ArgumentCaptor.forClass(CreateOrderCommand.class);
+        verify(createOrder).create(captor.capture());
+        assertThat(captor.getValue().tenantId()).as("in lower case, as every other id").isEqualTo(STORE);
+        assertThat(captor.getValue().customerId()).isEqualTo(USER);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TENANT_OWNER", "TENANT_STAFF"})
+    void aMerchantWithoutATenantIs400(String group) throws Exception {
+        mvc.perform(post("/api/v1/orders/{id}/ready", UUID.randomUUID())
+                        .header("X-User-Id", USER).header("X-User-Groups", group))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Missing request context"));
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER)
+                        .header("X-User-Id", USER).header("X-User-Groups", "CUSTOMER," + group))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(markOrderReady, createOrder);
     }
 
     @Test
@@ -297,24 +339,26 @@ class OrderControllerTest {
         mvc.perform(as(post("/api/v1/orders/{id}/cancellation", id), "CUSTOMER")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"No stock\"}"))
                 .andExpect(status().isNoContent());
-        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), "tenant-1",
-                new Canceller.Customer(USER), "No stock"));
+        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id),
+                List.of(new Canceller.Customer(USER)), "No stock"));
     }
 
     static Stream<Arguments> cancellers() {
+        Canceller customer = new Canceller.Customer(USER);
+        Canceller merchant = new Canceller.Merchant(TENANT);
         return Stream.of(
-                Arguments.of("CUSTOMER", new Canceller.Customer(USER)),
-                Arguments.of("TENANT_OWNER", new Canceller.Merchant()),
-                Arguments.of("CUSTOMER,TENANT_OWNER", new Canceller.Merchant()),
-                Arguments.of("CUSTOMER,TENANT_STAFF", new Canceller.Customer(USER)));
+                Arguments.of("CUSTOMER", List.of(customer)),
+                Arguments.of("TENANT_OWNER", List.of(merchant)),
+                Arguments.of("CUSTOMER,TENANT_OWNER", List.of(merchant, customer)),
+                Arguments.of("CUSTOMER,TENANT_STAFF", List.of(customer)));
     }
 
     @ParameterizedTest(name = "{0} cancels as {1}")
     @MethodSource("cancellers")
-    void cancellationTranslatesTheGroupsToWhoCancels(String groups, Canceller canceller) throws Exception {
+    void cancellationTranslatesTheGroupsToWhoCancels(String groups, List<Canceller> cancellers) throws Exception {
         UUID id = UUID.randomUUID();
         mvc.perform(cancellation(id, groups)).andExpect(status().isNoContent());
-        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), TENANT, canceller, "No stock"));
+        verify(cancelOrder).cancel(new CancelOrderCommand(new OrderId(id), cancellers, "No stock"));
     }
 
     @Test

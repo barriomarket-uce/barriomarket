@@ -24,6 +24,7 @@ class OrderMdcInterceptorTest {
     void putsTheTenantAndTheOrderAndRemovesThemAfterwards() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("X-Tenant-Id", "tenant-a");
+        request.addHeader("X-User-Groups", "TENANT_STAFF");
         request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("orderId", "order-1"));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -37,9 +38,21 @@ class OrderMdcInterceptorTest {
     }
 
     @Test
+    void theHeaderOfACustomerIsNotLogged() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Tenant-Id", "tenant-a");
+        request.addHeader("X-User-Groups", "CUSTOMER");
+
+        interceptor.preHandle(request, new MockHttpServletResponse(), new Object());
+
+        assertThat(MDC.get("tenantId")).isNull();
+    }
+
+    @Test
     void leavesOutValuesThatDoNotLookLikeIds() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("X-Tenant-Id", "tenant a\nforged");
+        request.addHeader("X-User-Groups", "TENANT_STAFF");
 
         interceptor.preHandle(request, new MockHttpServletResponse(), new Object());
 

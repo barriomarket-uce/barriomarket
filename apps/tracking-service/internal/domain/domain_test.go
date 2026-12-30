@@ -132,6 +132,17 @@ func TestTicketIsNeverPrinted(t *testing.T) {
 	}
 }
 
+func TestIsMerchant(t *testing.T) {
+	for _, groups := range [][]Group{{GroupTenantOwner}, {GroupTenantStaff}, {GroupCustomer, GroupTenantStaff}} {
+		if !IsMerchant(groups) {
+			t.Errorf("%v must be a merchant", groups)
+		}
+	}
+	if IsMerchant(nil) || IsMerchant([]Group{GroupCustomer, "COURIER", "GLOBAL_ADMIN"}) {
+		t.Error("other groups are not merchants")
+	}
+}
+
 func TestMayTrack(t *testing.T) {
 	for _, g := range []Group{GroupCustomer, GroupTenantOwner, GroupTenantStaff} {
 		if !MayTrack([]Group{"OTHER", g}) {

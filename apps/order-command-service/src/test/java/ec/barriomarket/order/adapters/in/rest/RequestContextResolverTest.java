@@ -28,6 +28,7 @@ class RequestContextResolverTest {
                 "4c89b905-7152-43d5-b67d-faed95558432", "0f6b4a12-2c1d-4b8e-9a51-1d2e3f405060", "TENANT_OWNER,TENANT_STAFF"));
 
         assertThat(context.tenantId()).isEqualTo("4c89b905-7152-43d5-b67d-faed95558432");
+        assertThat(context.merchantTenant()).contains("4c89b905-7152-43d5-b67d-faed95558432");
         assertThat(context.userId()).isEqualTo("0f6b4a12-2c1d-4b8e-9a51-1d2e3f405060");
         assertThat(context.groups()).containsExactlyInAnyOrder(Group.TENANT_OWNER, Group.TENANT_STAFF);
     }
@@ -43,10 +44,22 @@ class RequestContextResolverTest {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"bad tenant", "-starts-with-dash", "a/b"})
-    void rejectsAMissingOrInvalidTenant(String tenant) {
-        assertThatThrownBy(() -> RequestContextResolver.resolve(request(tenant, "user-1", "CUSTOMER")))
-                .isInstanceOf(InvalidIdentityHeaderException.class)
-                .hasMessage("X-Tenant-Id header is missing or invalid");
+    void rejectsAMerchantWithAMissingOrInvalidTenant(String tenant) {
+        for (String groups : new String[] {"TENANT_OWNER", "TENANT_STAFF", "CUSTOMER,TENANT_OWNER"}) {
+            assertThatThrownBy(() -> RequestContextResolver.resolve(request(tenant, "user-1", groups)))
+                    .isInstanceOf(InvalidIdentityHeaderException.class)
+                    .hasMessage("X-Tenant-Id header is missing or invalid");
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"tenant-1", "bad tenant"})
+    void aCustomerHasNoTenantWhateverTheHeaderSays(String tenant) {
+        RequestContext context = RequestContextResolver.resolve(request(tenant, "user-1", "CUSTOMER"));
+
+        assertThat(context.merchantTenant()).isEmpty();
+        assertThatThrownBy(context::tenantId).isInstanceOf(InvalidIdentityHeaderException.class);
     }
 
     @ParameterizedTest

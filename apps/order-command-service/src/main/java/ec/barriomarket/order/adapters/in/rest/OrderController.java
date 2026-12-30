@@ -46,14 +46,16 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
  * Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints.
- * {@link AllowedGroups} on each endpoint is its RBAC rule (403); the tenant comes from the request
- * context, so another tenant's order is a 404. A cancellation also carries who asks for it, because
- * customers and merchants follow different rules.
+ * {@link AllowedGroups} on each endpoint is its RBAC rule (403); a merchant acts on the
+ * orders of the tenant of their token and a customer on the ones they placed in any store, so any
+ * other order is a 404. A cancellation carries who asks for it, because their rules differ.
  */
 @RestController
 @RequestMapping("/api/v1/orders")
@@ -84,10 +86,12 @@ public class OrderController {
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "createOrder", summary = "Place an order",
-            description = "Creates the order in CREATED and records OrderCreated (topic order-events).")
+            description = """
+                    Creates the order in CREATED and records OrderCreated (topic order-events). The store is the \
+                    tenantId of the body: a customer may buy in any of them.""")
     @AllowedGroups(Group.CUSTOMER)
     @ApiResponse(responseCode = "201", description = "Order created; Location points to the order")
-    @ApiResponse(responseCode = "409", description = "The tenant is suspended and receives no orders",
+    @ApiResponse(responseCode = "409", description = "The store (tenantId) is suspended and receives no orders",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<CreateOrderResponse> create(@Parameter(hidden = true) RequestContext context,
                                                       @Valid @RequestBody CreateOrderRequest request) {
@@ -95,7 +99,8 @@ public class OrderController {
         String customerId = context.userId();
         List<OrderLine> lines = request.lines().stream().map(OrderController::toLine).toList();
         OrderId id = createOrder.create(new CreateOrderCommand(
-                context.tenantId(),
+                // As the other services write it
+                request.tenantId().toLowerCase(Locale.ROOT),
                 customerId,
                 lines,
                 Money.of(request.deliveryFee()),
@@ -178,16 +183,17 @@ public class OrderController {
     @PostMapping("/{orderId}/cancellation")
     @Operation(operationId = "cancelOrder", summary = "Cancel the order",
             description = """
-                    Records OrderCancelled. A CUSTOMER may cancel only their own orders, and only in CREATED or \
-                    PAID (until the merchant accepts the order). A TENANT_OWNER may cancel any order of the tenant \
-                    in any status before IN_TRANSIT. A caller with both groups follows the TENANT_OWNER rule. \
+                    Records OrderCancelled. A CUSTOMER may cancel only their own orders, of any store, and only \
+                    in CREATED or PAID (until the merchant accepts the order). A TENANT_OWNER may cancel any order \
+                    of their tenant in any status before IN_TRANSIT. A caller with both groups follows the \
+                    TENANT_OWNER rule in their tenant, and the CUSTOMER rule in the orders they placed in others. \
                     From READY_FOR_PICKUP on, the trip is cancelled first and its courier is freed; if that is \
                     not possible, the order does not change.""")
     @AllowedGroups({Group.CUSTOMER, Group.TENANT_OWNER})
     @ApiResponse(responseCode = "204", description = "Order is CANCELLED")
     @ApiResponse(responseCode = "404", description = """
-            No such order for the tenant, or a CUSTOMER asked for the order of another customer (same answer, \
-            whatever its status)""",
+            No such order for the caller: it does not exist, or it belongs to another tenant or customer (same \
+            answer, whatever its status)""",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = """
             The caller can no longer cancel the order in its current status (a CUSTOMER from ACCEPTED, a \
@@ -202,16 +208,20 @@ public class OrderController {
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> cancel(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId,
                                        @Valid @RequestBody CancellationRequest request) {
-        cancelOrder.cancel(new CancelOrderCommand(new OrderId(orderId), context.tenantId(), cancellerOf(context),
-                request.reason()));
+        cancelOrder.cancel(new CancelOrderCommand(new OrderId(orderId), cancellersOf(context), request.reason()));
         return ResponseEntity.noContent().build();
     }
 
-    /** TENANT_OWNER wins over CUSTOMER; any other caller that passed the RBAC gets the stricter customer rule. */
-    private static Canceller cancellerOf(RequestContext context) {
-        return context.groups().contains(Group.TENANT_OWNER)
-                ? new Canceller.Merchant()
-                : new Canceller.Customer(context.userId());
+    /** The owner comes first, so the merchant rule wins in their own tenant. TENANT_STAFF cannot cancel. */
+    private static List<Canceller> cancellersOf(RequestContext context) {
+        List<Canceller> cancellers = new ArrayList<>();
+        if (context.groups().contains(Group.TENANT_OWNER)) {
+            cancellers.add(new Canceller.Merchant(context.tenantId()));
+        }
+        if (context.groups().contains(Group.CUSTOMER)) {
+            cancellers.add(new Canceller.Customer(context.userId()));
+        }
+        return cancellers;
     }
 
     private static OrderLine toLine(OrderLineRequest line) {

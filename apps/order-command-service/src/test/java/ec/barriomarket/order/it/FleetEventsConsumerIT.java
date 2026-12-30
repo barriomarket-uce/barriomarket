@@ -99,7 +99,7 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
     }
 
     private void cancelByOwner(OrderId id) {
-        cancel.cancel(new CancelOrderCommand(id, tenant, new Canceller.Merchant(), "closing early"));
+        cancel.cancel(new CancelOrderCommand(id, List.of(new Canceller.Merchant(tenant)), "closing early"));
     }
 
     private String state(OrderId id) {

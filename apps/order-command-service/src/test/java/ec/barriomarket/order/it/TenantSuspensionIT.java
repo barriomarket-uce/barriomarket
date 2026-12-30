@@ -21,6 +21,7 @@ class TenantSuspensionIT extends AbstractIntegrationTest {
 
     private static final String ORDER = """
             {
+              "tenantId": "%s",
               "lines": [{"productId": "SKU-1", "name": "Empanada", "unitPrice": 1.50, "quantity": 2}],
               "deliveryFee": 1.00,
               "discount": 0.00,
@@ -40,8 +41,8 @@ class TenantSuspensionIT extends AbstractIntegrationTest {
                 .defaultStatusHandler(status -> true, (request, response) -> { })
                 .build()
                 .post().uri("/api/v1/orders")
-                .header("X-Tenant-Id", tenantId).header("X-User-Id", "customer-9").header("X-User-Groups", "CUSTOMER")
-                .contentType(MediaType.APPLICATION_JSON).body(ORDER)
+                .header("X-User-Id", "customer-9").header("X-User-Groups", "CUSTOMER")
+                .contentType(MediaType.APPLICATION_JSON).body(ORDER.formatted(tenantId))
                 .retrieve().toEntity(Map.class);
     }
 

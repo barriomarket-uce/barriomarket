@@ -97,7 +97,9 @@ func (c *Client) get(ctx context.Context, orderID string, caller ports.Identity,
 	for i, g := range caller.Groups {
 		groups[i] = string(g)
 	}
-	req.Header.Set("X-Tenant-Id", caller.TenantID)
+	if caller.TenantID != "" {
+		req.Header.Set("X-Tenant-Id", caller.TenantID)
+	}
 	req.Header.Set("X-User-Id", caller.UserID)
 	req.Header.Set("X-User-Groups", strings.Join(groups, ","))
 	req.Header.Set("X-Correlation-Id", correlationID)

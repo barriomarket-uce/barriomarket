@@ -26,6 +26,11 @@ public class OrderRepositoryAdapter implements OrderRepository {
     }
 
     @Override
+    public Optional<Order> findByIdAndCustomer(OrderId id, String customerId) {
+        return jpa.findByIdAndCustomerId(id.value(), customerId).map(OrderPersistenceMapper::toDomain);
+    }
+
+    @Override
     public void save(Order order) {
         try {
             Optional<OrderJpaEntity> existing = jpa.findById(order.id().value());

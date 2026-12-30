@@ -27,6 +27,7 @@ class OrderMdcInterceptorTest {
     void putsTenantAndOrderInTheMdcAndRemovesThemAfterTheRequest() {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/orders/o-1/acceptance");
         request.addHeader(IdentityHeaders.TENANT_HEADER, "tenant-1");
+        request.addHeader(IdentityHeaders.GROUPS_HEADER, "TENANT_OWNER");
         request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
                 Map.of(OrderMdcInterceptor.ORDER_ID_VARIABLE, "2f1c6c0e-5d1b-4b8e-9a43-0c7c1d7f8a11"));
 
@@ -40,9 +41,21 @@ class OrderMdcInterceptorTest {
     }
 
     @Test
+    void theHeaderOfACustomerIsNotLogged() {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/orders");
+        request.addHeader(IdentityHeaders.TENANT_HEADER, "tenant-1");
+        request.addHeader(IdentityHeaders.GROUPS_HEADER, "CUSTOMER");
+
+        interceptor.preHandle(request, response, new Object());
+
+        assertThat(MDC.get(Correlation.MDC_TENANT_ID)).isNull();
+    }
+
+    @Test
     void leavesOutValuesThatAreNotIds() {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/orders");
         request.addHeader(IdentityHeaders.TENANT_HEADER, "tenant 1\nforged=line");
+        request.addHeader(IdentityHeaders.GROUPS_HEADER, "TENANT_OWNER");
 
         interceptor.preHandle(request, response, new Object());
 

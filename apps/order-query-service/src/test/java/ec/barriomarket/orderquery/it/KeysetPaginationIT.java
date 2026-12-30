@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
@@ -50,6 +51,10 @@ class KeysetPaginationIT extends AbstractIntegrationTest {
 
     /** Creates n orders; some share the same createdAt, so the order id breaks the ties. */
     private List<String> createOrders(int n, String customerId) {
+        return createOrders(tenant, n, customerId);
+    }
+
+    private List<String> createOrders(String tenant, int n, String customerId) {
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             String orderId = UUID.randomUUID().toString();
@@ -61,7 +66,9 @@ class KeysetPaginationIT extends AbstractIntegrationTest {
         return ids;
     }
 
+    /** The token of a customer has no tenant. */
     private List<String> readAllPages(String query, String userId, String groups, int expectedPages) {
+        String tenant = groups.equals("CUSTOMER") ? null : this.tenant;
         List<String> seen = new ArrayList<>();
         String cursor = null;
         int pages = 0;
@@ -93,16 +100,43 @@ class KeysetPaginationIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void theCustomerPagesOnlyTheirOrders() {
-        createOrders(12, "customer-1");
-        List<String> theirs = createOrders(3, "customer-2");
+    void theCustomerPagesTheirOrdersOfEveryStoreOnceNewestFirst() {
+        String otherTenant = UUID.randomUUID().toString();
+        String customer = "customer-" + UUID.randomUUID();
+        // The same times in both stores: the pages mix them and cut between orders of the same moment
+        List<String> theirs = new ArrayList<>(createOrders(13, customer));
+        theirs.addAll(createOrders(otherTenant, 12, customer));
+        createOrders(4, "customer-2");
+        List<String> othersThere = createOrders(otherTenant, 2, "customer-2");
 
-        assertThat(readAllPages("", "customer-2", "CUSTOMER", 1)).containsExactlyInAnyOrderElementsOf(theirs);
+        List<String> seen = readAllPages("", customer, "CUSTOMER", 3);
+
+        assertThat(seen).hasSize(25).doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(theirs);
+        List<Instant> createdAt = seen.stream().map(id -> Instant.parse(api.get("/api/v1/orders/" + id, null, customer,
+                "CUSTOMER").body().path("createdAt").asText())).toList();
+        assertThat(createdAt).isSortedAccordingTo(Comparator.reverseOrder());
+
+        // Each store sees only what it received, also the one with an owner who bought there
+        assertThat(readAllPages("", "owner-1", "TENANT_OWNER", 2)).hasSize(17).doesNotContainAnyElementsOf(othersThere);
+        assertThat(readAllPages("", customer, "CUSTOMER,TENANT_OWNER", 2)).hasSize(17);
+        assertThat(api.get("/api/v1/orders/" + othersThere.getFirst(), tenant, "owner-1", "TENANT_OWNER").status())
+                .isEqualTo(404);
+        assertThat(api.get("/api/v1/orders/" + theirs.getLast(), tenant, customer, "CUSTOMER,TENANT_OWNER").status())
+                .as("with both roles they open what they bought in the other store").isEqualTo(200);
+        assertThat(api.get("/api/v1/orders/" + theirs.getLast(), null, "customer-2", "CUSTOMER").status()).isEqualTo(404);
+    }
+
+    @Test
+    void aMerchantWithoutATenantIsRejected() {
+        for (String groups : List.of("TENANT_OWNER", "TENANT_STAFF", "CUSTOMER,TENANT_OWNER")) {
+            assertThat(api.get("/api/v1/orders", null, "owner-1", groups).status()).as(groups).isEqualTo(400);
+        }
     }
 
     @Test
     void filtersByStatusAndCreationWindow() {
-        List<String> ids = createOrders(6, "customer-1");
+        String customer = "customer-" + UUID.randomUUID();
+        List<String> ids = createOrders(6, customer);
         projection.project(new ProjectionCommand(ids.get(5), tenant, new OrderPaidFact(1, t0.plusSeconds(10))));
 
         assertThat(readAllPages("&status=PAID", "owner-1", "TENANT_OWNER", 1)).containsExactly(ids.get(5));
@@ -110,13 +144,13 @@ class KeysetPaginationIT extends AbstractIntegrationTest {
         projection.project(new ProjectionCommand(ids.get(4), tenant,
                 new OrderRejectedFact(2, t0.plusSeconds(11), "out of stock")));
         assertThat(readAllPages("&status=REJECTED", "owner-1", "TENANT_OWNER", 1)).containsExactly(ids.get(4));
-        assertThat(readAllPages("&status=REJECTED", "customer-1", "CUSTOMER", 1)).containsExactly(ids.get(4));
+        assertThat(readAllPages("&status=REJECTED", customer, "CUSTOMER", 1)).containsExactly(ids.get(4));
         assertThat(readAllPages("&status=PAID", "owner-1", "TENANT_OWNER", 1)).containsExactly(ids.get(5));
         projection.project(new ProjectionCommand(ids.get(0), tenant, new OrderInTransitFact(5, t0.plusSeconds(12))));
         projection.project(new ProjectionCommand(ids.get(1), tenant, new OrderInTransitFact(5, t0.plusSeconds(12))));
         projection.project(new ProjectionCommand(ids.get(1), tenant, new OrderDeliveredFact(6, t0.plusSeconds(13))));
-        assertThat(readAllPages("&status=IN_TRANSIT", "customer-1", "CUSTOMER", 1)).containsExactly(ids.get(0));
-        assertThat(readAllPages("&status=DELIVERED", "customer-1", "CUSTOMER", 1)).containsExactly(ids.get(1));
+        assertThat(readAllPages("&status=IN_TRANSIT", customer, "CUSTOMER", 1)).containsExactly(ids.get(0));
+        assertThat(readAllPages("&status=DELIVERED", customer, "CUSTOMER", 1)).containsExactly(ids.get(1));
         // Orders 2 and 3 were created at t0 + 1 s, 4 and 5 at t0 + 2 s
         String window = "&from=" + t0.plusSeconds(1) + "&to=" + t0.plusSeconds(2);
         assertThat(readAllPages(window, "owner-1", "TENANT_OWNER", 1))

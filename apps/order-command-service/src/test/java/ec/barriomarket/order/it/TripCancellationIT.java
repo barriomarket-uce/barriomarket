@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TripCancellationIT extends AbstractIntegrationTest {
 
-    private static final String TENANT = "tenant-trip-cancellation";
+    private static final String TENANT = "3f0f7a52-6a0e-4a57-8a0e-6d1a5b0c9e11";
     /** spring.datasource.hikari.maximum-pool-size */
     private static final int POOL_SIZE = 5;
 
@@ -132,6 +132,17 @@ class TripCancellationIT extends AbstractIntegrationTest {
         assertThat(state(order)).isEqualTo("CANCELLED v4");
     }
 
+    /** Their purchase in their own store: the merchant rule, and the engine gets the tenant of the order. */
+    @Test
+    void anOwnerWhoBoughtInTheirOwnStoreCancelsItAsAMerchant() {
+        OrderId order = readyOrder();
+
+        assertThat(cancel(order, "CUSTOMER,TENANT_OWNER").getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        assertThat(state(order)).isEqualTo("CANCELLED v4");
+        assertThat(ENGINE.calls(order)).singleElement().satisfies(call -> assertThat(call.tenantId()).isEqualTo(TENANT));
+    }
+
     @Test
     void aCustomerNeverReachesTheEngine() {
         OrderId order = readyOrder();
@@ -183,7 +194,11 @@ class TripCancellationIT extends AbstractIntegrationTest {
     private RestClient client(String userId, String groups) {
         return RestClient.builder()
                 .baseUrl("http://localhost:" + port + "/api/v1/orders")
-                .defaultHeader("X-Tenant-Id", TENANT)
+                .defaultHeaders(h -> {
+                    if (!groups.equals("CUSTOMER")) {
+                        h.set("X-Tenant-Id", TENANT);
+                    }
+                })
                 .defaultHeader("X-User-Id", userId)
                 .defaultHeader("X-User-Groups", groups)
                 .defaultStatusHandler(status -> true, (request, response) -> { })
@@ -194,13 +209,14 @@ class TripCancellationIT extends AbstractIntegrationTest {
         ResponseEntity<Map> created = client("customer-1", "CUSTOMER").post().contentType(MediaType.APPLICATION_JSON)
                 .body("""
                         {
+                          "tenantId": "%s",
                           "lines": [{"productId": "SKU-1", "name": "Seco de pollo", "unitPrice": 4.50, "quantity": 1}],
                           "deliveryFee": 1.50,
                           "discount": 0.00,
                           "pickup": {"lat": -0.2105, "lon": -78.4910},
                           "deliveryAddress": {"street": "Av. 6 de Diciembre N34-120", "lat": -0.1765, "lon": -78.4790}
                         }
-                        """)
+                        """.formatted(TENANT))
                 .retrieve().toEntity(Map.class);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         return new OrderId(UUID.fromString((String) created.getBody().get("orderId")));
@@ -216,7 +232,7 @@ class TripCancellationIT extends AbstractIntegrationTest {
     }
 
     private ResponseEntity<Map> cancel(OrderId order, String group) {
-        return client(group.equals("CUSTOMER") ? "customer-1" : "owner-1", group).post()
+        return client(group.contains("CUSTOMER") ? "customer-1" : "owner-1", group).post()
                 .uri("/{id}/cancellation", order.value())
                 .header("X-Correlation-Id", "corr-" + order.value())
                 .contentType(MediaType.APPLICATION_JSON).body("{\"reason\": \"Closing early\"}")

@@ -38,11 +38,16 @@ class ApplicationServicesTest {
     private final ProjectEventService projection = new ProjectEventService(store, Clock.fixed(NOW, ZoneOffset.UTC));
     private final OrderQueryService queries = new OrderQueryService(store);
 
-    private final Viewer owner = new Viewer(TENANT, "owner", Set.of(ViewerRole.TENANT_MEMBER));
-    private final Viewer customer = new Viewer(TENANT, Facts.CUSTOMER, Set.of(ViewerRole.CUSTOMER));
+    private final Viewer owner = new Viewer(Optional.of(TENANT), "owner", Set.of(ViewerRole.TENANT_MEMBER));
+    private final Viewer customer = new Viewer(Optional.empty(), Facts.CUSTOMER, Set.of(ViewerRole.CUSTOMER));
 
     private ProjectionOutcome project(String orderId, ec.barriomarket.orderquery.domain.fact.ProjectionFact fact) {
-        return projection.project(new ProjectionCommand(orderId, TENANT, fact));
+        return project(TENANT, orderId, fact);
+    }
+
+    private ProjectionOutcome project(String tenant, String orderId,
+                                      ec.barriomarket.orderquery.domain.fact.ProjectionFact fact) {
+        return projection.project(new ProjectionCommand(orderId, tenant, fact));
     }
 
     @Test
@@ -67,8 +72,8 @@ class ApplicationServicesTest {
     @Test
     void anInvisibleOrderIsNotFound() {
         project(ORDER, Facts.created());
-        Viewer stranger = new Viewer(TENANT, "customer-2", Set.of(ViewerRole.CUSTOMER));
-        Viewer otherTenant = new Viewer("tenant-b", "owner-b", Set.of(ViewerRole.TENANT_MEMBER));
+        Viewer stranger = new Viewer(Optional.empty(), "customer-2", Set.of(ViewerRole.CUSTOMER));
+        Viewer otherTenant = new Viewer(Optional.of("tenant-b"), "owner-b", Set.of(ViewerRole.TENANT_MEMBER));
 
         assertThatThrownBy(() -> queries.get(stranger, ORDER)).isInstanceOf(OrderNotFoundException.class);
         assertThatThrownBy(() -> queries.get(otherTenant, ORDER)).isInstanceOf(OrderNotFoundException.class);
@@ -111,8 +116,36 @@ class ApplicationServicesTest {
 
         assertThat(queries.list(customer, OrderFilter.none(), PageRequest.first(10)).items()).hasSize(2);
         assertThat(queries.list(owner, OrderFilter.none(), PageRequest.first(10)).items()).hasSize(5);
-        Viewer nobody = new Viewer(TENANT, "courier", Set.of());
+        Viewer nobody = new Viewer(Optional.empty(), "courier", Set.of());
         assertThat(queries.list(nobody, OrderFilter.none(), PageRequest.first(10)).items()).isEmpty();
+    }
+
+    @Test
+    void theCustomerListsAndReadsWhatTheyBoughtInEveryTenant() {
+        project(TENANT, "here", Facts.created());
+        project("tenant-b", "there", Facts.created());
+        Viewer ownerOfB = new Viewer(Optional.of("tenant-b"), "owner-b", Set.of(ViewerRole.TENANT_MEMBER));
+
+        assertThat(ids(customer)).containsExactlyInAnyOrder("here", "there");
+        assertThat(queries.get(customer, "there").tenantId()).isEqualTo("tenant-b");
+        assertThat(ids(owner)).containsExactly("here");
+        assertThat(ids(ownerOfB)).containsExactly("there");
+    }
+
+    @Test
+    void anOwnerWhoIsACustomerTooListsTheirTenantAndOpensWhatTheyBoughtInOthers() {
+        project("tenant-b", "bought", Facts.created());
+        project(TENANT, "received", Facts.created());
+        Viewer both = new Viewer(Optional.of(TENANT), Facts.CUSTOMER,
+                Set.of(ViewerRole.TENANT_MEMBER, ViewerRole.CUSTOMER));
+
+        assertThat(ids(both)).containsExactly("received");
+        assertThat(queries.get(both, "bought").orderId()).isEqualTo("bought");
+    }
+
+    private List<String> ids(Viewer viewer) {
+        return queries.list(viewer, OrderFilter.none(), PageRequest.first(10)).items().stream()
+                .map(OrderView::orderId).toList();
     }
 
     @Test

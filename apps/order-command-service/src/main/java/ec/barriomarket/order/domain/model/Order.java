@@ -169,13 +169,17 @@ public final class Order {
 
     /**
      * Rules of a cancellation, without changing the order. A customer may only cancel their own order,
-     * and only until the merchant accepts it; the merchant may cancel in any status of
-     * {@link OrderStatus#CANCELLABLE}. Ownership is checked first, so the order of another customer is
-     * "not found" whatever its status.
+     * and only until the merchant accepts it; the merchant that received it may
+     * cancel in any status of {@link OrderStatus#CANCELLABLE}. Ownership is checked first, so the order of
+     * another customer or tenant is "not found" whatever its status.
      */
     public void checkCancellation(Canceller canceller, String reason) {
         Objects.requireNonNull(canceller, "canceller");
-        if (canceller instanceof Canceller.Customer customer && !customer.customerId().equals(customerId)) {
+        boolean theirs = switch (canceller) {
+            case Canceller.Customer customer -> customer.customerId().equals(customerId);
+            case Canceller.Merchant merchant -> merchant.tenantId().equals(tenantId);
+        };
+        if (!theirs) {
             throw new OrderNotFoundException(id);
         }
         requireText(reason, "A cancellation reason is required");

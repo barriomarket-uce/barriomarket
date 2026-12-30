@@ -64,6 +64,18 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void loadsAnOrderByItsCustomerInAnyTenant() {
+        Order order = OrderFixtures.newOrder();
+        transaction.executeWithoutResult(s -> repository.save(order));
+
+        Order loaded = transaction.execute(s -> repository.findByIdAndCustomer(order.id(), OrderFixtures.CUSTOMER))
+                .orElseThrow();
+        assertThat(loaded.tenantId()).isEqualTo(OrderFixtures.TENANT);
+        Optional<Order> notTheirs = transaction.execute(s -> repository.findByIdAndCustomer(order.id(), "customer-2"));
+        assertThat(notTheirs).isEmpty();
+    }
+
+    @Test
     void theReasonsAreStoredInTheirOwnColumns() {
         Order order = Order.rehydrate(OrderFixtures.snapshotWithBothReasons());
         transaction.executeWithoutResult(s -> repository.save(order));
@@ -155,7 +167,7 @@ class OrderRepositoryIT extends AbstractIntegrationTest {
             // Another request commits a change between our read and our write
             other.executeWithoutResult(s2 -> {
                 Order theirs = repository.findByIdAndTenant(order.id(), OrderFixtures.TENANT).orElseThrow();
-                theirs.cancel(new Canceller.Merchant(), "Cancelled elsewhere", OrderFixtures.NOW);
+                theirs.cancel(new Canceller.Merchant(OrderFixtures.TENANT), "Cancelled elsewhere", OrderFixtures.NOW);
                 repository.save(theirs);
             });
             mine.confirmPayment(null, OrderFixtures.NOW);

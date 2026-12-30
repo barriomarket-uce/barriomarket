@@ -64,7 +64,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         events.send(ORDER_READY, tenant, AvroEvents.ready(orderId, tenant, t0.plusSeconds(3)));
         events.send(FLEET_EVENTS, tenant, AvroEvents.courierAssigned(orderId, tenant, "courier-7", t0.plusSeconds(4)));
 
-        OrderApi.Response response = api.await(path(), tenant, "customer-1", "CUSTOMER", hasStatus("ASSIGNED"), WAIT);
+        OrderApi.Response response = api.await(path(), null, "customer-1", "CUSTOMER", hasStatus("ASSIGNED"), WAIT);
 
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.body().path("courierId").asText()).isEqualTo("courier-7");
@@ -72,7 +72,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         assertThat(response.body().path("customerId").asText()).isEqualTo("customer-1");
         assertThat(response.body().path("lines").get(0).path("name").asText()).isEqualTo("Seco de pollo");
         assertThat(api.get(path(), tenant, "staff-1", "TENANT_STAFF").status()).isEqualTo(200);
-        assertThat(api.get(path(), tenant, "customer-2", "CUSTOMER").status()).isEqualTo(404);
+        assertThat(api.get(path(), null, "customer-2", "CUSTOMER").status()).isEqualTo(404);
         assertThat(api.get(path(), "another-tenant", "owner-2", "TENANT_OWNER").status()).isEqualTo(404);
     }
 
@@ -90,7 +90,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", t0));
         events.send(ORDER_READY, tenant, AvroEvents.ready(orderId, tenant, t0.plusSeconds(3)));
 
-        OrderApi.Response response = api.await(path(), tenant, "customer-1", "CUSTOMER",
+        OrderApi.Response response = api.await(path(), null, "customer-1", "CUSTOMER",
                 r -> hasStatus("ASSIGNED").test(r) && !r.body().path("paidAt").isNull(), WAIT);
 
         assertThat(response.status()).isEqualTo(200);
@@ -110,7 +110,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         events.send(FLEET_EVENTS, tenant, AvroEvents.tripStarted(orderId, tenant, "courier-7", t0.plusSeconds(5)));
         events.send(ORDER_EVENTS, tenant, AvroEvents.inTransit(orderId, tenant, t0.plusSeconds(6)));
 
-        OrderApi.Response inTransit = api.await(path(), tenant, "customer-1", "CUSTOMER",
+        OrderApi.Response inTransit = api.await(path(), null, "customer-1", "CUSTOMER",
                 r -> hasStatus("IN_TRANSIT").test(r) && !r.body().path("courierId").isNull(), WAIT);
         assertThat(inTransit.body().path("status").asText()).isEqualTo("IN_TRANSIT");
         assertThat(inTransit.body().path("courierId").asText()).isEqualTo("courier-7");
@@ -119,7 +119,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         events.send(FLEET_EVENTS, tenant, AvroEvents.tripCompleted(orderId, tenant, "courier-7", t0.plusSeconds(7)));
         events.send(ORDER_EVENTS, tenant, AvroEvents.delivered(orderId, tenant, t0.plusSeconds(8)));
 
-        OrderApi.Response delivered = api.await(path(), tenant, "customer-1", "CUSTOMER", hasStatus("DELIVERED"), WAIT);
+        OrderApi.Response delivered = api.await(path(), null, "customer-1", "CUSTOMER", hasStatus("DELIVERED"), WAIT);
         assertThat(delivered.body().path("status").asText()).isEqualTo("DELIVERED");
         assertThat(delivered.body().path("orderVersion").asLong()).isEqualTo(6);
         assertThat(delivered.body().path("courierId").asText()).isEqualTo("courier-7");
@@ -137,7 +137,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         events.send(FLEET_EVENTS, tenant, AvroEvents.courierAssigned(orderId, tenant, "courier-8", t0.plusSeconds(4)));
         events.send(ORDER_EVENTS, tenant, AvroEvents.inTransit(orderId, tenant, t0.plusSeconds(6)));
 
-        OrderApi.Response response = api.await(path(), tenant, "customer-1", "CUSTOMER",
+        OrderApi.Response response = api.await(path(), null, "customer-1", "CUSTOMER",
                 r -> hasStatus("DELIVERED").test(r) && !r.body().path("courierId").isNull()
                         && !r.body().path("readyAt").isNull(), WAIT);
 
@@ -176,7 +176,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         events.send(ORDER_EVENTS, tenant, AvroEvents.paid(orderId, tenant, t0.plusSeconds(1)));
         events.send(ORDER_EVENTS, tenant, AvroEvents.rejected(orderId, tenant, t0.plusSeconds(2)));
 
-        OrderApi.Response response = api.await(path(), tenant, "customer-1", "CUSTOMER", hasStatus("REJECTED"), WAIT);
+        OrderApi.Response response = api.await(path(), null, "customer-1", "CUSTOMER", hasStatus("REJECTED"), WAIT);
 
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.body().path("status").asText()).isEqualTo("REJECTED");
@@ -185,7 +185,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
         assertThat(Instant.parse(response.body().path("rejectedAt").asText()))
                 .isEqualTo(t0.plusSeconds(2).truncatedTo(ChronoUnit.MILLIS));
         assertThat(response.body().path("cancellationReason").isNull()).isTrue();
-        assertThat(api.get(path(), tenant, "customer-2", "CUSTOMER").status()).isEqualTo(404);
+        assertThat(api.get(path(), null, "customer-2", "CUSTOMER").status()).isEqualTo(404);
     }
 
     @Test
@@ -204,7 +204,7 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
     @Test
     void theProjectionMetricsArePublishedPerTopic() {
         events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", t0));
-        api.await(path(), tenant, "customer-1", "CUSTOMER", hasStatus("CREATED"), WAIT);
+        api.await(path(), null, "customer-1", "CUSTOMER", hasStatus("CREATED"), WAIT);
 
         String metrics = RestClient.create("http://localhost:" + port).get().uri("/actuator/prometheus")
                 .retrieve().body(String.class);

@@ -92,12 +92,14 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   < 500 ms, plus the 500 ms cycle of the outbox relay of `order-command-service`). Clients retry
   with a short backoff; the E2E tests and `infra/k6/smoke.js` poll the same way.
 - **RBAC** (`@AllowedGroups({CUSTOMER, TENANT_OWNER, TENANT_STAFF})`; any other group → `403`).
-  Identity comes from the headers Kong sets (ADR-014): `X-Tenant-Id` and `X-User-Id` are required.
+  Identity comes from the headers Kong sets (ADR-014): `X-User-Id` is
+  required, and `X-Tenant-Id` only for a merchant (ignored for a `CUSTOMER`, BM-57).
 
   | Caller | Sees |
   |---|---|
-  | `CUSTOMER` | the orders of their tenant whose `customerId` is `X-User-Id` |
+  | `CUSTOMER` | the orders of any store whose `customerId` is `X-User-Id` |
   | `TENANT_OWNER`, `TENANT_STAFF` | every order of their tenant |
+  | a merchant who is a `CUSTOMER` too | by id, both; the list has only their tenant |
 
   An order the caller may not see answers `404`, never `403`, so ids of other customers or tenants
   are not revealed.
@@ -107,8 +109,9 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 - **Filters:** `status` (`CREATED`, `PAID`, `ACCEPTED`, `READY_FOR_PICKUP`, `ASSIGNED`,
   `IN_TRANSIT`, `DELIVERED`, `CANCELLED`, `REJECTED`),
   `from` (inclusive) and `to` (exclusive) on the creation time, ISO-8601. `from` must be before `to`.
-- **Indexes:** `(tenant_id, status, created_at, order_id)`, `(tenant_id, customer_id, created_at,
-  order_id)` and `(tenant_id, created_at, order_id)` for the unfiltered owner list. There is no
+- **Indexes:** `(tenant_id, status, created_at, order_id)`, `(tenant_id, created_at, order_id)` for the
+  unfiltered list of a merchant, and `(customer_id, created_at, order_id)` for the one of a customer. `PagePlanIT`
+  checks with `EXPLAIN` that each list uses its own. There is no
   full-text search (YAGNI, see ADR-003).
 
 ## Metrics
@@ -165,8 +168,8 @@ PowerShell, from the repository root:
 docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps up -d --build
 
 # Place an order with order-command-service (README of that service), then read it
-$customer = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
-$owner = @{ 'X-Tenant-Id' = 'tenant-demo'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
+$customer = @{ 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' }
+$owner = @{ 'X-Tenant-Id' = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
 Invoke-RestMethod -Uri "http://localhost:8084/api/v1/orders/<orderId>" -Headers $customer
 Invoke-RestMethod -Uri "http://localhost:8084/api/v1/orders?status=READY_FOR_PICKUP&limit=10" -Headers $owner
 

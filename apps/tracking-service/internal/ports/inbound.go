@@ -54,6 +54,7 @@ type TelemetryUseCase interface {
 
 // Identity is the caller, as Kong sets it from the access token (ADR-014).
 type Identity struct {
+	// TenantID is empty for a caller who is not a merchant.
 	TenantID string
 	UserID   string
 	Groups   []domain.Group

@@ -122,6 +122,11 @@ class RecordTripProgressServiceTest {
             }
 
             @Override
+            public Optional<Order> findByIdAndCustomer(OrderId id, String customerId) {
+                throw new AssertionError("the trip events look for the order by tenant");
+            }
+
+            @Override
             public void save(Order changed) {
                 throw new OrderConcurrencyException(changed.id());
             }
