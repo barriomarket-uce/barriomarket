@@ -23,16 +23,19 @@
 //     cross-tenant 404 is not checked: it needs the owner of another store, and the E2E tests cover it;
 //   - GET /api/v1/stores with the customer token -> 200 with stores; the menu of the first one -> 200; one photo
 //     without token -> 200; the stores without token -> 401;
+//   - with SMOKE_INVENTORY=1 (inventory-service deployed): GET /api/v1/inventory with the owner token -> 200 with
+//     the stock of the store, and with the customer token -> 403;
 //   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page, its CSP and the
 //     limit of bm-rate-limit-web, a path under /api/ that no service has -> 404 and not the page, and
-//     /docs/api -> 200 with the openapi.yaml of its five services (REQ-21);
+//     /docs/api -> 200 with the openapi.yaml of its six services (REQ-21);
 //   - a burst above the 100 requests/s per IP limit of bm-rate-limit -> 429.
 //
 // Environment (credentials are read from the environment, never from -e, and never printed):
 //   BASE_URL (Kong proxy, e.g. http://localhost:18080), COGNITO_REGION (us-east-1),
 //   COGNITO_CLIENT_ID (bm-api), COGNITO_ENDPOINT (only for a local gateway), SMOKE_CUSTOMER_USERNAME / SMOKE_CUSTOMER_PASSWORD,
 //   SMOKE_OWNER_USERNAME / SMOKE_OWNER_PASSWORD, BURST_SIZE (300), BURST_ROUNDS (3), SMOKE_TENANTS (0),
-//   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10), CATALOG_WAIT_S (120), SMOKE_WEB (0).
+//   SMOKE_ORDER_QUERY (0), ORDER_QUERY_WAIT_S (10), CATALOG_WAIT_S (120), SMOKE_INVENTORY (0),
+//   SMOKE_WEB (0).
 //   up.sh passes BURST_SIZE=150 in QA: kubectl port-forward on Windows refuses part of 300
 //   parallel connections, while 150 still exceeds the limit by 50 %. PROD (NLB) keeps 300.
 import http from 'k6/http';
@@ -47,6 +50,7 @@ const BURST_SIZE = Number(__ENV.BURST_SIZE || RATE_LIMIT_PER_SECOND * 3);
 const BURST_ROUNDS = Number(__ENV.BURST_ROUNDS || 3);
 const SMOKE_TENANTS = __ENV.SMOKE_TENANTS === '1';
 const SMOKE_ORDER_QUERY = __ENV.SMOKE_ORDER_QUERY === '1';
+const SMOKE_INVENTORY = __ENV.SMOKE_INVENTORY === '1';
 const SMOKE_WEB = __ENV.SMOKE_WEB === '1';
 const ORDER_QUERY_WAIT_S = Number(__ENV.ORDER_QUERY_WAIT_S || 10);
 
@@ -122,6 +126,8 @@ const STEPS = {
   catalog_menu: 'GET menu (CUSTOMER, catalog-service)',
   catalog_photo: 'GET photo without token (catalog-service)',
   catalog_no_token: 'GET stores without token',
+  inventory_owner: 'GET inventory (TENANT_OWNER)',
+  inventory_customer: 'GET inventory (CUSTOMER)',
   web_page: 'GET /login (web)',
   web_unknown_api: 'GET unknown API path (web)',
   web_api_docs: 'GET /docs/api (web)',
@@ -225,6 +231,18 @@ export default function smoke({ customer, owner, tenantId }) {
   record('catalog_no_token', anonymousStores);
   check(anonymousStores, { 'catalog: stores without token -> 401': (r) => r.status === 401 });
 
+  if (SMOKE_INVENTORY) {
+    const stock = get('/api/v1/inventory', owner.access, 'inventory-owner');
+    record('inventory_owner', stock);
+    check(stock, {
+      'inventory: owner -> 200 with the stock of the store': (r) =>
+        r.status === 200 && r.json('items').some(({ sku }) => sku === 'SKU-PAN-YUCA'),
+    });
+    const asCustomer = get('/api/v1/inventory', customer.access, 'inventory-customer');
+    record('inventory_customer', asCustomer);
+    check(asCustomer, { 'inventory: CUSTOMER -> 403': (r) => r.status === 403 });
+  }
+
   if (SMOKE_WEB) {
     const page = get('/login', null, 'web-page');
     record('web_page', page);
@@ -247,8 +265,8 @@ export default function smoke({ customer, owner, tenantId }) {
     const specs = list.status === 200 ? list.json() : [];
     check(docs, {
       'web: /docs/api -> 200 with Swagger UI': (r) => r.status === 200 && r.body.includes('/docs/api/swagger-ui-bundle.js'),
-      'web: /docs/api has the five APIs': () =>
-        specs.length === 5 &&
+      'web: /docs/api has the six APIs': () =>
+        specs.length === 6 &&
         specs.every(({ name, url }) => {
           const spec = get(url, null, 'web-api-docs');
           return spec.status === 200 && spec.body.startsWith('openapi: 3.1') && spec.body.includes(`title: ${name}`);

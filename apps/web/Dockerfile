@@ -23,6 +23,7 @@ COPY apps/order-command-service/openapi.yaml apps/order-command-service/
 COPY apps/order-query-service/openapi.yaml apps/order-query-service/
 COPY apps/tracking-service/openapi.yaml apps/tracking-service/
 COPY apps/catalog-service/openapi.yaml apps/catalog-service/
+COPY apps/inventory-service/openapi.yaml apps/inventory-service/
 RUN cd apps/web && npx --no-install next build && node scripts/build-api-docs.mjs && node scripts/check-build.mjs \
     && node scripts/csp-hashes.mjs out /csp-hashes.conf
 

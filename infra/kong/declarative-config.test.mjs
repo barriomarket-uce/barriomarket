@@ -72,6 +72,7 @@ test('only the web and the photos have the higher rate limit, and no route is wi
       'catalog-service',
       'catalog-service-path-2',
       'catalog-service-public',
+      'inventory-service',
       'order-command-service',
       'order-query-service',
       'tracking-service',

@@ -19,8 +19,8 @@ function* objects(value) {
   for (const child of Object.values(value)) yield* objects(child);
 }
 
-test('zap-scan.sh scans the five APIs, and three of them with an order', () => {
-  assert.deepEqual(list('APIS'), ['order-command-service', 'order-query-service', 'auth-tenant-service', 'tracking-service', 'catalog-service']);
+test('zap-scan.sh scans the six APIs, and three of them with an order', () => {
+  assert.deepEqual(list('APIS'), ['order-command-service', 'order-query-service', 'auth-tenant-service', 'tracking-service', 'catalog-service', 'inventory-service']);
   assert.deepEqual(list('ORDER_APIS'), ['order-command-service', 'order-query-service', 'tracking-service']);
 });
 
@@ -56,6 +56,14 @@ test('catalog-service: the photo is the example, and the store and the product a
   const store = stores.find(({ slug }) => slug === copy.components.parameters.Slug.example);
   const [sku] = copy.paths['/api/v1/products/{sku}'].get.parameters;
   assert.ok(JSON.stringify(store).includes(`"${sku.example}"`));
+});
+
+test('inventory-service: the product is one that no store sells', () => {
+  assert.ok(script.includes('copy_args+=("sku=SKU-ZAP")'));
+  const copy = parse(scanCopy(specOf('inventory-service'), TARGET, { sku: 'SKU-ZAP' }));
+  const { parameters } = copy.paths['/api/v1/inventory/{sku}'].put;
+  assert.equal(parameters.find(({ name }) => name === 'sku').example, 'SKU-ZAP');
+  assert.ok(!readFileSync(new URL('../../apps/catalog-cms/src/seed/stores.json', import.meta.url), 'utf8').includes('SKU-ZAP'));
 });
 
 test('refuses a spec without the relative server', () => {
