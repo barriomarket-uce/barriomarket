@@ -17,8 +17,11 @@ VALUES="infra/helm/values/academy"
 source "${HERE}/env.sh"
 # Order: order-query-service first, because tracking-service asks it. auth-tenant-service is not here: neither
 # script calls it.
-SERVICES=(order-query-service order-command-service fleet-dispatch-engine tracking-service catalog-service web)
+SERVICES=(order-query-service order-command-service inventory-service payment-service fleet-dispatch-engine
+  tracking-service catalog-service web)
 IMAGES=("${SERVICES[@]}" catalog-cms)
+# The default of deploy/compose/docker-compose.yml: La Espiga
+DEMO_TENANT_ID="0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90"
 PROFILE="integration"
 CHART_ARGS=()
 
@@ -122,6 +125,8 @@ db_secret() {
 }
 db_secret order-command-service order_cmd
 db_secret order-query-service order_qry
+db_secret inventory-service inventory
+db_secret payment-service payment
 db_secret fleet-dispatch-engine fleet
 db_secret catalog-service catalog
 apply_secret bm-apps catalog-link --from-literal=CATALOG_READ_TOKEN=local-catalog-read-token-0000000000 \
@@ -160,6 +165,8 @@ log "Platform ready: Kong $(pinned KONG_CHART_VERSION), metrics-server $(pinned 
 declare -A LOCAL_ARGS=(
   [order-command-service]="--set env.SPRING_PROFILES_ACTIVE=local"
   [order-query-service]="--set env.SPRING_PROFILES_ACTIVE=local"
+  [inventory-service]="--set env.SPRING_PROFILES_ACTIVE=local --set env.DEMO_TENANT_ID=${DEMO_TENANT_ID}"
+  [payment-service]="--set env.SPRING_PROFILES_ACTIVE=local"
   [fleet-dispatch-engine]="--set env.DB_SSLMODE=disable"
   [tracking-service]="--set env.DYNAMODB_ENDPOINT=http://dynamodb:8000 --set env.TRACKING_TABLE=bm-tracking-history --set env.AWS_ACCESS_KEY_ID=local --set env.AWS_SECRET_ACCESS_KEY=local"
 )
@@ -175,7 +182,7 @@ for service in "${SERVICES[@]}"; do kube -n bm-apps rollout status "deploy/${ser
 # After the others are ready: catalog-service does not wait for Strapi
 helmk upgrade --install catalog-cms infra/helm/catalog-cms -n bm-apps \
   --set image.repository=barriomarket/catalog-cms --set image.tag=local --set image.pullPolicy=Never \
-  --set-string demoTenantId=0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90 --set database.ssl=false \
+  --set-string demoTenantId="$DEMO_TENANT_ID" --set database.ssl=false \
   --set persistence.storageClassName=standard >/dev/null
 kube -n bm-apps rollout status deploy/catalog-cms --timeout=480s
 
