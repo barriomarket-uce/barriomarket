@@ -8,7 +8,7 @@
 
 - `POST /api/v1/orders` aceptaba el precio, el envío, el descuento y la ubicación de la tienda que enviaba el cliente. Quien alterara la solicitud decidía cuánto pagaba (corregido en BM-58).
 - No hay stock: se puede pedir cualquier cantidad de cualquier producto. El servicio existe desde BM-60; los pedidos lo usan desde BM-62.
-- El pago es un paso de demostración: el dueño de la tienda llama a `payment-confirmation`. El cliente no puede pagar.
+- El pago es un paso de demostración: el dueño de la tienda llama a `payment-confirmation`. El cliente no puede pagar. `payment-service` existe desde BM-61; el cobro mueve el pedido desde BM-62.
 - El Sprint 4 trae `catalog-service`, `inventory-service` y `payment-service`, así que la compra pasa a depender de cuatro servicios que pueden fallar por separado.
 
 ## Decisión
@@ -157,6 +157,113 @@
 - **Contador en Redis:** rápido, pero el stock y el evento quedarían en dos sitios que pueden diferir.
 - **Control optimista con versión:** con muchos pedidos sobre un producto, casi todos reintentarían.
 - **Vencer con la hora del pod:** una réplica adelantada liberaría una reserva que otra todavía confirma.
+
+## Implementación (BM-61)
+
+`payment-service` cobra el pedido con una pasarela simulada y devuelve el dinero si el pedido se cancela o se rechaza. **Hasta BM-62, un cobro aprobado no cambia el estado del pedido**: nadie consume `payment-events`.
+
+**Pedido (copia local).** Sale de `order-events` y solo guarda id, tienda, cliente, total, moneda y estado. Solo avanza: `OPEN` → `PAID` → `CANCELLED` o `REJECTED`. Un evento repetido o atrasado no cambia nada. Si el cierre llega antes que `OrderCreated`, el pedido queda guardado sin contenido y nunca admite cobro.
+
+**Pago (una fila por intento).** La tabla cubre todos los casos. "Pedido cerrado" es `CANCELLED` o `REJECTED`.
+
+| Pago actual | Hecho | Pago final | Respuesta | Evento |
+|---|---|---|---|---|
+| Ninguno, `DECLINED` o `VOIDED` | Cobrar, pedido `OPEN` | `PROCESSING`, y se llama a la pasarela | Según el resultado | — |
+| Ninguno, `DECLINED` o `VOIDED` | Cobrar, pedido `PAID`, cerrado o de total 0 | Igual | 409 | — |
+| `PROCESSING` | Cobrar otra vez | Igual | 202 | — |
+| `PROCESSING` | La pasarela aprueba, pedido sin cerrar | `CAPTURED` | 201 | `PaymentCaptured` |
+| `PROCESSING` | La pasarela aprueba, pedido ya cerrado | `REFUND_PENDING` | 409 | `PaymentCaptured` |
+| `PROCESSING` | La pasarela rechaza | `DECLINED` | 402 | — |
+| `PROCESSING` | La pasarela no responde | Igual: lo resuelve el proceso periódico | 202 | — |
+| `PROCESSING` | La pasarela dice que la clave está anulada | `VOIDED` | 409 `PAYMENT_NOT_COMPLETED` | — |
+| `PROCESSING` | Revisión: la pasarela ya tiene resultado | `CAPTURED`, `REFUND_PENDING` o `DECLINED` | — | `PaymentCaptured` si se cobró |
+| `PROCESSING` | Revisión: no lo conoce, y confirma la anulación | `VOIDED` | — | — |
+| `PROCESSING` | Revisión: no lo conocía, pero **el cobro entró antes que la anulación** | El resultado que devuelve la anulación: como si se hubiera consultado. Nunca `VOIDED` | — | `PaymentCaptured` si se cobró |
+| `PROCESSING` | El pedido se cierra | Igual: se reembolsa al confirmarse | — | — |
+| `CAPTURED` | Cobrar otra vez | Igual | 200, el mismo pago | — |
+| `CAPTURED` | `OrderPaid` | Igual | — | — |
+| `CAPTURED` | El pedido se cierra | `REFUND_PENDING` | — | — |
+| `REFUND_PENDING` | La pasarela reembolsa | `REFUNDED` | — | `PaymentRefunded` |
+| `REFUND_PENDING` | La pasarela falla | Igual: se repite con la misma clave, con una espera que crece hasta 60 s | — | — |
+| `REFUND_PENDING` o `REFUNDED` | Cobrar, o un evento repetido | Igual | 409 | — |
+
+**API.** Por Kong, solo para `CUSTOMER`. El importe nunca viene en la solicitud. El cliente decide por el `code`.
+
+| Caso de `POST /api/v1/payments` | Estado | `code` |
+|---|---|---|
+| Cobrado ahora | 201 | `PAYMENT_APPROVED` |
+| Ya estaba cobrado | 200 | `PAYMENT_APPROVED` |
+| Sin resultado todavía | 202 | `PAYMENT_IN_PROGRESS`, con `Retry-After` |
+| Rechazado; se puede intentar otra vez | 402 | `CARD_DECLINED`, `INSUFFICIENT_FUNDS` |
+| El pedido no admite cobro | 409 | `ORDER_NOT_PAYABLE`, con `reason`: `CANCELLED`, `REJECTED`, `ALREADY_PAID` o `NOTHING_TO_PAY` |
+| El intento se anuló antes de cobrar; se puede repetir | 409 | `PAYMENT_NOT_COMPLETED` |
+| No es una tarjeta de prueba | 422 | `TEST_CARDS_ONLY` |
+| Solicitud no válida, también un vencimiento pasado | 400 | `INVALID_REQUEST`, sin repetir lo recibido |
+| Pedido desconocido o de otro cliente: la misma respuesta | 404 | `ORDER_NOT_FOUND` |
+| Esta solicitud no cobró ni cobrará | 503 | `PAYMENT_UNAVAILABLE`, con `Retry-After` |
+
+`GET /api/v1/payments/{orderId}` devuelve el último intento con 200 y su `code`, que también puede ser `REFUND_IN_PROGRESS` o `PAYMENT_REFUNDED`. Sin intentos, 404 `PAYMENT_NOT_FOUND`.
+
+**Un solo cobro.** Lo asegura un índice único parcial: un pedido tiene como máximo un intento que no esté rechazado ni anulado. El bloqueo de la fila del pedido solo sirve para dar una buena respuesta a cada solicitud.
+
+**Sin `Idempotency-Key`.** El pedido ya identifica lo que se cobra. Y tras un rechazo, repetir debe ser un intento nuevo.
+
+**La pasarela, fuera de toda transacción.** Se guarda el intento, se llama sin ocupar una conexión y se guarda el resultado. El id del pago es su clave en la pasarela.
+
+**Cortar o llamar es una sola decisión.** A los 7 s la solicitud se corta. Si todavía no se llamó a la pasarela, ya no se la llama y la respuesta es 503. Desde que se la llama, cualquier fallo responde 202: nunca se dice que no se cobró sin saberlo. Si no se sabe si el intento quedó guardado, tampoco se llama.
+
+**Resultado desconocido.** Cada réplica revisa cada segundo los pagos pendientes, con `FOR UPDATE SKIP LOCKED`. La primera revisión llega a los 8 s, después del corte. Consulta a la pasarela con la clave y, si no la conoce, la anula, así un cobro atrasado se rechaza. No necesita la tarjeta. La solicitud y la revisión pueden coincidir: solo cambia un pago que siga en `PROCESSING`, con la fila bloqueada, y la segunda ve el resultado de la primera.
+
+**Qué queda tras una caída**
+
+| Cuándo cae | Qué queda | Cómo termina |
+|---|---|---|
+| Antes de guardar el intento | Nada | El cliente repite |
+| Después de guardarlo, antes de cobrar | `PROCESSING`, desconocido en la pasarela | `VOIDED` |
+| Después de cobrar, antes de guardar el resultado | `PROCESSING`, aprobado en la pasarela | `CAPTURED`, o reembolso si el pedido se cerró |
+| Después de guardar el resultado, antes de publicar | El evento, en el outbox | Lo publica cualquier réplica |
+| Entre anular y guardar | `PROCESSING`, anulado en la pasarela | `VOIDED` |
+| Después de reembolsar, antes de guardar | `REFUND_PENDING` | `REFUNDED`: un solo reembolso y un solo evento |
+| Al consumir un evento, antes de confirmar el offset | El cambio, guardado | El evento se repite y no cambia nada |
+
+**Pasarela simulada.** Está detrás de un puerto con cobrar, consultar, anular y reembolsar, idempotentes por clave. Anular es atómico y devuelve el estado final de la clave. Su registro es una tabla propia que solo usa su adaptador, y se niega a funcionar dentro de una transacción del servicio. Sobrevive a un reinicio y es común a las réplicas.
+
+**Datos de la tarjeta.** Número, CVC y vencimiento solo existen mientras se lee la solicitud, que los convierte en uno de cuatro resultados de prueba. No están en ninguna columna, evento, métrica, log ni respuesta, ni siquiera los cuatro últimos dígitos. Las tarjetas de prueba están en el [README](../../apps/payment-service/README.md#test-cards).
+
+**Eventos.** Tópico `payment-events`, clave `tenantId`, 6 particiones y 7 días: `PaymentCaptured` y `PaymentRefunded`, con `paymentId`, importe y moneda. No hay evento de rechazo, porque nadie lo consumiría. Tampoco API de reembolso: todos los casos terminan en `OrderCancelled` u `OrderRejected`.
+
+**Límites conocidos**
+
+- **Un evento saltado puede dejar dinero cobrado de un pedido cancelado.** El consumidor salta un evento cuyo esquema no está en el registro, y Apicurio los pierde al reiniciarse. Si era un `OrderCancelled`, ese pedido se queda con el cobro hasta que alguien lo revise. Se cuenta en `payment_order_events_skipped_total` y deja un `WARN` con tópico, partición y offset.
+- Un pedido recién cancelado se puede cobrar si su evento aún no llegó. Se reembolsa cuando llega.
+- **Tras la muerte brusca de un pod, sus eventos esperan hasta 45 s**, el tiempo en que Kafka da por muerto a un consumidor. Mientras tanto, un pedido nuevo puede dar 404 y un reembolso no empieza. Con una parada normal no pasa. Es igual en todos los consumidores del proyecto.
+- Un pedido creado más de 7 días antes del primer despliegue da 404: su evento ya no está en Kafka.
+- Con una tarjeta que no responde, el pago queda en proceso unos 10 s.
+- No hay tope de intentos rechazados por pedido.
+- Un pedido pagado con tarjeta y también por `payment-confirmation` conserva el cobro. Es posible hasta BM-62.
+
+**Para BM-62**
+
+- `paymentId` es la referencia del pago del pedido.
+- Un `PaymentCaptured` puede llegar con el pedido ya cerrado. Entonces siempre le sigue `PaymentRefunded`, sin pedirlo.
+- El límite de los eventos saltados vale también para quien consuma `payment-events`.
+- Al retirar `payment-confirmation`:
+  - `zap-scan.sh` necesita otro pedido que no se pueda cobrar. Hoy usa uno pagado sin este servicio y exige `ALREADY_PAID`. Con uno ya cobrado, cada pago respondería 200, también sin cobrar.
+  - El caso (ac) de la E2E paga así el pedido que la tienda rechaza.
+- `deploy/kind` no incluye el servicio.
+
+**Para BM-63**
+
+- **Justo después de crear el pedido, un 404 se reintenta unos segundos.** Su evento tarda unos 0,5 s en llegar (medido en Compose: p95 de 0,57 s en 50 pedidos).
+- La pantalla necesita un estado "en proceso": con un 202 se consulta el `GET` hasta que cambie.
+- La API nunca devuelve los cuatro últimos dígitos, que el diseño muestra.
+- La respuesta llega en menos de 10 s, y la web espera 15.
+
+**Descartado**
+
+- **Llamar a la pasarela dentro de la transacción:** una pasarela lenta ocuparía las 5 conexiones, y una real no se puede deshacer con un `ROLLBACK`.
+- **Guardar la tarjeta para reintentar el cobro:** consultar y anular por clave no la necesitan.
+- **Responder error cuando se agota el plazo:** el cliente pagaría otra vez algo que quizá ya se cobró.
 
 ## Alternativas consideradas
 

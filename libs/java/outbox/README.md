@@ -10,8 +10,7 @@ The relay is concurrency-sensitive code: a transaction-scoped advisory lock so o
 publishes, rows sent in id order, results checked in order, marking stops at the first failure and
 sending stops at the first failed `send()` so a cycle waits at most one `max.block.ms`. Two copies
 that drift apart would break the delivery guarantees of one service without any test noticing.
-`order-command-service`, `auth-tenant-service` and `inventory-service` use it, and the sagas of ADR-003 will add
-`payment-service`.
+`order-command-service`, `auth-tenant-service`, `inventory-service` and `payment-service` use it.
 
 ## Usage
 

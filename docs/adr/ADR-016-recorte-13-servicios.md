@@ -30,7 +30,7 @@ No se construyen, aunque otro documento, el diseño de pantallas o un script los
 | 2 | `auth-tenant-service` | Java 21 | Existe |
 | 3 | `order-command-service` | Java 21 | Existe |
 | 4 | `order-query-service` | Java 21 | Existe |
-| 5 | `payment-service` | Java 21 | Sprint 4 (BM-61) |
+| 5 | `payment-service` | Java 21 | Sprint 4 (BM-61, hecho el 2026-12-30) |
 | 6 | `inventory-service` | Java 21 | Sprint 4 (BM-60, hecho el 2026-12-30) |
 | 7 | `catalog-service` | Node 22 + TypeScript, con Strapi | Sprint 4 (BM-55 y BM-56) |
 | 8 | `fleet-dispatch-engine` | Go 1.27 | Existe |
