@@ -6,6 +6,7 @@ import { useApi, useSession } from '../session/app-session';
 import { Cart } from '../shop/cart';
 import { STORE } from '../shop/catalog';
 import { Checkout } from '../shop/checkout';
+import { AttemptStore } from '../shop/order-attempt';
 import { StoresApi } from '../shop/stores-api';
 import { Toast, type ToastMessage } from '../ui/toast';
 
@@ -30,7 +31,13 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
     const orders = new OrdersApi(api);
     const stores = new StoresApi(api);
     const cart = new Cart(window.sessionStorage, username);
-    return { orders, cart, checkout: new Checkout(async (order) => orders.create(await stores.tenantOf(STORE.slug), order), cart) };
+    const checkout = new Checkout(
+      (tenantId, order, key) => orders.create(tenantId, order, key),
+      () => stores.tenantOf(STORE.slug),
+      cart,
+      new AttemptStore(window.sessionStorage, username),
+    );
+    return { orders, cart, checkout };
   });
   const [toast, setToast] = useState<ToastMessage>();
   const [cartNotice, setCartNotice] = useState<string>();

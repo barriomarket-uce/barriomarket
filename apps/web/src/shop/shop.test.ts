@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { HttpError, NetworkError, SessionEndedError, TimeoutError } from '../api/errors';
+import type { NewOrder } from '../orders/orders-api';
 import { CognitoError } from '../session/cognito';
 import { Cart, forgetCarts, summaryOf } from './cart';
 import { DEMO_ADDRESSES, type GeoPoint, SECTIONS, STORE } from './catalog';
 import { Checkout, failureOf, newOrder } from './checkout';
 import { formatMoney, parseAmount, toAmount } from './money';
+import { AttemptStore } from './order-attempt';
 import { StoreUnavailableError } from './stores-api';
 
 describe('money', () => {
@@ -105,29 +107,41 @@ describe('cart', () => {
 });
 
 describe('checkout', () => {
+  const STORE_TENANT = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90';
   let cart: Cart;
   const address = DEMO_ADDRESSES[0];
   if (!address) throw new Error('No address');
-  const order = () => newOrder(cart, address, ' Portón verde ');
+  const order = (reference = ' Portón verde ') => newOrder(cart, address, reference);
+  const problem = (status: number, code: string, more = {}) => new HttpError(status, undefined, undefined, { status, code, ...more });
+  const stored = () => new AttemptStore(sessionStorage, 'ana').read();
+
+  type Create = (tenantId: string, order: NewOrder, key: string) => Promise<string | undefined>;
+  const create = vi.fn<Create>();
+  const tenantOf = vi.fn<() => Promise<string>>();
+  /** Also what a reload does */
+  const open = () => new Checkout(create, tenantOf, cart, new AttemptStore(sessionStorage, 'ana'));
+  const keys = () => create.mock.calls.map(([, , key]) => key);
 
   beforeEach(() => {
+    create.mockReset().mockResolvedValue('id-1');
+    tenantOf.mockReset().mockResolvedValue(STORE_TENANT);
     cart = new Cart(sessionStorage, 'ana');
     cart.add('SKU-PAN-YUCA', 2);
   });
 
-  test('sends the catalog prices, never the ones of the storage', () => {
-    expect(order()).toMatchObject({
-      lines: [{ productId: 'SKU-PAN-YUCA', name: 'Pan de yuca', quantity: 2, unitPrice: 35 }],
-      deliveryFee: 90,
-      reference: 'Portón verde',
-      dropoff: address.location,
-    });
+  test('sends only what the customer decides', async () => {
+    await open().submit(order());
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      STORE_TENANT,
+      { lines: [{ productId: 'SKU-PAN-YUCA', quantity: 2 }], street: address.street, reference: 'Portón verde', dropoff: address.location },
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+    );
   });
 
-  test('two taps send one order, and only the 201 empties the cart', async () => {
+  test('two taps send one order, and only the 201 empties the cart and forgets the key', async () => {
     let answer: (id: string) => void = () => undefined;
-    const create = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
-    const checkout = new Checkout(create, cart);
+    create.mockImplementation(() => new Promise<string>((resolve) => (answer = resolve)));
+    const checkout = open();
     const first = checkout.submit(order());
     expect(await checkout.submit(order())).toBeUndefined();
     checkout.open();
@@ -136,16 +150,26 @@ describe('checkout', () => {
     answer('id-1');
     expect(await first).toEqual({ orderId: 'id-1' });
     expect(create).toHaveBeenCalledTimes(1);
-    expect(cart.getState()).toEqual([]);
+    expect(sessionStorage).toHaveLength(0);
     checkout.open();
     expect(checkout.getState()).toEqual({ status: 'idle' });
+  });
+
+  test('the next order has another key', async () => {
+    const checkout = open();
+    await checkout.submit(order());
+    checkout.open();
+    cart.add('SKU-PAN-YUCA', 2);
+    await checkout.submit(order());
+    expect(new Set(keys()).size).toBe(2);
   });
 
   test('what was added while the order was on its way stays in the cart', async () => {
     cart.add('SKU-CAFE', 3);
     let answer: (id: string) => void = () => undefined;
-    const checkout = new Checkout(() => new Promise<string>((resolve) => (answer = resolve)), cart);
-    const sent = checkout.submit(order());
+    create.mockImplementation(() => new Promise<string>((resolve) => (answer = resolve)));
+    const sent = open().submit(order());
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
     cart.add('SKU-PAN-YUCA');
     cart.setQuantity('SKU-CAFE', 1);
     cart.add('SKU-QUESADILLA', 2);
@@ -155,33 +179,110 @@ describe('checkout', () => {
     expect(new Cart(sessionStorage, 'ana').getState()).toEqual(cart.getState());
   });
 
-  test('an answer that arrives after signing out leaves no cart', async () => {
+  test.each(['answers', 'fails'])('an order that %s after signing out leaves nothing in the tab', async (how) => {
     let answer: (id: string) => void = () => undefined;
-    const checkout = new Checkout(() => new Promise<string>((resolve) => (answer = resolve)), cart);
-    const sent = checkout.submit(order());
+    let fail: (error: Error) => void = () => undefined;
+    create.mockImplementation(() => new Promise<string>((resolve, reject) => ((answer = resolve), (fail = reject))));
+    const sent = open().submit(order());
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
     cart.add('SKU-CAFE');
     forgetCarts(sessionStorage);
-    answer('id-1');
+    if (how === 'answers') answer('id-1');
+    else fail(new NetworkError('x'));
     await sent;
     expect(sessionStorage).toHaveLength(0);
   });
 
-  test('without an answer it keeps the cart, does not repeat and does not forget the warning', async () => {
-    const create = vi.fn().mockRejectedValue(new NetworkError('x'));
-    const checkout = new Checkout(create, cart);
+  test('after an unknown result it repeats exactly the same request, also after a reload, without reading the store', async () => {
+    create.mockRejectedValueOnce(new TimeoutError('x')).mockRejectedValueOnce(new NetworkError('x'));
+    const checkout = open();
     expect(await checkout.submit(order())).toBeUndefined();
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(cart.getState()).toHaveLength(1);
     checkout.open();
     expect(checkout.getState()).toEqual({ status: 'failed', reason: 'unknown' });
+    expect(checkout.mayDuplicate(order())).toBe(false);
+    // The store cannot be read any more: saying that the order was not created would be false
+    tenantOf.mockRejectedValue(new StoreUnavailableError('x'));
+    await checkout.submit(order());
+
+    const reloaded = open();
+    expect(reloaded.getState()).toEqual({ status: 'failed', reason: 'unknown' });
+    expect(reloaded.lastOrder).toEqual(order());
+    expect(await reloaded.submit(order())).toEqual({ orderId: 'id-1' });
+    expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+    expect(create.mock.calls[2]).toEqual(create.mock.calls[0]);
+    expect(tenantOf).toHaveBeenCalledTimes(1);
+    expect(stored()).toBeUndefined();
   });
 
-  test('a definite refusal is forgotten when the screen opens again', async () => {
-    const checkout = new Checkout(vi.fn().mockRejectedValue(new HttpError(409)), cart);
+  test('a page that is closed before the answer does not know the result either', async () => {
+    create.mockImplementation(() => new Promise(() => undefined));
+    void open().submit(order());
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
+    expect(open().getState()).toEqual({ status: 'failed', reason: 'unknown' });
+  });
+
+  test.each([
+    ['the session', new SessionEndedError('x')],
+    ['Cognito', new CognitoError('InternalErrorException', '', 500)],
+    ['the limit of Kong', new HttpError(429)],
+    ['the gateway', new HttpError(400)],
+    ['a 403', new HttpError(403)],
+    ['the network', new NetworkError('x')],
+    ['the store', new StoreUnavailableError('x')],
+  ])('after an unknown result, a failure of %s leaves it unknown', async (_, error) => {
+    create.mockRejectedValueOnce(new NetworkError('x')).mockRejectedValueOnce(error);
+    const checkout = open();
     await checkout.submit(order());
-    expect(checkout.getState()).toEqual({ status: 'failed', reason: 'suspended' });
+    await checkout.submit(order());
+    expect(checkout.getState()).toEqual({ status: 'failed', reason: 'unknown' });
+    expect(open().getState()).toEqual({ status: 'failed', reason: 'unknown' });
+  });
+
+  test('after an unknown result, an answer of the service resolves it', async () => {
+    create.mockRejectedValueOnce(new NetworkError('x')).mockRejectedValueOnce(problem(409, 'STORE_CLOSED'));
+    const checkout = open();
+    await checkout.submit(order());
+    await checkout.submit(order());
+    expect(checkout.getState()).toEqual({ status: 'failed', reason: 'closed' });
+    expect(checkout.mayDuplicate(order('Otra'))).toBe(false);
     checkout.open();
     expect(checkout.getState()).toEqual({ status: 'idle' });
+    // The rejection did not use up the key
+    await checkout.submit(order());
+    expect(new Set(keys()).size).toBe(1);
+  });
+
+  test('another content after an unknown result has another key, and the warning stays until the order exists', async () => {
+    create.mockRejectedValueOnce(new NetworkError('x')).mockRejectedValueOnce(problem(503, 'CATALOG_UNAVAILABLE'));
+    const checkout = open();
+    await checkout.submit(order());
+    expect(checkout.mayDuplicate(order('Otra'))).toBe(true);
+    await checkout.submit(order('Otra'));
+    expect(new Set(keys()).size).toBe(2);
+    expect(checkout.getState()).toEqual({ status: 'failed', reason: 'catalog' });
+
+    const reloaded = open();
+    expect(reloaded.mayDuplicate(order('Otra'))).toBe(true);
+    // Without its id the user goes to the list, where the two orders would be
+    expect(await reloaded.submit(order('Otra'))).toEqual({});
+    expect(keys()[2]).toBe(keys()[1]);
+    expect(reloaded.mayDuplicate(order())).toBe(false);
+  });
+
+  test('a store that cannot be read sends nothing, and the key stays', async () => {
+    tenantOf.mockRejectedValueOnce(new StoreUnavailableError('x'));
+    const checkout = open();
+    await checkout.submit(order());
+    expect(checkout.getState()).toEqual({ status: 'failed', reason: 'store-unavailable' });
+    expect(create).not.toHaveBeenCalled();
+    const key = stored()?.key;
+    await checkout.submit(order());
+    expect(keys()).toEqual([key]);
+  });
+
+  test.each(['{', 'null', '{"key":1}', '{"key":"a","order":{}}'])('ignores a stored attempt that is broken: %s', (value) => {
+    sessionStorage.setItem('bm.order.ana', value);
+    expect(open().getState()).toEqual({ status: 'idle' });
   });
 
   test.each([
@@ -191,13 +292,31 @@ describe('checkout', () => {
     [new HttpError(504), 'unknown'],
     [new HttpError(408), 'unknown'],
     [new HttpError(400), 'invalid'],
-    [new HttpError(409), 'suspended'],
+    [new HttpError(409), 'not-created'],
     [new HttpError(429), 'not-created'],
     [new HttpError(403), 'not-created'],
+    [problem(400, 'INVALID_REQUEST'), 'invalid'],
+    [problem(404, 'STORE_NOT_FOUND'), 'suspended'],
+    [problem(409, 'STORE_SUSPENDED'), 'suspended'],
+    [problem(409, 'STORE_CLOSED', { opensAt: 'soon' }), 'closed'],
+    [problem(503, 'CATALOG_UNAVAILABLE'), 'catalog'],
+    [problem(422, 'IDEMPOTENCY_KEY_REUSED'), 'unknown'],
+    [problem(500, 'SOMETHING_NEW'), 'unknown'],
     [new StoreUnavailableError('x', { cause: new NetworkError('x') }), 'store-unavailable'],
     [new SessionEndedError('x'), 'not-created'],
     [new CognitoError('InternalErrorException', '', 500), 'not-created'],
   ])('%s: %s', (error, reason) => {
-    expect(failureOf(error)).toBe(reason);
+    expect(failureOf(error)).toEqual({ reason });
+  });
+
+  test('a rejection says when the store opens and which products it does not have', () => {
+    expect(failureOf(problem(409, 'STORE_CLOSED', { opensAt: '2026-12-31T12:00:00Z' }))).toEqual({
+      reason: 'closed',
+      opensAt: new Date('2026-12-31T12:00:00Z'),
+    });
+    expect(failureOf(problem(409, 'PRODUCTS_UNAVAILABLE', { unknownProducts: ['SKU-A', 1], soldOutProducts: ['SKU-CAFE'] }))).toEqual({
+      reason: 'products',
+      productIds: ['SKU-A', 'SKU-CAFE'],
+    });
   });
 });
