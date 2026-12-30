@@ -1060,6 +1060,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | Load Tests (runs 52746045281 y 52760881386) | 8 min 5 s; p99 de despacho de 0,143 s y p95 de la proyección de 136 ms | 10 min 3 s; 0,097 s y 80 ms |
 
     Casi toda la diferencia está en levantar Compose: 104 s más en E2E Tests y 91 s más en Load Tests, donde ahora se construye una imagen más. El tiempo varía entre corridas: en `2379b29`, E2E Tests tardó 15 min 12 s.
+  - **Functional Tests en el PR** falló una vez de dos (run 52763549594), en un commit de solo documentación: en la prueba de confirmar contra vencer ganó siempre el vencimiento, porque su plazo era fijo y el runner iba lento. Las 60 rondas eran coherentes. Ahora el plazo se ajusta en cada ronda y se dan los dos resultados en cualquier equipo; pasa también con todos los núcleos ocupados.
   - **Capacidad, para BM-64.** Medido en Compose: 213 MiB en reposo y 265 MiB a saturación, con límite de 512; 2 conexiones en reposo y 5 como máximo. Lo demás es cálculo, con 384 MiB y 5 conexiones por réplica. `payment-service` se supone igual, porque también es Java.
 
     | | Hoy | Con inventory | Con inventory y payment |

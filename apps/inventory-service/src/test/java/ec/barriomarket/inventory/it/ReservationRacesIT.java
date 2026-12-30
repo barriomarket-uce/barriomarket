@@ -133,10 +133,15 @@ class ReservationRacesIT extends AbstractIntegrationTest {
         }
     }
 
-    /** One of the two results, never a mix: the status, the stock and the only event agree with the answer. */
+    /**
+     * One of the two results, never a mix: the status, the stock and the only event agree with the answer. The time
+     * left grows when the expiration wins and shrinks when the confirmation does, so the rounds stay where the two
+     * meet, whatever the speed of the computer.
+     */
     @Test
     void confirmingAndExpiringAtOnceEndsInOneOfThem() throws Exception {
         Set<ConfirmResult> seen = new HashSet<>();
+        double millisLeft = 4;
         for (int round = 0; round < ROUNDS; round++) {
             StockFixture store = new StockFixture(db).with("SKU-A", 10);
             UUID order = UUID.randomUUID();
@@ -145,7 +150,7 @@ class ReservationRacesIT extends AbstractIntegrationTest {
             db.sql("""
                     UPDATE reservations SET expires_at = clock_timestamp() + make_interval(secs => ?)
                     WHERE order_id = ?
-                    """).params(0.001 * (round % 12), order).update();
+                    """).params(millisLeft / 1000, order).update();
             List<ConfirmResult> results = atOnce(3, List.<Callable<ConfirmResult>>of(
                     () -> first.confirm(order),
                     () -> expireUntilClosed(first, store, order),
@@ -153,6 +158,7 @@ class ReservationRacesIT extends AbstractIntegrationTest {
 
             ConfirmResult result = results.get(0);
             seen.add(result);
+            millisLeft = result == ConfirmResult.CONFIRM_RESULT_CONFIRMED ? millisLeft / 1.5 : Math.min(millisLeft * 1.5, 500);
             if (result == ConfirmResult.CONFIRM_RESULT_CONFIRMED) {
                 assertThat(store.status(order)).isEqualTo("CONFIRMED");
                 assertThat(store.units("SKU-A")).isEqualTo(new Units(8, 0));
