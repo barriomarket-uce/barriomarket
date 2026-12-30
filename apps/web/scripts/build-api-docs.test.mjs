@@ -58,7 +58,10 @@ test.each(SERVICES)('%s: "Try it out" asks for no header that Kong writes', (ser
     );
   // The services say so in the description of each one. The catalog is the same for everybody: it reads none
   expect(headersOf(original).some(({ description }) => description.includes('Set by Kong'))).toBe(service !== 'catalog-service');
-  expect(headersOf(spec).filter(({ required, description }) => required || description.includes('Set by Kong'))).toEqual([]);
+  expect(headersOf(spec).filter(({ description }) => description.includes('Set by Kong'))).toEqual([]);
+  // The only one that a client must write
+  const required = headersOf(spec).filter((header) => header.required).map(({ name }) => name);
+  expect(required).toEqual(service === 'order-command-service' ? ['Idempotency-Key'] : []);
   const others = (document) => headersOf(document).filter(({ description }) => !description.includes('Set by Kong'));
   expect(others(spec)).toEqual(others(original));
   expect({ ...spec, paths: Object.keys(spec.paths) }).toEqual({ ...original, paths: Object.keys(original.paths) });
