@@ -74,7 +74,8 @@ test('the rejections of the service keep the cart and explain', async ({ page })
   await page.getByRole('button', { name: add }).click();
   await goToCheckout(page);
   const rejections = [
-    [409, { code: 'STORE_CLOSED', opensAt: '2026-12-31T16:00:00Z' }, 'La tienda está cerrada. Abre el 31 dic a las 11:00.'],
+    // Never the day of the test, whose message has no date
+    [409, { code: 'STORE_CLOSED', opensAt: '2099-12-31T16:00:00Z' }, 'La tienda está cerrada. Abre el 31 dic a las 11:00.'],
     [409, { code: 'PRODUCTS_UNAVAILABLE', unknownProducts: [], soldOutProducts: ['SKU-PAN-YUCA'] }, 'La tienda ya no tiene: Pan de yuca.'],
     [409, { code: 'INSUFFICIENT_STOCK', shortages: [{ productId: 'SKU-PAN-YUCA', requested: 5, available: 3 }] }, 'Solo quedan 3 de Pan de yuca y pediste 5.'],
     [503, { code: 'CATALOG_UNAVAILABLE' }, 'No pudimos confirmar los precios. Tu pedido no se creó'],
