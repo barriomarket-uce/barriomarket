@@ -343,7 +343,7 @@ Cada 5 s, una tarea cancela los pedidos `CREATED` con el plazo cumplido, según 
 | El plazo vence mientras se confirma | Inventario responde `CONFIRMED` o `EXPIRED`, con su fila bloqueada. Si el vencimiento gana después de un `CONFIRMED`, `OrderCancelled` devuelve las unidades | `ExpirationIT` |
 | La tienda rechaza un pedido pagado | Stock devuelto y reembolso | E2E (ag) |
 | Inventario caído todo el plazo | El pedido se cancela igual. El evento repetido lo ve cerrado y avanza | `ExpirationIT` |
-| Pagos caído todo el plazo | El pedido se cancela. Al volver, pagos lee los eventos en orden; un cobro pendiente se reembolsa | `outages.ts` |
+| Pagos caído todo el plazo | El pedido se cancela. Al volver, pagos lee los eventos en orden; un cobro pendiente se reembolsa | Por partes: `ExpirationIT` vence sin pagos, y la E2E (ah) reembolsa un cobro tardío. `outages.ts` detiene pagos unos 30 s, no los 15 minutos |
 | La cancelación llega antes que la reserva | Queda una marca `RELEASED`, y la reserva tardía se rechaza | `OrderEventsIT` |
 
 ### Caídas

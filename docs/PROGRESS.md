@@ -1161,7 +1161,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | Load Tests | 10 min 7 s; p99 de despacho de 0,160 s y p95 de la proyección de 93 ms | 8 min 32 s; 0,160 s y 76 ms |
 
     E2E Tests falló la primera vez: dos pruebas de la web, anteriores a esta tarea, suponían que el 31 de diciembre siempre es otro día. Corregidas.
-  - **Sin probar:** AWS, y el escaneo completo de ZAP con el pedido nuevo.
+  - **Sin probar:** AWS, el escaneo completo de ZAP con el pedido nuevo y `payment-service` caído los 15 minutos completos.
 
 ---
 
