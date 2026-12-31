@@ -404,8 +404,8 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 | Qué | Resultado |
 |---|---|
 | Del cobro aprobado a PAID, 5.127 pedidos con `hpa-load.sh` | p50 de 0,30 s y p95 de 0,49 s |
-| Trabajo de `order-command-service` por cada cobro | 6 a 10 ms de media. Una tienda admite unos 43 ms antes de acumular retraso a 60 escrituras/s |
-| HPA a 60 escrituras/s | De 2 a 3 réplicas, pedida a los 215 a 220 s. En `qa`, a los 206 s |
+| Trabajo de `order-command-service` por cada cobro | 6 a 14 ms de media; lo más alto, en una réplica recién creada. Una tienda admite unos 43 ms antes de acumular retraso a 60 escrituras/s |
+| HPA a 60 escrituras/s | De 2 a 3 réplicas, pedida a los 215 a 220 s, en 3 de 4 ejecuciones. En la otra, con pods ya usados, la CPU quedó en 59–79 % y no escaló. En `qa`, una ejecución, a los 206 s |
 | Se reinicia la única réplica de `inventory-service`, con 5 pedidos/s | Ningún error: el pod viejo sigue 10 s y el nuevo arranca en 4 s |
 | Esa réplica muere sin cierre ordenado | 3 de 366 pedidos reciben 503, durante 0,4 s; los demás esperan hasta 5,7 s. Todos se crean al repetir |
 

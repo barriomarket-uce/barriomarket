@@ -1142,7 +1142,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Consistencia:** una comprobación nueva cruza los tres esquemas. Encontró los 15 errores que se le pusieron en una copia, y no encontró ninguno tras toda la E2E ni tras matar inventario, pagos, pedidos y Apicurio, uno por vez, con 478 pedidos en curso.
   - **`PaymentRacesIT.twoResolversShareTheWork`:** la causa estaba en la prueba. Un reembolso sin respuesta se repite a los 5 s, y no lo esperaba. Ahora hace fallar 15 de 20 a propósito y comprueba que cada uno se reembolsa una sola vez.
   - **40 pedidos a la vez con el equipo cargado,** cinco veces en `qa` y cinco en la rama: 400 de 400 creados y ninguna conexión cortada. Matando el servicio a la mitad, las conexiones las cierra su lado. Repetir con la misma clave dio un pedido y una reserva cada vez; si el pod muere entre reservar y guardar, la primera reserva queda sin pedido hasta su vencimiento.
-  - **En kind, con dos réplicas.** Los pedidos, las reservas y los pagos coinciden después de todas las mediciones:
+  - **En kind, con dos réplicas.** La comprobación de consistencia pasó después de los scripts y de la primera carga del HPA. Después se midió la versión de `qa` sobre la misma base: sus 4.942 pedidos no tienen reserva ni pago, y son los únicos 9.884 avisos de la última comprobación. No se repitió tras el último `prod-load.sh`:
 
     | Script | Resultado |
     |---|---|
