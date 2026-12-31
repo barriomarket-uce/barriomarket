@@ -6,6 +6,7 @@ import ec.barriomarket.order.application.CancelOrderService;
 import ec.barriomarket.order.application.ConfirmPaymentService;
 import ec.barriomarket.order.application.CreateOrderService;
 import ec.barriomarket.order.application.CreationTimes;
+import ec.barriomarket.order.application.ExpireOrdersService;
 import ec.barriomarket.order.application.MarkOrderReadyService;
 import ec.barriomarket.order.application.RecordTenantStatusService;
 import ec.barriomarket.order.application.RecordTripProgressService;
@@ -16,6 +17,7 @@ import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
 import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
+import ec.barriomarket.order.ports.in.ExpireOrdersUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
 import ec.barriomarket.order.ports.in.RecordTenantStatusUseCase;
 import ec.barriomarket.order.ports.in.RecordTripProgressUseCase;
@@ -90,6 +92,12 @@ public class BeanConfiguration {
                                               OrderCommandLog commandLog, StockReservations stock, UnitOfWork unitOfWork,
                                               Clock clock) {
         return new SettlePaymentService(repository, publisher, commandLog, stock, unitOfWork, clock);
+    }
+
+    @Bean
+    ExpireOrdersUseCase expireOrdersUseCase(OrderRepository repository, DomainEventPublisher publisher,
+                                            OrderCommandLog commandLog, UnitOfWork unitOfWork, Clock clock) {
+        return new ExpireOrdersService(repository, publisher, commandLog, unitOfWork, clock);
     }
 
     /** One idempotent upsert per event: no surrounding transaction needed. */

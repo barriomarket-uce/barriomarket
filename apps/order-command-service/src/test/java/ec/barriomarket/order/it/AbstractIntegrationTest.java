@@ -90,6 +90,8 @@ public abstract class AbstractIntegrationTest {
         // Every context shares the database: only FleetEventsConsumerIT and SettlementIT start these consumers
         registry.add("bm.fleet-events.auto-startup", () -> "false");
         registry.add("bm.payment-events.auto-startup", () -> "false");
+        // Only the instances of ExpirationIT have the job
+        registry.add("order.expiration.enabled", () -> "false");
     }
 
     /** Another process of the service. Its consumers and its relay are off, unless the test turns them on. */
@@ -106,7 +108,8 @@ public abstract class AbstractIntegrationTest {
                 "inventory.grpc.target", INVENTORY.target(),
                 "spring.kafka.listener.auto-startup", false));
         properties.putAll(Map.of("outbox.relay.enabled", false, "bm.fleet-events.auto-startup", false,
-                "bm.tenant-events.auto-startup", false, "bm.payment-events.auto-startup", false));
+                "bm.tenant-events.auto-startup", false, "bm.payment-events.auto-startup", false,
+                "order.expiration.enabled", false));
         properties.putAll(overrides);
         return new Instance(new SpringApplicationBuilder(OrderCommandServiceApplication.class).profiles("local")
                 .run(properties.entrySet().stream().map(property -> "--" + property.getKey() + "=" + property.getValue())

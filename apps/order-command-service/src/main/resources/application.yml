@@ -68,7 +68,8 @@ spring:
   task:
     scheduling:
       pool:
-        size: 2
+        # Outbox relay, outbox cleanup and expiration of the orders
+        size: 3
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
@@ -132,6 +133,11 @@ order:
     timeout: 12500ms
     # Like the threads of the server
     max-concurrent: 200
+  # Cancels the orders that nobody paid before the end of their reservation (15 minutes, inventory-service)
+  expiration:
+    enabled: true
+    fixed-delay-ms: 5000
+    max-per-pass: 500
 
 outbox:
   relay:
