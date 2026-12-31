@@ -100,11 +100,11 @@ function randomPoint() {
 }
 
 /** An order in La Espiga, the store of the demo tenant, which never closes. */
-export function orderBody(tenantId, reference) {
+export function orderBody(tenantId, reference, sku = 'SKU-PAN-YUCA') {
   const dropOff = randomPoint();
   return JSON.stringify({
     tenantId,
-    lines: [{ productId: 'SKU-PAN-YUCA', quantity: 2 }],
+    lines: [{ productId: sku, quantity: 2 }],
     deliveryAddress: { street: 'Av. Amazonas N24-03', reference, lat: dropOff.lat, lon: dropOff.lon },
   });
 }

@@ -3,13 +3,15 @@ import { evaluate, neededRate, timeline, type HpaRun, type HpaSample } from './e
 
 const at = (seconds: number, cpu: number | undefined, desired = 2, ready = desired): HpaSample => ({ at: seconds * 1000, clock: '10:00:00', cpu, desired, ready });
 
+const payments = { approved: 9_000, failed: 0, requestP95Ms: 40, paidP95Ms: 1_000, paidMaxMs: 2_000 };
+
 /** Two replicas that use 10 % idle and cpu under load; the third is asked for at 250 s and ready at 300 s. */
 function run(cpu: number, scales: boolean, change: Partial<HpaRun> = {}): HpaRun {
   const samples = [at(-1, 10), at(-1, 10)];
   for (let second = 0; second <= 400; second += 5) {
     samples.push(at(second, second < 60 ? 10 : cpu, scales && second >= 250 ? 3 : 2, scales && second >= 300 ? 3 : 2));
   }
-  const load = { requests: 20_000, errorRate: 0, p95Ms: 80, rateLimited: 0, unanswered: 0, dropped: 0 };
+  const load = { requests: 20_000, errorRate: 0, p95Ms: 80, rateLimited: 0, unanswered: 0, dropped: 0, payments };
   return { service: 'order-command-service', target: 60, minimum: 2, rate: 60, samples, load, tunnel: false, ...change };
 }
 
@@ -18,6 +20,7 @@ describe('evaluate', () => {
     const { outcome, problems, markdown } = evaluate(run(90, true));
     expect({ outcome, problems }).toEqual({ outcome: 'passed', problems: [] });
     expect(markdown).toContain('Desired 3: after 250 s; ready: after 300 s');
+    expect(markdown).toContain('9000 approved, 0 failed');
   });
 
   it('fails without a new replica, and says the rate it needs', () => {
@@ -33,12 +36,13 @@ describe('evaluate', () => {
   });
 
   it('fails with errors at the limit, slow answers, a 429 or a lower rate', () => {
-    const load = { requests: 20_000, errorRate: 0.001, p95Ms: 500, rateLimited: 2, unanswered: 0, dropped: 67 };
+    const load = { requests: 20_000, errorRate: 0.001, p95Ms: 500, rateLimited: 2, unanswered: 0, dropped: 101, payments: { ...payments, failed: 3 } };
     expect(evaluate(run(90, true, { load })).problems).toEqual([
       '2 answers 429',
       '0.10 % of errors (limit < 0.1 %)',
+      '3 orders did not get to PAID',
       'p95 of 500 ms (limit < 500 ms)',
-      'k6 could not start 67 iterations: the rate was lower than 60 writes/s',
+      'k6 could not start 101 iterations: the rate was lower than 60 writes/s',
     ]);
   });
 
@@ -46,12 +50,12 @@ describe('evaluate', () => {
     const early = run(90, true);
     early.samples.unshift(at(-1, 10, 3, 2));
     expect(evaluate(early).problems).toEqual(['the HPA had scaled before the load']);
-    const load = { requests: 0, errorRate: 0, p95Ms: 0, rateLimited: 0, unanswered: 0, dropped: 0 };
+    const load = { requests: 0, errorRate: 0, p95Ms: 0, rateLimited: 0, unanswered: 0, dropped: 0, payments };
     expect(evaluate(run(90, true, { load })).problems).toEqual(['there was no load']);
   });
 
   it('is not valid when the port-forward lost requests, and fails when the balancer did', () => {
-    const load = { requests: 20_000, errorRate: 0.01, p95Ms: 80, rateLimited: 0, unanswered: 200, dropped: 0 };
+    const load = { requests: 20_000, errorRate: 0.01, p95Ms: 80, rateLimited: 0, unanswered: 200, dropped: 0, payments };
     expect(evaluate(run(90, true, { load, tunnel: true })).outcome).toBe('invalid');
     expect(evaluate(run(90, true, { load })).outcome).toBe('failed');
   });

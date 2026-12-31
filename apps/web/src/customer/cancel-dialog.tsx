@@ -27,7 +27,7 @@ interface CancelDialogProps {
   onClose: () => void;
 }
 
-/** CUS-12.m1. It promises no refund: payment-service does not exist. */
+/** CUS-12.m1. It does not mention the refund, which payment-service makes by itself. */
 export function CancelDialog({ cancellation, cancellable, onClose }: CancelDialogProps) {
   const state = useObservable(cancellation);
   const [reason, setReason] = useState<string>();

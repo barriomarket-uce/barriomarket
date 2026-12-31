@@ -32,7 +32,7 @@ for (const api of list('APIS')) {
   });
 }
 
-for (const [api, count] of [['order-command-service', 5], ['order-query-service', 1], ['tracking-service', 1]]) {
+for (const [api, count] of [['order-command-service', 4], ['order-query-service', 1], ['tracking-service', 1]]) {
   test(`${api}: the order is the example of every orderId of a path, and nothing else changes`, () => {
     const expected = parse(specOf(api));
     expected.servers[0].url = `${TARGET}/`;
@@ -67,7 +67,7 @@ test('inventory-service: the product is one that no store sells', () => {
 });
 
 test('payment-service: the order is the example of the path and of the body, and nothing else changes', () => {
-  assert.ok(script.includes('copy_args+=("orderId=${PAID_ORDER_ID}" "body.orderId=${PAID_ORDER_ID}")'));
+  assert.ok(script.includes('copy_args+=("orderId=${CANCELLED_ORDER_ID}" "body.orderId=${CANCELLED_ORDER_ID}")'));
   const expected = parse(specOf('payment-service'));
   expected.servers[0].url = `${TARGET}/`;
   expected.paths['/api/v1/payments/{orderId}'].get.parameters.find(isOrderId).example = ORDER;

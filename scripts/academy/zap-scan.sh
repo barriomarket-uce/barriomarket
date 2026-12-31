@@ -17,9 +17,9 @@
 #   - Catalog: catalog-service is scanned with a store, a product and a photo of the demonstration data.
 #   - Stock: inventory-service is scanned with a SKU that no store sells, so the scan never changes the stock of
 #     a real product. It leaves that row, and the ones of the values that ZAP tries, in the store of the user.
-#   - Payments: payment-service is scanned as demo-customer (another seed user would only get 403) with a DELIVERED
-#     order of that customer. It was paid without this service, so every payment answers 409 and nothing is charged.
-#     One payment is tried first, and without that 409 nothing is scanned (infra/zap/payment-check.mjs).
+#   - Payments: payment-service is scanned as demo-customer (another seed user would only get 403) with an order
+#     that the script creates and cancels without paying: every payment answers 409 and nothing is charged. It is
+#     tried first with the card that is declined, and without that 409 nothing is scanned (infra/zap/unpayable-order.mjs).
 #   - Rules: infra/zap/rules.tsv (a false positive is IGNOREd there with its justification).
 #   - Result: HTML and JSON reports per API in ~/.bm-academy/zap/<timestamp>/ (outside the
 #     repository); zap-report.mjs fails if any High alert lacks a justified IGNORE.
@@ -154,18 +154,12 @@ for api in "${SELECTED[@]}"; do
   break
 done
 
-# The one of the customer is looked for with their token, so it belongs to them
-PAID_ORDER_ID=""
+# The customer creates it, so it belongs to them
+CANCELLED_ORDER_ID=""
 if [[ -n "$CUSTOMER_TOKEN" ]]; then
-  status=0
-  order="$(ZAP_AUTH_HEADER_VALUE="$CUSTOMER_TOKEN" node "${ROOT}/infra/zap/delivered-order.mjs" find "$GATEWAY")" || status=$?
-  [[ "$status" -ne 3 ]] ||
-    fail "${CUSTOMER_USER} has no DELIVERED order, and nothing was scanned. Run first: bash scripts/academy/tracking-latency.sh --profile ${PROFILE}"
-  [[ "$status" -eq 0 ]] || fail "Could not look for a DELIVERED order of ${CUSTOMER_USER}; nothing was scanned."
-  read -r PAID_ORDER_ID _ <<<"$order"
-  ZAP_AUTH_HEADER_VALUE="$CUSTOMER_TOKEN" node "${ROOT}/infra/zap/payment-check.mjs" "$GATEWAY" "$PAID_ORDER_ID" ||
-    fail "The order ${PAID_ORDER_ID} cannot be used to scan payment-service; nothing was scanned."
-  log "Order ${PAID_ORDER_ID} of ${CUSTOMER_USER}: already paid, a payment answers 409"
+  CANCELLED_ORDER_ID="$(ZAP_AUTH_HEADER_VALUE="$CUSTOMER_TOKEN" node "${ROOT}/infra/zap/unpayable-order.mjs" "$GATEWAY")" ||
+    fail "There is no order that cannot be paid, to scan payment-service; nothing was scanned."
+  log "Order ${CANCELLED_ORDER_ID} of ${CUSTOMER_USER}: cancelled without paying, a payment answers 409"
 fi
 
 # --- Scan ------------------------------------------------------------------------------------
@@ -193,7 +187,7 @@ for api in "${SELECTED[@]}"; do
   token="$ZAP_AUTH_HEADER_VALUE"
   if [[ "$api" == "payment-service" ]]; then
     token="$CUSTOMER_TOKEN"
-    copy_args+=("orderId=${PAID_ORDER_ID}" "body.orderId=${PAID_ORDER_ID}")
+    copy_args+=("orderId=${CANCELLED_ORDER_ID}" "body.orderId=${CANCELLED_ORDER_ID}")
   fi
   node "${ROOT}/infra/zap/openapi-copy.mjs" "${copy_args[@]}"
   log "Scanning ${api} ..."
