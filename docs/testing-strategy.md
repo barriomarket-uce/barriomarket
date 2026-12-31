@@ -204,6 +204,7 @@ Criterio PROD de REQ-08: k6 de ≈ 50 RPS contra el NLB con errores < 0,1 %. A d
 
 - El pago (`phase:payment`) y la espera hasta PAID (`phase:wait`) no entran en estas tasas ni en los umbrales; un pago fallido o un 429 hacen fallar la prueba (BM-62).
 - Los pedidos de `create` nadie los paga: se cancelan solos 15 minutos después. Esa escritura puede coincidir con otra medición.
+- **Si la hora de Docker salta, la ejecución no es válida.** En BM-62, el reloj de WSL iba un 8 % lento y se corregía de golpe: el script vio un cambio de la hora de arranque y lo tomó por un reinicio. Apagar WSL (`wsl --shutdown`) suele corregirlo; reiniciar solo Docker Desktop no bastó.
 - Total ≈ 50 solicitudes/s; el 72 % son lecturas de `order-query-service`.
 - Al menos un repartidor por flujo, para que ningún pedido espere una entrega: `prod-load.sh` inicia 200 repartidores con un prefijo de ID propio por corrida (`load-<RUN_ID>`).
 
@@ -369,6 +370,14 @@ El costo depende de lo caliente que esté la JVM: un pod recién creado gasta mu
   | PROD (2 → 3) | 60/s | 213 s | 223 s | 82–192 % | 0 de 15.300 | 27,7 ms |
   | QA (1 → 2) | 30/s | 196 s | 212 s | 75–182 % | 0 de 7.293 | 14,0 ms |
 
+- **Medido en kind en BM-62,** con 60/s, que ahora son 40 solicitudes y 20 cobros por segundo:
+
+  | Versión | Réplica pedida | Lista | CPU en la ventana | Errores | p95 |
+  |---|---|---|---|---|---|
+  | `qa` | 206 s | 216 s | 129–236 % | 0 de 14.826 | 14,6 ms |
+  | BM-62 | 215 s | 226 s | 114–223 % | 1 de 10.251, y 0 de 5.127 cobros | 14,3 ms |
+
+- **El disco del equipo puede hacer fallar la prueba en kind.** Durante la carga, el disco tardó varias veces de 1,3 a 1,9 s en confirmar una escritura, también en un archivo ajeno a PostgreSQL, y todos los `COMMIT` esperaron. En `qa` no se notaba, porque una solicitud esperaba 5 s por una conexión; desde BM-62 espera 1 s y responde 503. Tres ejecuciones fallaron por eso, con 4, 8 y 12 cobros sin hacer. La de la tabla se hizo con `fsync = off` en el PostgreSQL temporal, sin cambiar ningún límite. En AWS se mide con RDS, sin tocar nada.
 - **Con una JVM muy usada puede no escalar.** En kind, tras varias cargas seguidas en el mismo pod, 35/s se quedaron en el 47 %. El script lo detecta e indica la tasa necesaria.
 - **Medido en QA (BM-50, 2026-12-28):** con 30/s pasó de 1 a 2 réplicas, pedida a los 201 s y lista a los 220 s. La CPU llegó al 270 % del request, más que en kind: una t3.medium es más lenta. 0 errores en 7.585 solicitudes y p95 de 126,0 ms.
 - **Medido en PROD (BM-51, 2026-12-28):** con 60/s pasó de 2 a 3 réplicas, pedida a los 187 s y lista a los 206 s, con la CPU hasta el 278 %. 0 errores en 14.295 solicitudes y p95 de 113,7 ms.

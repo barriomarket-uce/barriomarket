@@ -18,7 +18,7 @@
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
 - **En construcción:** BM-62 (flujo completo de compra), en dos PR. La primera, en `qa` (PR #62, `d9eb1f2`), libera el stock de los pedidos cerrados y guarda los esquemas en Kafka. La segunda une reserva, cobro y vencimiento, y retira `payment-confirmation`; probada sin AWS. BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60) y BM-61 (`payment-service`, PR #61) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-30
+- **Última Actualización:** 2026-12-31
 
 ### Decisiones pendientes
 
@@ -1135,13 +1135,33 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | E2E Tests (runs 52806086962 y 52872913987) | 17 min 37 s; 30 casos de servicios y 165 de la web | 15 min; los mismos |
     | Load Tests (runs 52806086911 y 52872918286) | 9 min 38 s; p99 de despacho de 0,137 s y p95 de la proyección de 89 ms | 11 min 3 s; 0,137 s y 91 ms |
   - **Sin probar:** AWS.
-- 2026-12-31: **Flujo de compra, segunda parte: reservar, cobrar, confirmar y compensar** (`feat/BM-62-purchase-flow`, BM-62). La primera está en `qa` (PR #62, `d9eb1f2`). Probado en Compose, sin AWS. No se marca ningún REQ. Tabla del flujo, cruces, caídas, plazos y límites en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-62-segunda-parte).
+- 2026-12-31: **Flujo de compra, segunda parte: reservar, cobrar, confirmar y compensar** (`feat/BM-62-purchase-flow`, BM-62). La primera está en `qa` (PR #62, `d9eb1f2`). Probado en Compose y en kind, sin AWS. No se marca ningún REQ. Tabla del flujo, cruces, caídas, plazos y límites en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-62-segunda-parte).
   - **Qué hay:** crear un pedido aparta sus unidades 15 minutos, el pago del cliente lo pasa a PAID, y lo que nadie paga se cancela solo. Cancelar o rechazar devuelve el dinero y las unidades. `payment-confirmation` ya no existe: la web del comercio espera el pago, y las pruebas y las mediciones pagan como cliente.
   - **Hasta BM-63 no hay pantalla de pago.** Un pedido hecho en la web vence a los 15 minutos si no se paga con `node scripts/order.mjs`.
   - **Pruebas:** en `order-command-service`, 565 unitarias y 92 de integración con PostgreSQL y Kafka reales, con cada fila de la tabla, cada cruce y cada caída. En Compose, 34 casos E2E, los de la web y 2 de vencimiento.
   - **Consistencia:** una comprobación nueva cruza los tres esquemas. Encontró los 15 errores que se le pusieron en una copia, y no encontró ninguno tras toda la E2E ni tras matar inventario, pagos, pedidos y Apicurio, uno por vez, con 478 pedidos en curso.
   - **`PaymentRacesIT.twoResolversShareTheWork`:** la causa estaba en la prueba. Un reembolso sin respuesta se repite a los 5 s, y no lo esperaba. Ahora hace fallar 15 de 20 a propósito y comprueba que cada uno se reembolsa una sola vez.
   - **40 pedidos a la vez con el equipo cargado,** cinco veces en `qa` y cinco en la rama: 400 de 400 creados y ninguna conexión cortada. Matando el servicio a la mitad, las conexiones las cierra su lado. Repetir con la misma clave dio un pedido y una reserva cada vez; si el pod muere entre reservar y guardar, la primera reserva queda sin pedido hasta su vencimiento.
+  - **En kind, con dos réplicas.** Los pedidos, las reservas y los pagos coinciden después de todas las mediciones:
+
+    | Script | Resultado |
+    |---|---|
+    | `smoke.js` y el pedido de `zap-scan.sh` | Pasan |
+    | `tracking-latency.sh` | p95 de 8 ms, 620 de 620 posiciones |
+    | `assignment-burst.sh` | Pasa 3 de 5 veces, con p99 de 0,41 a 0,46 s. Las otras 2 se cortaron por un `ECONNRESET` que no volvió a salir y cuya causa no se conoce |
+    | `prod-load.sh` | 47 solicitudes/s, 0,017 % de errores, p95 de 18,5 ms. El script la da por no válida, por el reloj de WSL. Con sus mismos datos, el p99 del despacho es de 0,95 s |
+    | `pod-recovery.sh` | 0 errores en 9.713 solicitudes; 1.681 pedidos, ninguno perdido ni duplicado |
+    | `hpa-load.sh`, 60/s | Escala a los 215 s. Las otras 3 de 4 fallan por paradas del disco del equipo, que `qa` tolera; una de ellas, con pods ya usados, tampoco escaló ([testing-strategy](testing-strategy.md#11-hpa-bajo-carga-req-22-bm-49)) |
+  - **Load Tests en local:** `qa` y la rama fallan en el mismo límite, el p99 del despacho (1,9 y 2,5 s). En GitHub pasa.
+  - **En GitHub, sobre la rama** (PR #63):
+
+    | | `qa` (`d9eb1f2`) | Rama |
+    |---|---|---|
+    | E2E Tests | 17 min 8 s; 30 casos de servicios y 165 de la web | 17 min 41 s; 34, 165 y 2 de vencimiento |
+    | Load Tests | 10 min 7 s; p99 de despacho de 0,160 s y p95 de la proyección de 93 ms | 8 min 32 s; 0,160 s y 76 ms |
+
+    E2E Tests falló la primera vez: dos pruebas de la web, anteriores a esta tarea, suponían que el 31 de diciembre siempre es otro día. Corregidas.
+  - **Sin probar:** AWS, y el escaneo completo de ZAP con el pedido nuevo.
 
 ---
 

@@ -384,7 +384,8 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 ### Para BM-65
 
 - Confirmar en AWS que el HPA escala con `hpa-load.sh` a 60 escrituras/s: ahora son 40 solicitudes y 20 cobros por evento.
-- Ver qué pasa al crear pedidos mientras se reinicia la única réplica de `inventory-service` en QA. `pod-recovery.sh` no la reinicia.
+- Ver qué pasa al crear pedidos mientras se reinicia la única réplica de `inventory-service` en QA. `pod-recovery.sh` no la reinicia. Una t3.medium arranca un servicio de Java bastante más lento que kind: si tarda más de los 10 s que sigue el pod viejo, habrá 503.
+- Mirar si RDS tiene paradas de más de 1 s al confirmar: darían 503 en pedidos y pagos.
 - Ejecutar el escaneo completo de ZAP: en local solo se prueba la preparación de su pedido.
 
 ### Caídas probadas en Compose
@@ -397,6 +398,18 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 | `payment-service` | 119 | 47 | 48 | 502 o 503 al pagar. Se pueden crear y cancelar pedidos |
 | `order-command-service` | 121 | 49 | 48 | 502 o 503 al crear, rechazar y cancelar |
 | Apicurio | 119 | 47 | 48 | Nada: los servicios ya tenían los esquemas |
+
+### Medido en kind
+
+| Qué | Resultado |
+|---|---|
+| Del cobro aprobado a PAID, 5.127 pedidos con `hpa-load.sh` | p50 de 0,30 s y p95 de 0,49 s |
+| Trabajo de `order-command-service` por cada cobro | 6 a 10 ms de media. Una tienda admite unos 43 ms antes de acumular retraso a 60 escrituras/s |
+| HPA a 60 escrituras/s | De 2 a 3 réplicas, pedida a los 215 a 220 s. En `qa`, a los 206 s |
+| Se reinicia la única réplica de `inventory-service`, con 5 pedidos/s | Ningún error: el pod viejo sigue 10 s y el nuevo arranca en 4 s |
+| Esa réplica muere sin cierre ordenado | 3 de 366 pedidos reciben 503, durante 0,4 s; los demás esperan hasta 5,7 s. Todos se crean al repetir |
+
+**Una base que se para más de 1 s da 503 en lugar de una espera larga.** Es el precio de responder antes de 15 s: una solicitud espera 1 s por una conexión, y antes esperaba 5 s. El pedido no se crea y se puede repetir. En kind pasó con el disco del equipo (ver [testing-strategy](../testing-strategy.md#11-hpa-bajo-carga-req-22-bm-49)).
 
 ## Alternativas consideradas
 
