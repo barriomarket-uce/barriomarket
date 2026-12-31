@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.MessageListenerContainer;
 
 import java.nio.ByteBuffer;
 import java.sql.Connection;
@@ -30,6 +32,8 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -43,6 +47,7 @@ class OrderEventsIT extends AbstractIntegrationTest {
     private static final Duration LIMIT = Duration.ofSeconds(30);
     private static final String BREAD = "bread";
 
+    private static final List<MessageListenerContainer> CONSUMERS = new ArrayList<>();
     private static KafkaProducer<String, Object> producer;
 
     private StockFixture store;
@@ -60,8 +65,21 @@ class OrderEventsIT extends AbstractIntegrationTest {
     }
 
     @AfterAll
-    static void stopProducer() {
+    static void stop() {
         producer.close();
+        CONSUMERS.forEach(MessageListenerContainer::stop);
+        CONSUMERS.clear();
+    }
+
+    @BeforeEach
+    void bothInstancesConsume() {
+        if (CONSUMERS.isEmpty()) {
+            for (Instance instance : List.of(first, second)) {
+                CONSUMERS.add(instance.bean(KafkaListenerEndpointRegistry.class)
+                        .getListenerContainer("inventory-orders"));
+            }
+            CONSUMERS.forEach(MessageListenerContainer::start);
+        }
     }
 
     @BeforeEach
