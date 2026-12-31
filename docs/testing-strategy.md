@@ -41,6 +41,7 @@ Cada servicio se prueba como caja negra contra contenedores reales con Testconta
   - Cada fila de la tabla de estados de ADR-017, una vez y con ocho repeticiones simultáneas. Confirmar contra vencer, liberar contra confirmar y liberar contra reservar, en los dos órdenes.
   - Respuesta en menos de 3 s con el pool ocupado, una fila de stock bloqueada, las dos cosas a la vez y PostgreSQL congelado.
   - Las llamadas concurrentes repiten ante `UNAVAILABLE`, como hará quien use el servicio: en un equipo lento, una espera puede agotar su plazo.
+  - Liberar por evento (BM-62), con Kafka y Apicurio reales: pedido cancelado, rechazado ya confirmado, evento repetido, reserva vencida, evento que llega antes que la reserva, fila bloqueada hasta que se libera y esquema desconocido, que se cuenta.
 - `payment-service` (BM-61): dos instancias sobre los mismos PostgreSQL y Kafka. Las carreras se ordenan con señales en la pasarela, no con plazos fijos.
   - 40 solicitudes a la vez para un pedido: un solo cobro. Falla si se quitan el índice único y el bloqueo.
   - Cobrar y cancelar a la vez, en los dos órdenes: nunca queda dinero cobrado de un pedido cancelado.

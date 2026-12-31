@@ -75,17 +75,21 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
 
 ### Errores de los consumidores (BM-44)
 
-La librería `libs/java/kafka-consumer` fija la regla para `order-command-service` (`tenant-events` y `fleet-events`) y `order-query-service`:
+La librería `libs/java/kafka-consumer` fija la regla para `order-command-service` (`tenant-events` y `fleet-events`), `order-query-service`, `payment-service` e `inventory-service` (`order-events`). `tracking-service`, en Go, sigue la misma:
 
 | Fallo | Qué se hace |
 |---|---|
 | Datos corruptos | Se salta, con WARN |
-| Esquema que el registry no conoce (404) u otra respuesta 4xx definitiva | Se salta, con WARN |
+| Esquema que el registry no conoce (404) | Se pregunta 10 veces más, una por segundo. Si sigue igual, se salta, con WARN |
+| Otra respuesta 4xx definitiva | Se salta, con WARN |
 | Registry inaccesible: conexión fallida, *timeout* o respuesta 5xx | Se reintenta sin límite |
 | Cualquier otro error (base caída, conflicto de versión) | Se reintenta sin límite (backoff de 0,5 s a 30 s) |
 
 - **Por qué se reintenta el registry caído:** antes, cualquier error al leer el esquema contaba como registro corrupto. Una caída breve de Apicurio habría saltado eventos válidos, y un `TripCompleted` perdido deja el pedido en `IN_TRANSIT` para siempre.
-- **Por qué se salta el 404:** Apicurio guarda los esquemas en memoria. Si se reinicia vacío, los ids anteriores no vuelven a existir y reintentar un 404 bloquearía la partición para siempre. El costo es perder esos eventos; queda un WARN con tópico, partición y offset.
+- **Apicurio guarda los esquemas en Kafka (BM-62).** Antes los tenía en memoria: tras un reinicio, los ids anteriores no volvían a existir y los eventos pendientes se saltaban, también una cancelación. Con el almacenamiento `kafkasql` los lee otra vez al arrancar, con los mismos ids.
+- **Por qué el 404 se repite antes de saltarlo:** Apicurio empieza a responder hasta 0,5 s antes de terminar esa lectura, y en ese momento da 404 a esquemas que sí existen. En EKS no recibe tráfico hasta terminar, pero en Compose y en kind sí.
+- **Por qué se termina saltando:** un esquema que de verdad no existe bloquearía la partición para siempre. Solo puede pasar si se pierde Kafka, y con él también los eventos.
+- `fleet-dispatch-engine` no salta un 404: lo repite sin límite.
 - Cada caso tiene una prueba unitaria. Una de integración corta el registry, lo recupera y comprueba que el evento se aplica.
 
 ### Métricas del lado de lectura y gate de REQ-16

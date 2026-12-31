@@ -89,7 +89,7 @@
 
 ## Implementación (BM-60)
 
-`inventory-service` guarda el stock por tienda y SKU: las unidades físicas y las reservadas. Lo disponible es la diferencia, y un producto sin registrar tiene 0. Todavía no lo llama nadie al comprar: lo conecta BM-62.
+`inventory-service` guarda el stock por tienda y SKU: las unidades físicas y las reservadas. Lo disponible es la diferencia, y un producto sin registrar tiene 0. Todavía nadie reserva ni confirma al comprar: lo conecta la segunda parte de BM-62. Liberar por evento ya funciona ([BM-62, primera parte](#implementación-bm-62-primera-parte)).
 
 **Operaciones.** `InventoryService` (gRPC, sin ruta en Kong): `ReserveStock`, `ConfirmStock` y `ReleaseStock`, por `order_id` e idempotentes. Reservar es todo o nada. La tabla cubre todos los casos. "Vencida" es una reserva sin confirmar cuya hora ya pasó, la haya visto la limpieza o no.
 
@@ -234,7 +234,7 @@
 
 **Límites conocidos**
 
-- **Un evento saltado puede dejar dinero cobrado de un pedido cancelado.** El consumidor salta un evento cuyo esquema no está en el registro, y Apicurio los pierde al reiniciarse. Si era un `OrderCancelled`, ese pedido se queda con el cobro hasta que alguien lo revise. Se cuenta en `payment_order_events_skipped_total` y deja un `WARN` con tópico, partición y offset.
+- **Un evento saltado puede dejar dinero cobrado de un pedido cancelado.** Desde BM-62, un reinicio de Apicurio ya no lo provoca: queda para un evento dañado o un esquema que no exista. Si era un `OrderCancelled`, ese pedido se queda con el cobro hasta que alguien lo revise. Se cuenta en `payment_order_events_skipped_total` y deja un `WARN` con tópico, partición y offset.
 - Un pedido recién cancelado se puede cobrar si su evento aún no llegó. Se reembolsa cuando llega.
 - **Tras la muerte brusca de un pod, sus eventos esperan hasta 45 s**, el tiempo en que Kafka da por muerto a un consumidor. Mientras tanto, un pedido nuevo puede dar 404 y un reembolso no empieza. Con una parada normal no pasa. Es igual en todos los consumidores del proyecto.
 - Un pedido creado más de 7 días antes del primer despliegue da 404: su evento ya no está en Kafka.
@@ -250,7 +250,6 @@
 - Al retirar `payment-confirmation`:
   - `zap-scan.sh` necesita otro pedido que no se pueda cobrar. Hoy usa uno pagado sin este servicio y exige `ALREADY_PAID`. Con uno ya cobrado, cada pago respondería 200, también sin cobrar.
   - El caso (ac) de la E2E paga así el pedido que la tienda rechaza.
-- `deploy/kind` no incluye el servicio.
 
 **Para BM-63**
 
@@ -264,6 +263,28 @@
 - **Llamar a la pasarela dentro de la transacción:** una pasarela lenta ocuparía las 5 conexiones, y una real no se puede deshacer con un `ROLLBACK`.
 - **Guardar la tarjeta para reintentar el cobro:** consultar y anular por clave no la necesitan.
 - **Responder error cuando se agota el plazo:** el cliente pagaría otra vez algo que quizá ya se cobró.
+
+## Implementación (BM-62, primera parte)
+
+Un pedido que se cierra devuelve su stock sin que nadie lo pida. Reservar, cobrar y vencer los pedidos llegan en la segunda parte.
+
+**Liberar por evento.** `inventory-service` lee `order-events` con su propio grupo, `inventory-service-orders`, desde el inicio del tópico. Con `OrderCancelled` y `OrderRejected` hace lo mismo que `ReleaseStock`: las filas "Liberar" de la tabla de [BM-60](#implementación-bm-60), también sobre lo ya confirmado. `order-command-service` no llama a inventario al cancelar.
+
+| Caso | Qué pasa |
+|---|---|
+| Evento repetido | Nada: las unidades vuelven una sola vez |
+| Reserva ya vencida | Nada: sus unidades ya habían vuelto |
+| El evento llega antes que la reserva | El pedido queda `RELEASED`, y la reserva tardía se rechaza |
+| PostgreSQL o Apicurio caído | El evento se repite hasta que funcione, y los siguientes de su partición esperan |
+| El evento no se puede leer | Se salta y se cuenta en `inventory_order_events_skipped_total` |
+
+**Los eventos ya no se pierden al reiniciar Apicurio.** Guarda los esquemas en Kafka y los recupera con los mismos ids ([ADR-005](ADR-005-kafka-strimzi-rabbitmq-operator.md)); los consumidores repiten un 404 antes de saltar el evento ([ADR-003](ADR-003-cqrs-outbox-order-read.md#errores-de-los-consumidores-bm-44)). Con el registro en memoria pasaba algo peor que perder los ids: los asignaba otra vez, y un evento viejo se leía con el esquema de otro.
+
+**Límites conocidos**
+
+- Si se salta la cancelación de un pedido confirmado, sus unidades quedan como vendidas. Las corrige el dueño con un ajuste.
+- El contador de eventos saltados vuelve a 0 cuando el servicio se reinicia. El `WARN` queda en el log.
+- Si se pierde Kafka, se pierden los esquemas y los eventos que nadie leyó.
 
 ## Alternativas consideradas
 

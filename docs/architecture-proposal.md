@@ -2013,7 +2013,7 @@ Las restricciones del Learner Lab cambian con el tiempo. Antes de cada hito se r
 | **Bloque** | **Componentes** | **Requests de memoria** |
 | --- | --- | --- |
 | Sistema EKS | CoreDNS, kube-proxy, VPC CNI, EBS CSI, metrics-server | ≈ 0,9 GiB |
-| Mensajería | Kafka (Strimzi, 1 broker KRaft, heap 512 MiB) + operador + Apicurio Registry (en memoria) | ≈ 1,6 GiB |
+| Mensajería | Kafka (Strimzi, 1 broker KRaft, heap 512 MiB) + operador + Apicurio Registry (esquemas en Kafka) | ≈ 1,6 GiB |
 | Datos in-cluster | Redis standalone, RabbitMQ (1 réplica), Mosquitto | ≈ 0,7 GiB |
 | Borde y automatización | Kong DB-less, n8n, Strapi | ≈ 1,1 GiB |
 | Observabilidad | Prometheus (retención 6 h), Grafana, kube-state-metrics, node-exporter | ≈ 1,0 GiB |
@@ -2028,7 +2028,7 @@ En QA no se despliega todo: solo el subconjunto del hito más sus dependencias (
 | **Necesidad** | **Implementación en AWS Academy** | **Forma de instalación** | **Configuración clave** | **Alternativa descartada** |
 | --- | --- | --- | --- | --- |
 | Eventos de dominio | **Apache Kafka con Strimzi** | Chart oficial oci://quay.io/strimzi-helm/strimzi-kafka-operator + CR Kafka y KafkaNodePool | 1 nodo KRaft con rol controller+broker, replication.factor=1, PVC gp3 5 GiB | Amazon MSK (no disponible en el laboratorio; ADR-005) |
-| Registro de esquemas | **Apicurio Registry** en memoria | Manifiesto infra/k8s/academy/apicurio.yaml | API compatible con Confluent (/apis/ccompat/v7) | AWS Glue / Confluent Schema Registry |
+| Registro de esquemas | **Apicurio Registry**, con los esquemas en Kafka | Manifiesto infra/k8s/academy/apicurio.yaml | API compatible con Confluent (/apis/ccompat/v7) | AWS Glue / Confluent Schema Registry |
 | Caché, Geo y Pub/Sub | **Redis standalone** | Chart Helm interno infra/helm/redis-standalone con imagen oficial redis:7.4-alpine | 1 réplica, maxmemory 256mb, allkeys-lru, sin persistencia | Amazon ElastiCache |
 | Colas de trabajo | **RabbitMQ** | RabbitMQ Cluster Operator oficial + CR RabbitmqCluster | 1 réplica, 512 MiB | Amazon MQ (ADR-005) |
 | Bases relacionales | **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** | Terraform | 20 GiB gp3, **13 esquemas lógicos** con un rol por servicio, respaldos automáticos 1 día | Instancias dedicadas por servicio y RDS Multi-AZ |
