@@ -6,7 +6,7 @@ back when the order is cancelled or rejected. Java 21, Spring Boot 3.5, hexagona
 
 An order is charged once, however many requests arrive at the same time and whatever fails in between.
 
-**Until BM-62, a charge does not change the state of the order**: nobody consumes `payment-events` yet.
+`order-command-service` consumes `payment-events`: with `PaymentCaptured` it sells the reserved units and the order is PAID.
 
 ## Architecture (hexagonal)
 

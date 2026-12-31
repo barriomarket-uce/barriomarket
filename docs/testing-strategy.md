@@ -59,10 +59,10 @@ Los dos lados generan su código desde el mismo `.proto` y prueban los mismos c�
 
 Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondición: Compose con los perfiles `infra` y `apps` y tres courier-sim en marcha (20 repartidores en la zona compartida y 1 en la de reutilización, con tramos de 3 s, y 1 en la de seguimiento, con tramos de 10 s y telemetría cada segundo); el target no los levanta.
 
-- **(a) Camino feliz HU-01:** create → payment-confirmation → acceptance → ready; `CourierAssigned` con ese `orderId` en `fleet-events` en menos de 5 s, y `OrderCreated`, `OrderPaid`, `OrderAccepted` y `OrderReadyForPickup` en orden y con el `tenantId` como clave. El estado leído puede ser `ASSIGNED`, `IN_TRANSIT` o `DELIVERED`, según el ritmo del simulador.
+- **(a) Camino feliz HU-01:** create → pago del cliente → acceptance → ready; `CourierAssigned` con ese `orderId` en `fleet-events` en menos de 5 s, y `OrderCreated`, `OrderPaid`, `OrderAccepted` y `OrderReadyForPickup` en orden y con el `tenantId` como clave. El estado leído puede ser `ASSIGNED`, `IN_TRANSIT` o `DELIVERED`, según el ritmo del simulador.
 - **(b) Cancelación:** `OrderCancelled` en `order-events`; `ready` después → 409 con ProblemDetail.
 - **(c) Transición inválida:** `ready` sin acceptance → 409 y ningún evento nuevo durante 3 s.
-- **(d) RBAC y aislamiento:** un `CUSTOMER` en `payment-confirmation` → 403; el dueño de otro tenant → 404.
+- **(d) RBAC y aislamiento:** un `CUSTOMER` en `acceptance` → 403; el dueño de otro tenant → 404.
 - **(e) Tienda suspendida** (`tenants.e2e.ts`): con El Vecino, crear un pedido → 409; tras la reactivación, 201. Al terminar, también si falla, espera a que la tienda vuelva a recibir pedidos.
 - **(f) Rechazo (BM-38):** pedido pagado y rechazado por `TENANT_STAFF` → `OrderRejected` en `order-events`; el cliente lee `REJECTED` con el motivo en `order-query-service`, y `acceptance` después → 409.
 - **(g) Entrega (BM-44):** de `CREATED` a `DELIVERED`, leído por el cliente con todas sus fechas en orden; cada evento del viaje y del pedido aparece una vez, con el `correlationId` de `OrderReadyForPickup`.
@@ -84,6 +84,27 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(ab)** el pedido de otro cliente se ve igual que uno que no existe; dueño, personal y repartidor, 403.
 - **(ac)** un pedido cancelado o rechazado se reembolsa y ya no se puede pagar.
 - **(ad)** una tarjeta que no responde deja el pago en proceso, y se resuelve sin el cliente.
+
+**Compra completa** (`purchase.e2e.ts`, BM-62, por Kong y con token):
+
+- **(ae)** crear aparta las unidades, pagar las vende y el pedido se entrega.
+- **(af)** dos clientes piden la última unidad: uno la consigue y el otro recibe `INSUFFICIENT_STOCK`.
+- **(ag)** un pedido pagado que se rechaza o se cancela devuelve el dinero y las unidades.
+- **(ah)** un cobro que se conoce después de la cancelación se reembolsa.
+
+**Vencimiento** (`nx run e2e-tests:e2e-expiry`, después de todas las demás). `docker-compose.expiry.yml` baja a 20 s el plazo de la reserva, solo para esta fase. El valor normal son 15 minutos.
+
+- **(ai)** el pedido sin pagar se cancela con su motivo y devuelve sus unidades; el pagado sigue.
+- **(aj)** stock, dinero y pedidos coinciden al final de todas las pruebas, también las de la web.
+
+**Comprobación de consistencia** (`apps/e2e-tests/src/purchase`, solo para pruebas). Espera a que no quede nada en camino, con un plazo, y cruza los tres esquemas:
+
+- un pedido pagado tiene su reserva `CONFIRMED` y un único pago `CAPTURED`, el que guarda como referencia;
+- uno cancelado o rechazado, su reserva cerrada y ningún cobro sin reembolsar;
+- uno `CREATED`, su reserva `RESERVED`;
+- las unidades apartadas suman lo mismo que las reservas abiertas, y las físicas son las iniciales menos las vendidas.
+
+`check.ts prove` altera un dato de cada tipo en una copia en memoria y falla si alguno no se detecta. `outages.ts` mata cada servicio con pedidos en curso y ejecuta la misma comprobación al volver.
 
 **Tiendas de prueba:** `apps/e2e-tests/test-stores.json`. Las agrega `deploy/compose/docker-compose.e2e.yml`, que además usa un proyecto de Compose y unos volúmenes propios. Existen solo ahí: no están en la imagen de Strapi, en Helm ni en el Compose normal. Ninguna prueba compra en La Cuchara, que tiene horario.
 
@@ -119,7 +140,7 @@ Cada caso sigue sus pedidos por `orderId` y los consumidores leen desde el offse
 
 ## 5. Carga (release gate)
 
-- `infra/k6/order-dispatch-load.js` (no `smoke.js`, que `up.sh` ejecuta contra Kong y llega con sus rutas): escenario `constant-arrival-rate` de **3 flujos/s durante 60 s**, cada flujo con 4 requests (create → payment-confirmation → acceptance → ready): ≈ 180 pedidos y ≈ 12 req/s. Los pedidos alternan La Espiga y El Vecino, así que usan dos de las seis particiones. Antes espera al catálogo; esas solicitudes no cuentan (BM-58). Thresholds: `http_req_failed < 1 %` y `p(95)` de `http_req_duration < 500 ms`.
+- `infra/k6/order-dispatch-load.js` (no `smoke.js`, que `up.sh` ejecuta contra Kong y llega con sus rutas): escenario `constant-arrival-rate` de **3 flujos/s durante 60 s**, cada flujo con create → pago → acceptance → ready: ≈ 180 pedidos. El pago y la espera hasta PAID llevan su propia etiqueta y no entran en los umbrales; un pago fallido hace fallar la prueba (BM-62). Los pedidos alternan La Espiga y El Vecino, así que usan dos de las seis particiones. Antes espera al catálogo; esas solicitudes no cuentan (BM-58). Thresholds: `http_req_failed < 1 %` y `p(95)` de `http_req_duration < 500 ms`.
 - El job usa courier-sim con **200 repartidores**, al menos uno por pedido: así ningún pedido espera a que termine otra entrega y la medida es la del despacho.
 - `nx run e2e-tests:load-verify` lee el resumen de k6, los eventos de la corrida en `order-events`, `order-ready-topic` y `fleet-events` (los pedidos del cliente `load-<RUN_ID>`) y `/metrics` de `fleet-dispatch-engine`. Falla si algún pedido listo no tiene `CourierAssigned`, si hay `DispatchFailed` o si el **p99 de `dispatch_assignment_seconds` (interpolado por buckets, como `histogram_quantile`) es ≥ 1 s**. El reporte va al job summary.
 - La carga de REQ-08 en PROD (≈ 50 RPS contra el NLB, errores < 0,1 %) no es de este gate: ver §8.
@@ -179,8 +200,10 @@ Criterio PROD de REQ-08: k6 de ≈ 50 RPS contra el NLB con errores < 0,1 %. A d
 | `read_by_id` | 20/s | `GET /api/v1/orders/{id}` como `CUSTOMER` sobre el *pool* de lectura |
 | `list` | 16/s | `GET /api/v1/orders?limit=20`, alternando `TENANT_OWNER` y `CUSTOMER` |
 | `create` | 10/s | `POST /api/v1/orders` como `CUSTOMER` (el pedido queda `CREATED`) |
-| `flow` | 1 flujo/s ≈ 4/s | create → payment-confirmation → acceptance → ready; ≈ 120 pedidos que asigna courier-sim |
+| `flow` | 1 flujo/s ≈ 3/s, más el pago | create → pago → acceptance → ready; ≈ 120 pedidos que asigna courier-sim |
 
+- El pago (`phase:payment`) y la espera hasta PAID (`phase:wait`) no entran en estas tasas ni en los umbrales; un pago fallido o un 429 hacen fallar la prueba (BM-62).
+- Los pedidos de `create` nadie los paga: se cancelan solos 15 minutos después. Esa escritura puede coincidir con otra medición.
 - Total ≈ 50 solicitudes/s; el 72 % son lecturas de `order-query-service`.
 - Al menos un repartidor por flujo, para que ningún pedido espere una entrega: `prod-load.sh` inicia 200 repartidores con un prefijo de ID propio por corrida (`load-<RUN_ID>`).
 
@@ -265,7 +288,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 - **Imagen:** `ghcr.io/zaproxy/zaproxy:2.17.1`, fijada por digest en `scripts/academy/zap-scan.sh`.
 - **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los cuatro servicios publicados por Kong: `order-command-service`, `order-query-service`, `auth-tenant-service` y `tracking-service` (BM-50). Los specs declaran el servidor relativo `/`; `infra/zap/openapi-copy.mjs` escribe una copia apuntando al objetivo.
   - Desde entonces se suman `catalog-service` (BM-56) e `inventory-service` (BM-60). Este último se escanea con el SKU `SKU-ZAP`, que ninguna tienda vende: el `PUT` nunca cambia el stock de un producto real. Todavía no se ha escaneado.
-  - `payment-service` (BM-61) se escanea como `demo-customer`, con un pedido suyo ya pagado: cada cobro responde 409. El script lo comprueba antes y, si recibe otra cosa, no escanea. Se probó en local contra el Kong de Compose: sin alertas altas ni medias y sin ningún cobro.
+  - `payment-service` (BM-61) se escanea como `demo-customer`, con un pedido suyo cancelado sin pagar (BM-62): cada cobro responde 409, y la comprobación previa usa la tarjeta rechazada, así que no puede mover dinero. El script lo comprueba antes y, si recibe otra cosa, no escanea. En BM-61 se probó en local contra el Kong de Compose, con un pedido ya pagado: sin alertas altas ni medias y sin ningún cobro.
 - **Fuera del alcance:** el WebSocket de `tracking-service` (`/ws/v1/tracking`). No está en su OpenAPI, y `zap-api-scan.py` no prueba mensajes de WebSocket. Su ticket de un solo uso y el acceso a pedidos ajenos los cubren las pruebas del servicio y la E2E (j).
 - **Pedido real:** antes de escanear, el script pide por la API el pedido `DELIVERED` más reciente de la tienda y lo pone como ejemplo de `orderId` en la copia (`infra/zap/delivered-order.mjs`). Sin él, ZAP envía el texto `orderId` y el servicio responde 404 sin leer nada, como pasó en los ciclos de H2.
   - `DELIVERED` es un estado final: los cinco comandos de `order-command-service` responden 409. Al terminar, el script comprueba que el estado y `orderVersion` son los mismos; si cambiaron, falla.
@@ -324,7 +347,7 @@ Un 2xx con otro contenido, un 404 o un 405 cuenta como respuesta de otro servici
 
 ## 11. HPA bajo carga (REQ-22, BM-49)
 
-`scripts/academy/hpa-load.sh` lleva `order-command-service` de 2 a 3 réplicas en PROD, y de 1 a 2 en QA, solo con escrituras: crear, pagar y aceptar (`infra/k6/hpa-load.js`). No cambia el umbral, la ventana ni los requests. Hace la misma comprobación previa que la sección 10 y, en QA, exige que algún nodo tenga sitio para otro pod.
+`scripts/academy/hpa-load.sh` lleva `order-command-service` de 2 a 3 réplicas en PROD, y de 1 a 2 en QA, solo con cambios de pedidos: crear, pagar y aceptar (`infra/k6/hpa-load.js`). Desde BM-62 el pago llega por evento: con 60/s son 40 solicitudes y 20 cobros por segundo. El tiempo de `payment-service` se informa aparte y no entra en el p95. No cambia el umbral, la ventana ni los requests. Hace la misma comprobación previa que la sección 10 y, en QA, exige que algún nodo tenga sitio para otro pod.
 
 **Tasa:** el HPA necesita más del 66 % del request (60 % más su tolerancia del 10 %) durante 180 s, es decir, más de 99m por pod. Costo medido en kind con el contador de CPU del contenedor, en un pod ya usado:
 

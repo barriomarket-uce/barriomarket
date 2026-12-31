@@ -148,12 +148,13 @@ Todas las claims y el MFA obligatorio cumplen la decisión, así que no hace fal
 | Endpoint | Grupos |
 |---|---|
 | `POST /api/v1/orders` | `CUSTOMER` |
-| `payment-confirmation` (provisional) | `TENANT_OWNER` |
 | `acceptance`, `ready` | `TENANT_OWNER`, `TENANT_STAFF` |
 | `rejection` | `TENANT_OWNER`, `TENANT_STAFF`: solo un pedido PAID de su tenant (409 en cualquier otro estado), con motivo obligatorio (BM-38) |
 | `cancellation` | `CUSTOMER`: solo sus propios pedidos (404 si es de otro cliente) y solo en CREATED o PAID (409 desde ACCEPTED). `TENANT_OWNER`: cualquier pedido de su tenant antes de IN_TRANSIT. Con los dos grupos se aplica la regla de `TENANT_OWNER`; con `CUSTOMER` y `TENANT_STAFF`, la de `CUSTOMER`. `TENANT_STAFF` solo: 403 (BM-37) |
 
 Un grupo no permitido recibe 403 (ProblemDetail). El cliente de la orden es siempre `X-User-Id`. Kong **siempre** sobrescribe `X-Tenant-Id` con la claim, sin excepciones.
+
+Ningún grupo confirma un pago: lo hace el evento de `payment-service`, desde BM-62 ([ADR-017](ADR-017-flujo-de-compra.md#implementación-bm-62-segunda-parte)). `payment-confirmation`, que era del dueño, ya no existe.
 
 **Operaciones de `GLOBAL_ADMIN` entre tenants:** fuera de BM-32. El admin no tiene `tenant_id` y no puede operar órdenes. Las primeras operaciones entre tenants, con auditoría, llegaron con BM-33 (ver la sección siguiente).
 

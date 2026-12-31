@@ -46,7 +46,7 @@ Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, 
 - `POST /api/v1/orders` recibe solo la tienda, los productos con su cantidad y la dirección, con una `Idempotency-Key`. Lo demás sale del catálogo (BM-58, [ADR-017](../adr/ADR-017-flujo-de-compra.md#implementación-bm-58)).
 - El cliente indica la tienda en cada pedido (`tenantId`) y ve los suyos de todas; su token ya no trae `tenant_id` (BM-57, [ADR-014](../adr/ADR-014-identidad-amazon-cognito.md#implementación-bm-57)). La tienda tiene que estar en el catálogo (BM-58).
 - BM-62 va en dos PR: la primera libera el stock de los pedidos cerrados; la segunda une reserva, cobro y vencimiento.
-- `payment-confirmation` lo usan la web, la E2E y cuatro scripts de k6: `smoke.js`, `order-dispatch-load.js`, `prod-load.js` y `hpa-load.js`. Se retira en BM-62.
+- `payment-confirmation` ya no existe (BM-62). La web, la E2E y los scripts de medición pagan como cliente por `payment-service`. Hasta BM-63, un pedido hecho en la web se paga con `node scripts/order.mjs` o vence a los 15 minutos.
 - En el drenado de BM-51, dos pods (`auth-tenant-service` y RabbitMQ) no cupieron en su zona, con 4 nodos, el máximo. Lo revisa BM-64.
 - En ese mismo drenado, una solicitud pasó 20,9 s dentro de Kong. BM-54 encontró en kind que Kong, al cerrarse, insiste con pods ya borrados, y limitó cada conexión a 300 ms ([ADR-010](../adr/ADR-010-kong-api-gateway-nlb.md)). Falta confirmarlo en AWS, en el siguiente ciclo con drenado.
 - No hay ningún servicio en Node: BM-56 es el primero y trae su CI.

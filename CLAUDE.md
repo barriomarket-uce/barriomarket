@@ -50,6 +50,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 
 - **Lenguajes:** Java 21 + Spring Boot 3.x (Order, Payment, Inventory, Auth), Go 1.27 (Fleet Dispatch, Tracking), Node 22 + TypeScript (Catalog), Python 3.12 (Notification, Reporting, AI Vision), n8n.
 - **Comunicación:** gRPC entre servicios (`libs/contracts/proto`), Kafka para eventos de dominio (`order-ready-topic`, `order-events`, `fleet-events`, `tenant-events`, `inventory-events`, `payment-events`), RabbitMQ para colas de trabajo con DLQ, MQTT para repartidores, WebSockets para clientes, REST y GraphQL (de `reporting-service`) a través de Kong.
+- **Compra (ADR-017):** un pedido pasa a PAID solo con un `PaymentCaptured` de `payment-service`. Ningún otro servicio, web o script confirma un pago: las pruebas pagan como cliente.
 - **Estilos:** Microservicios, Hexagonal, Event-Driven, CQRS con Transactional Outbox en Core Order.
 - **Hexagonal en todos los servicios:** `domain` (sin dependencias externas) / `ports` (in y out) / `adapters` (Kafka, JPA, Redis, gRPC, REST). El dominio nunca importa frameworks ni adaptadores.
 - **Principios:** SOLID, DRY, KISS, YAGNI, Encapsulación, GRASP.

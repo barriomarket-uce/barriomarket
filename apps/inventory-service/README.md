@@ -6,8 +6,8 @@ order until it is paid. Java 21, Spring Boot 3.5, hexagonal architecture, Postgr
 
 With many orders at once for the same product, it never sets aside more than there is.
 
-When an order is cancelled or rejected, it gives its units back by itself, from the events of the order. Nobody reserves
-or confirms when buying yet: `order-command-service` does in the second part of BM-62.
+When an order is cancelled or rejected, it gives its units back by itself, from the events of the order. `order-command-service`
+reserves when it creates an order, and confirms when `payment-service` charges it.
 
 ## Architecture (hexagonal)
 
