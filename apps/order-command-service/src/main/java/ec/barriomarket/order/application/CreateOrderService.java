@@ -23,6 +23,7 @@ import ec.barriomarket.order.ports.out.TenantStatusQuery;
 import ec.barriomarket.order.ports.out.UnitOfWork;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +42,7 @@ import java.util.Optional;
 public final class CreateOrderService implements CreateOrderUseCase {
 
     static final int MAX_LINES = 100;
+    private static final Duration PAYMENT_TIME = Duration.ofMinutes(15);
     private static final String COMMAND = "CreateOrder";
 
     private final OrderRepository repository;
@@ -80,10 +82,11 @@ public final class CreateOrderService implements CreateOrderUseCase {
         }
         StoreOffer offer = catalog.offerOf(command.tenantId(), skus)
                 .orElseThrow(() -> new StoreNotFoundException(command.tenantId()));
+        Instant now = Instant.now(clock);
         // No service gives discounts yet
         Order order = Order.create(OrderId.newId(), command.tenantId(), command.customerId(),
                 offer.price(command.tenantId(), command.lines()), offer.deliveryFee(), Money.ZERO, offer.location(),
-                command.deliveryAddress(), pricing, Instant.now(clock));
+                command.deliveryAddress(), pricing, now.plus(PAYMENT_TIME), now);
         try {
             return unitOfWork.execute(() -> {
                 handler.placeAndPublish(COMMAND, order, submission);

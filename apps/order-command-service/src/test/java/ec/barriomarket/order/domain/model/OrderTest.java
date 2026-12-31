@@ -23,6 +23,7 @@ import java.util.List;
 import static ec.barriomarket.order.domain.model.OrderFixtures.ADDRESS;
 import static ec.barriomarket.order.domain.model.OrderFixtures.CUSTOMER;
 import static ec.barriomarket.order.domain.model.OrderFixtures.NOW;
+import static ec.barriomarket.order.domain.model.OrderFixtures.PAYMENT_DUE;
 import static ec.barriomarket.order.domain.model.OrderFixtures.PICKUP;
 import static ec.barriomarket.order.domain.model.OrderFixtures.TENANT;
 import static ec.barriomarket.order.domain.model.OrderFixtures.newOrder;
@@ -60,7 +61,7 @@ class OrderTest {
     @Test
     void rejectsOrderWithoutLines() {
         assertThatThrownBy(() -> Order.create(OrderId.newId(), TENANT, CUSTOMER, List.of(), Money.ZERO, Money.ZERO,
-                PICKUP, ADDRESS, new OrderPricingPolicy(), NOW))
+                PICKUP, ADDRESS, new OrderPricingPolicy(), PAYMENT_DUE, NOW))
                 .isInstanceOf(InvalidOrderException.class)
                 .hasMessageContaining("at least one line");
     }
@@ -68,8 +69,37 @@ class OrderTest {
     @Test
     void rejectsOrderWithoutTenant() {
         assertThatThrownBy(() -> Order.create(OrderId.newId(), " ", CUSTOMER, OrderFixtures.lines(), Money.ZERO,
-                Money.ZERO, PICKUP, ADDRESS, new OrderPricingPolicy(), NOW))
+                Money.ZERO, PICKUP, ADDRESS, new OrderPricingPolicy(), PAYMENT_DUE, NOW))
                 .isInstanceOf(InvalidOrderException.class);
+    }
+
+    @Test
+    void anOrderThatWaitsForItsPaymentHasATimeLimit() {
+        assertThat(newOrder().paymentDueAt()).isEqualTo(PAYMENT_DUE);
+        assertThatThrownBy(() -> Order.create(OrderId.newId(), TENANT, CUSTOMER, OrderFixtures.lines(), Money.ZERO,
+                Money.ZERO, PICKUP, ADDRESS, new OrderPricingPolicy(), null, NOW))
+                .isInstanceOf(InvalidOrderException.class);
+    }
+
+    /** Whatever happens to the payment, an order that was paid is not cancelled by the platform. */
+    @ParameterizedTest
+    @EnumSource(OrderStatus.class)
+    void thePlatformOnlyCancelsAnOrderThatIsNotPaid(OrderStatus status) {
+        Order order = storedOrder(status, 1);
+        Canceller platform = new Canceller.Platform();
+        String reason = PlatformCancellation.PAYMENT_EXPIRED.name();
+        if (status != OrderStatus.CREATED) {
+            assertThatThrownBy(() -> order.cancel(platform, reason, NOW))
+                    .isInstanceOf(InvalidOrderTransitionException.class);
+            assertThat(order.pullEvents()).isEmpty();
+            return;
+        }
+        order.cancel(platform, reason, NOW);
+        assertThat(order.cancellationReason()).isEqualTo("PAYMENT_EXPIRED");
+        assertThat(order.pullEvents()).singleElement().isInstanceOfSatisfying(OrderCancelled.class, e -> {
+            assertThat(e.reason()).isEqualTo("PAYMENT_EXPIRED");
+            assertThat(e.previousStatus()).isEqualTo(OrderStatus.CREATED);
+        });
     }
 
     @Test
