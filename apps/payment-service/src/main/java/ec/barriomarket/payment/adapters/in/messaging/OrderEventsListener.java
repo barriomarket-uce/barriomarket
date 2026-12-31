@@ -47,7 +47,7 @@ public class OrderEventsListener {
             // No retry can fix it, and it would stop every order of the partition
             log.warn("Skipping an order event with invalid data: eventType={} topic={} partition={} offset={} cause={}",
                     eventType, record.topic(), record.partition(), record.offset(), e.getMessage());
-            skipped.invalid();
+            skipped.invalid(record);
             return;
         }
         if (order.isEmpty()) {

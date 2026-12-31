@@ -40,13 +40,13 @@ public class MessagingConfiguration {
     }
 
     /**
-     * payment_order_events_skipped_total{reason}. Any increase needs a person: if the event was a cancellation, the order
+     * payment_order_events_skipped_total{topic,reason}. Any increase needs a person: if the event was a cancellation, the order
      * keeps the money that was charged.
      */
     @Bean
     SkippedEventsMeter skippedOrderEvents(MeterRegistry registry) {
         return new SkippedEventsMeter(registry, "payment.order.events.skipped",
-                "Order events that were skipped: each one may be a cancellation that was not refunded");
+                "Order events that were skipped: each one may be a cancellation that was not refunded", "order-events");
     }
 
     /** A record that cannot be deserialized is logged, skipped and counted; every other error is repeated for ever. */

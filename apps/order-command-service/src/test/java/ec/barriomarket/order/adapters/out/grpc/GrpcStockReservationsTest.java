@@ -4,6 +4,7 @@ import ec.barriomarket.order.adapters.out.grpc.FakeInventoryServer.State;
 import ec.barriomarket.order.domain.exception.InventoryUnavailableException;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.RequestedLine;
+import ec.barriomarket.order.domain.model.StockConfirmation;
 import ec.barriomarket.order.domain.model.StockReservation;
 import ec.barriomarket.order.domain.model.StockShortage;
 import io.grpc.Status;
@@ -91,6 +92,34 @@ class GrpcStockReservationsTest {
     void anUnexpectedResultIsNoAnswer() {
         server.close(order.toString(), State.RELEASED);
         assertThatThrownBy(() -> stock.reserve(order, tenant, LINES, LIMIT)).isInstanceOf(InventoryUnavailableException.class);
+    }
+
+    @Test
+    void theUnitsOfAPaidOrderAreSoldOnce() {
+        stock.reserve(order, tenant, LINES, LIMIT);
+        assertThat(stock.confirm(order)).isEqualTo(StockConfirmation.CONFIRMED);
+        assertThat(stock.confirm(order)).isEqualTo(StockConfirmation.CONFIRMED);
+        assertThat(server.reservation(order).state()).isEqualTo(State.CONFIRMED);
+    }
+
+    @Test
+    void everyReasonForNotSellingIsTold() {
+        assertThat(stock.confirm(order)).isEqualTo(StockConfirmation.NOT_FOUND);
+        stock.reserve(order, tenant, LINES, LIMIT);
+        server.expire(order);
+        assertThat(stock.confirm(order)).isEqualTo(StockConfirmation.EXPIRED);
+        OrderId released = OrderId.newId();
+        server.close(released.toString(), State.RELEASED);
+        assertThat(stock.confirm(released)).isEqualTo(StockConfirmation.RELEASED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Status.Code.class, mode = EnumSource.Mode.EXCLUDE, names = {"OK", "CANCELLED"})
+    void anErrorSaysNothingAboutTheUnits(Status.Code code) {
+        server.beforeConfirm(order.toString(), id -> {
+            throw code.toStatus().asRuntimeException();
+        });
+        assertThatThrownBy(() -> stock.confirm(order)).isInstanceOf(InventoryUnavailableException.class);
     }
 
     @Test

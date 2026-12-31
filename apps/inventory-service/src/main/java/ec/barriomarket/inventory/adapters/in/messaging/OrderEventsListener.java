@@ -57,7 +57,7 @@ public class OrderEventsListener {
             // No retry can fix it, and it would stop every order of the partition
             log.warn("Skipping an order event with invalid data: eventType={} topic={} partition={} offset={} cause={}",
                     eventType, record.topic(), record.partition(), record.offset(), e.getMessage());
-            skipped.invalid();
+            skipped.invalid(record);
             return;
         }
         try (MDC.MDCCloseable correlation = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, correlationId(record));

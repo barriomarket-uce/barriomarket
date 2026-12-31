@@ -42,13 +42,13 @@ public class MessagingConfiguration {
     }
 
     /**
-     * inventory_order_events_skipped_total{reason}. Any increase needs a person: if the event was a cancellation of a
+     * inventory_order_events_skipped_total{topic,reason}. Any increase needs a person: if the event was a cancellation of a
      * paid order, its units are not for sale again.
      */
     @Bean
     SkippedEventsMeter skippedOrderEvents(MeterRegistry registry) {
         return new SkippedEventsMeter(registry, "inventory.order.events.skipped",
-                "Order events that were skipped: each one may be a cancellation that kept its units");
+                "Order events that were skipped: each one may be a cancellation that kept its units", "order-events");
     }
 
     /** A record that cannot be deserialized is logged, skipped and counted; every other error is repeated for ever. */

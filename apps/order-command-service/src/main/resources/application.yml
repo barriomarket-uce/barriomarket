@@ -50,8 +50,8 @@ spring:
         # The registry is empty when a cluster, or a new Kafka, starts
         auto.register.schemas: true
         avro.use.logical.type.converters: true
-    # Consumers: TenantEventsListener (tenant-events) and FleetEventsListener (fleet-events), each with
-    # its own group. Undeserializable records reach the error handler as DeserializationException
+    # Consumers: TenantEventsListener (tenant-events), FleetEventsListener (fleet-events) and
+    # PaymentEventsListener (payment-events), each with its own group. Undeserializable records reach the error handler as DeserializationException
     # instead of failing the poll loop.
     consumer:
       # First deployment of a group: read every event already published

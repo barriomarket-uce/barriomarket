@@ -1,5 +1,7 @@
 package ec.barriomarket.order.adapters.out.grpc;
 
+import ec.barriomarket.contracts.inventory.v1.ConfirmResult;
+import ec.barriomarket.contracts.inventory.v1.ConfirmStockRequest;
 import ec.barriomarket.contracts.inventory.v1.InventoryServiceGrpc;
 import ec.barriomarket.contracts.inventory.v1.InventoryServiceGrpc.InventoryServiceBlockingStub;
 import ec.barriomarket.contracts.inventory.v1.ReleaseStockRequest;
@@ -10,6 +12,7 @@ import ec.barriomarket.order.adapters.common.Correlation;
 import ec.barriomarket.order.domain.exception.InventoryUnavailableException;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.RequestedLine;
+import ec.barriomarket.order.domain.model.StockConfirmation;
 import ec.barriomarket.order.domain.model.StockReservation;
 import ec.barriomarket.order.domain.model.StockShortage;
 import ec.barriomarket.order.ports.out.StockReservations;
@@ -78,6 +81,24 @@ public class GrpcStockReservations implements StockReservations, AutoCloseable {
             // Impossible for the id of a new order
             default -> throw new IllegalStateException("Unexpected result " + response.getResult());
         };
+    }
+
+    @Override
+    public StockConfirmation confirm(OrderId orderId) {
+        ConfirmStockRequest request = ConfirmStockRequest.newBuilder().setOrderId(orderId.toString()).build();
+        try {
+            ConfirmResult result = inventory.call("ConfirmStock of order " + orderId, stub -> stub.confirmStock(request))
+                    .getResult();
+            return switch (result) {
+                case CONFIRM_RESULT_CONFIRMED -> StockConfirmation.CONFIRMED;
+                case CONFIRM_RESULT_EXPIRED -> StockConfirmation.EXPIRED;
+                case CONFIRM_RESULT_RELEASED -> StockConfirmation.RELEASED;
+                case CONFIRM_RESULT_NOT_FOUND -> StockConfirmation.NOT_FOUND;
+                default -> throw new IllegalStateException("Unexpected result " + result);
+            };
+        } catch (RuntimeException e) {
+            throw unavailable("ConfirmStock", orderId, e);
+        }
     }
 
     /** An answer that makes no sense counts as no answer, but it is an error of one of the services. */

@@ -46,7 +46,8 @@ Boot wires none and the default one skips a record after 10 attempts.
 ```java
 @Bean
 SkippedEventsMeter skippedOrderEvents(MeterRegistry registry) {
-    return new SkippedEventsMeter(registry, "payment.order.events.skipped", "Order events that were skipped");
+    return new SkippedEventsMeter(registry, "payment.order.events.skipped", "Order events that were skipped",
+            "order-events");
 }
 
 @Bean

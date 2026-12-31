@@ -10,6 +10,7 @@ import ec.barriomarket.order.application.MarkOrderReadyService;
 import ec.barriomarket.order.application.RecordTenantStatusService;
 import ec.barriomarket.order.application.RecordTripProgressService;
 import ec.barriomarket.order.application.RejectOrderService;
+import ec.barriomarket.order.application.SettlePaymentService;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
@@ -19,6 +20,7 @@ import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
 import ec.barriomarket.order.ports.in.RecordTenantStatusUseCase;
 import ec.barriomarket.order.ports.in.RecordTripProgressUseCase;
 import ec.barriomarket.order.ports.in.RejectOrderUseCase;
+import ec.barriomarket.order.ports.in.SettlePaymentUseCase;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
 import ec.barriomarket.order.ports.out.OrderCommandLog;
 import ec.barriomarket.order.ports.out.OrderRepository;
@@ -81,6 +83,13 @@ public class BeanConfiguration {
                                           Clock clock) {
         return new CreateOrderService(repository, publisher, commandLog, pricing, tenantStatus, catalog, stock, unitOfWork,
                 new CreationTimes(catalogBy, reservationBy), clock);
+    }
+
+    @Bean
+    SettlePaymentUseCase settlePaymentUseCase(OrderRepository repository, DomainEventPublisher publisher,
+                                              OrderCommandLog commandLog, StockReservations stock, UnitOfWork unitOfWork,
+                                              Clock clock) {
+        return new SettlePaymentService(repository, publisher, commandLog, stock, unitOfWork, clock);
     }
 
     /** One idempotent upsert per event: no surrounding transaction needed. */

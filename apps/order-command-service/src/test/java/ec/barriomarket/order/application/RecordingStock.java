@@ -3,6 +3,7 @@ package ec.barriomarket.order.application;
 import ec.barriomarket.order.domain.model.OrderFixtures;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.RequestedLine;
+import ec.barriomarket.order.domain.model.StockConfirmation;
 import ec.barriomarket.order.domain.model.StockReservation;
 import ec.barriomarket.order.ports.out.StockReservations;
 
@@ -29,6 +30,8 @@ final class RecordingStock implements StockReservations {
     final List<OrderId> released = new ArrayList<>();
     Supplier<StockReservation> answer = RESERVED;
     Duration limit;
+    final List<OrderId> confirmed = new ArrayList<>();
+    Supplier<StockConfirmation> confirmation = () -> StockConfirmation.CONFIRMED;
 
     RecordingStock(RecordingUnitOfWork unitOfWork) {
         this.unitOfWork = unitOfWork;
@@ -48,6 +51,13 @@ final class RecordingStock implements StockReservations {
             setAside.put(orderId, lines);
         }
         return result;
+    }
+
+    @Override
+    public StockConfirmation confirm(OrderId orderId) {
+        outsideOfATransaction();
+        confirmed.add(orderId);
+        return confirmation.get();
     }
 
     @Override

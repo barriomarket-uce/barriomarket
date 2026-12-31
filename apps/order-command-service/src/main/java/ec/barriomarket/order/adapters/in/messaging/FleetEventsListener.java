@@ -10,14 +10,12 @@ import ec.barriomarket.order.ports.in.TripProgress;
 import ec.barriomarket.order.ports.in.TripProgressResult;
 import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.common.header.Header;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 /**
@@ -32,8 +30,6 @@ public class FleetEventsListener {
 
     static final String TOPIC = "fleet-events";
     static final String LISTENER_ID = "trip-progress";
-    /** Size of outbox_events.correlation_id: a longer value would fail on every retry. */
-    static final int MAX_CORRELATION_ID_LENGTH = 128;
 
     private static final Logger log = LoggerFactory.getLogger(FleetEventsListener.class);
 
@@ -56,7 +52,7 @@ public class FleetEventsListener {
         }
         RecordTripProgressCommand c = command.get();
         // The events of the order take the correlation id from the MDC (OutboxEventPublisherAdapter)
-        try (MDC.MDCCloseable corr = MDC.putCloseable(Correlation.MDC_KEY, correlationId(record));
+        try (MDC.MDCCloseable corr = MDC.putCloseable(Correlation.MDC_KEY, EventCorrelation.of(record));
              MDC.MDCCloseable order = MDC.putCloseable(Correlation.MDC_ORDER_ID, c.orderId());
              MDC.MDCCloseable tenant = MDC.putCloseable(Correlation.MDC_TENANT_ID, c.tenantId())) {
             TripProgressResult result = recordTripProgress.record(c);
@@ -83,14 +79,5 @@ public class FleetEventsListener {
                     TripProgress.DELIVERED));
             case null, default -> Optional.empty();
         };
-    }
-
-    private static String correlationId(ConsumerRecord<?, ?> record) {
-        Header header = record.headers().lastHeader("correlationId");
-        if (header == null || header.value() == null) {
-            return null;
-        }
-        String value = new String(header.value(), StandardCharsets.UTF_8);
-        return value.isBlank() || value.length() > MAX_CORRELATION_ID_LENGTH ? null : value;
     }
 }

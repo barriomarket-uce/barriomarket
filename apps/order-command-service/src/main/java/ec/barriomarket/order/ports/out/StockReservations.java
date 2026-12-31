@@ -2,6 +2,7 @@ package ec.barriomarket.order.ports.out;
 
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.RequestedLine;
+import ec.barriomarket.order.domain.model.StockConfirmation;
 import ec.barriomarket.order.domain.model.StockReservation;
 
 import java.time.Duration;
@@ -21,6 +22,14 @@ public interface StockReservations {
      *         may be set aside
      */
     StockReservation reserve(OrderId orderId, String tenantId, List<RequestedLine> lines, Duration limit);
+
+    /**
+     * Sells the units of an order that was paid. It can be repeated.
+     *
+     * @throws ec.barriomarket.order.domain.exception.InventoryUnavailableException when there is no answer: they may be
+     *         sold
+     */
+    StockConfirmation confirm(OrderId orderId);
 
     /**
      * Gives back the units of an order that will never exist, without waiting for it. It is only an attempt: if it

@@ -116,6 +116,11 @@ public final class FakeInventoryServer {
                 .map(Map.Entry::getKey).toList();
     }
 
+    /** As if it had never been asked. */
+    public void forget(Object orderId) {
+        reservations.remove(orderId.toString());
+    }
+
     public void expire(Object orderId) {
         close(orderId.toString(), State.EXPIRED);
     }

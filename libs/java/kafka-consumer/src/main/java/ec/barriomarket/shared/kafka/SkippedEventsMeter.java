@@ -8,8 +8,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.kafka.listener.RetryListener;
 
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 /**
- * Counter {reason} of the events that were lost for a service. "undeserializable" are the ones that
+ * Counter {topic, reason} of the events that were lost for a service. "undeserializable" are the ones that
  * {@link ConsumerErrorHandlers} skips, with a WARN that has the topic, the partition and the offset: corrupt data, or a
  * schema that the registry does not have. "invalid" are the ones with impossible data, which the listener reports.
  *
@@ -19,25 +24,29 @@ public final class SkippedEventsMeter implements RetryListener {
 
     private static final Logger log = LoggerFactory.getLogger(SkippedEventsMeter.class);
 
-    private final Counter undeserializable;
-    private final Counter invalid;
+    /** By topic. */
+    private final Map<String, Counter> undeserializable;
+    private final Map<String, Counter> invalid;
 
     /**
      * @param name        of the metric, for example "payment.order.events.skipped"
      * @param description what a skipped event means for the service
+     * @param topics      that the service reads. Every counter starts at zero, so that an alert sees the first increase
      */
-    public SkippedEventsMeter(MeterRegistry registry, String name, String description) {
-        this.undeserializable = counter(registry, name, description, "undeserializable");
-        this.invalid = counter(registry, name, description, "invalid");
+    public SkippedEventsMeter(MeterRegistry registry, String name, String description, String... topics) {
+        this.undeserializable = counters(registry, name, description, "undeserializable", topics);
+        this.invalid = counters(registry, name, description, "invalid", topics);
     }
 
-    private static Counter counter(MeterRegistry registry, String name, String description, String reason) {
-        return Counter.builder(name).description(description).tag("reason", reason).register(registry);
+    private static Map<String, Counter> counters(MeterRegistry registry, String name, String description, String reason,
+                                                 String... topics) {
+        return Stream.of(topics).collect(Collectors.toMap(Function.identity(), topic -> Counter.builder(name)
+                .description(description).tag("topic", topic).tag("reason", reason).register(registry)));
     }
 
     /** The listener skipped an event with impossible data. */
-    public void invalid() {
-        invalid.increment();
+    public void invalid(ConsumerRecord<?, ?> record) {
+        invalid.get(record.topic()).increment();
     }
 
     @Override
@@ -51,6 +60,6 @@ public final class SkippedEventsMeter implements RetryListener {
     /** "Recovered" is how Spring Kafka calls a record that is not going to be repeated. */
     @Override
     public void recovered(ConsumerRecord<?, ?> record, Exception ex) {
-        undeserializable.increment();
+        undeserializable.get(record.topic()).increment();
     }
 }

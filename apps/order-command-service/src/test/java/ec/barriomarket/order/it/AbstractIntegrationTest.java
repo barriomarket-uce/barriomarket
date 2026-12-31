@@ -87,8 +87,9 @@ public abstract class AbstractIntegrationTest {
         registry.add("catalog.grpc.target", CATALOG::target);
         registry.add("inventory.grpc.target", INVENTORY::target);
         registry.add("outbox.relay.initial-delay-ms", () -> "0");
-        // Every context shares the database: only FleetEventsConsumerIT starts this consumer
+        // Every context shares the database: only FleetEventsConsumerIT and SettlementIT start these consumers
         registry.add("bm.fleet-events.auto-startup", () -> "false");
+        registry.add("bm.payment-events.auto-startup", () -> "false");
     }
 
     /** Another process of the service. Its consumers and its relay are off, unless the test turns them on. */
@@ -105,7 +106,7 @@ public abstract class AbstractIntegrationTest {
                 "inventory.grpc.target", INVENTORY.target(),
                 "spring.kafka.listener.auto-startup", false));
         properties.putAll(Map.of("outbox.relay.enabled", false, "bm.fleet-events.auto-startup", false,
-                "bm.tenant-events.auto-startup", false));
+                "bm.tenant-events.auto-startup", false, "bm.payment-events.auto-startup", false));
         properties.putAll(overrides);
         return new Instance(new SpringApplicationBuilder(OrderCommandServiceApplication.class).profiles("local")
                 .run(properties.entrySet().stream().map(property -> "--" + property.getKey() + "=" + property.getValue())
@@ -149,6 +150,7 @@ public abstract class AbstractIntegrationTest {
                     new NewTopic("order-ready-topic", 6, (short) 1),
                     new NewTopic("order-events", 6, (short) 1),
                     new NewTopic("fleet-events", 6, (short) 1),
+                    new NewTopic("payment-events", 6, (short) 1),
                     new NewTopic("tenant-events", 3, (short) 1))).all().get();
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());
