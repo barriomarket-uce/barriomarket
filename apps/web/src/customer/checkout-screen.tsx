@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { type CheckoutFailure, type FailureReason, newOrder } from '../shop/checkout';
+import { type CheckoutFailure, type FailureReason, newOrder, type Shortage } from '../shop/checkout';
 import { DEMO_ADDRESSES } from '../shop/demo-addresses';
 import { formatMoney } from '../shop/money';
 import { useObservable } from '../state/use-observable';
@@ -29,8 +29,11 @@ const FAILURES: Record<FailureReason, string> = {
   invalid: 'No pudimos crear tu pedido. Revisa los datos y vuelve a intentar.',
   closed: 'La tienda está cerrada en este momento. Tu carrito sigue aquí.',
   products: 'La tienda ya no tiene alguno de tus productos. Quítalo del carrito y vuelve a intentar.',
+  stock: 'La tienda no tiene suficientes unidades de alguno de tus productos. Cambia las cantidades y vuelve a intentar.',
   suspended: 'La tienda no está recibiendo pedidos en este momento. Tu carrito sigue aquí.',
   catalog: 'No pudimos confirmar los precios. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar en unos segundos.',
+  inventory:
+    'No pudimos confirmar si hay unidades. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar en unos segundos.',
   'not-created': 'Tu pedido no se creó. Espera un momento y vuelve a intentar.',
   unknown: 'No sabemos si tu pedido llegó. Puedes volver a intentar: no se creará dos veces.',
 };
@@ -40,11 +43,23 @@ const MAY_DUPLICATE = 'No sabemos si tu pedido anterior llegó. Revísalo en Ped
 /** The answers after which the menu that this page has is not the one of the store any more. */
 const MENU_CHANGED: readonly FailureReason[] = ['closed', 'products', 'suspended'];
 
-function messageOf({ reason, opensAt, productIds = [] }: CheckoutFailure, nameOf: (id: string) => string | undefined): string {
+function shortageText({ requested, available }: Shortage, name: string): string {
+  if (available === 0) return `Se agotó ${name}.`;
+  return `${available === 1 ? 'Solo queda' : 'Solo quedan'} ${available} de ${name} y pediste ${requested}.`;
+}
+
+function messageOf({ reason, opensAt, productIds = [], shortages = [] }: CheckoutFailure, nameOf: (id: string) => string | undefined): string {
   if (reason === 'closed' && opensAt) return `${closedText({ opensAt }, new Date())} Tu carrito sigue aquí.`;
   const names = productIds.flatMap((id) => nameOf(id) ?? []);
   if (reason === 'products' && names.length > 0 && names.length === productIds.length) {
     return `La tienda ya no tiene: ${names.join(', ')}. Quítalo del carrito y vuelve a intentar.`;
+  }
+  const missing = shortages.flatMap((shortage) => {
+    const name = nameOf(shortage.productId);
+    return name ? [shortageText(shortage, name)] : [];
+  });
+  if (reason === 'stock' && missing.length > 0 && missing.length === shortages.length) {
+    return `${missing.join(' ')} Cambia tu carrito y vuelve a intentar.`;
   }
   return FAILURES[reason];
 }
@@ -140,7 +155,7 @@ export function CheckoutScreen() {
           <legend className={styles.legend}>
             <span className={page.overline}>Pago</span>
           </legend>
-          <PaymentOption icon="store" name="Pago de demostración" text="Lo confirma la tienda" available />
+          <PaymentOption icon="store" name="Pago de demostración" text="Todavía no se paga desde aquí. Sin pago, el pedido se cancela en 15 minutos" available />
           <PaymentOption icon="card" name="Tarjeta" text="Próximamente" />
           <PaymentOption icon="cash" name="Efectivo" text="Próximamente" />
         </fieldset>
@@ -155,7 +170,7 @@ export function CheckoutScreen() {
 
       <div className={page.foot}>
         <CartWarnings view={view} />
-        {view.blocked === 'products' && !isRetry && (
+        {(view.blocked === 'products' || (state.status === 'failed' && state.reason === 'stock')) && !isRetry && (
           <ButtonLink href={CART_PATH} tone="neutral" wide>
             Ir al carrito
           </ButtonLink>

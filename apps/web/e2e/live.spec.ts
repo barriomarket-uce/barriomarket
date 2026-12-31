@@ -1,4 +1,4 @@
-import { asStore, courierMarker, NEXT_READ, openStore, placeIn, SERVER } from './customer';
+import { advance, courierMarker, NEXT_READ, openStore, placeIn, SERVER } from './customer';
 import { expect, test } from './fixtures';
 import { signIn as tokenOf } from '../scripts/order.mjs';
 
@@ -16,7 +16,7 @@ test('a real courier brings the order, and its route is kept', async ({ page }) 
 
   await openStore(page);
   await page.goto(`/cliente/pedido?id=${id}`);
-  await asStore(id, 'pay', 'accept', 'ready');
+  await advance(id, 'pay', 'accept', 'ready');
   await expect(page.getByText(/^(Buscando repartidor…|Un repartidor va a la tienda)$/)).toBeVisible(NEXT_READ);
   await expect(page.getByText('Un repartidor va a la tienda')).toBeVisible({ timeout: 40_000 });
   expect(sockets).toEqual([]);

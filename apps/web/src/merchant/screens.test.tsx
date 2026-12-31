@@ -110,7 +110,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('the board has each order in its column, and staff has no button to confirm the payment', async () => {
+test('the board has each order in its column, and nobody has a button to confirm the payment', async () => {
   roles = ['TENANT_STAFF'];
   stored = [
     orderJson({ orderId: '00000000-0000-4000-8000-000000000001' }),
@@ -174,12 +174,11 @@ describe('the alert of the orders to accept', () => {
 
   test('paid with its panel open: silent until the panel closes', async () => {
     stored = [orderJson()];
-    answer = () => {
-      stored = [orderJson(PAID)];
-      return new Response(null, { status: 204 });
-    };
     await start(`/comercio?id=${ORDER_ID}`);
-    await click(panel().getByRole('button', { name: 'Confirmar pago (demostración)' }));
+    expect(panel().getByText('Esperando el pago del cliente')).toBeVisible();
+    expect(panel().getByText(/podrás aceptarlo cuando el cliente pague/)).toBeVisible();
+    expect(panel().queryByRole('button', { name: /pago|Aceptar/ })).not.toBeInTheDocument();
+    stored = [orderJson(PAID)];
     await pass(20_000);
     expect(panel().getByText('Por aceptar')).toBeVisible();
     expect(rings()).toBe(0);
@@ -365,6 +364,15 @@ test('the customer cancels while the order is open: 409 with what happened', asy
   press('a');
   expect(await panel().findByRole('alert')).toHaveTextContent('El pedido se canceló mientras lo atendías: Tarda mucho');
   expect(panel().queryByRole('button', { name: 'Aceptar' })).not.toBeInTheDocument();
+});
+
+test.each([
+  ['PAYMENT_EXPIRED', 'Pedido cancelado: No se pagó a tiempo'],
+  ['RESERVATION_LOST', 'Pedido cancelado: Las unidades ya no estaban reservadas. El pago se devuelve completo'],
+])('an order that the platform cancelled with %s', async (cancellationReason, text) => {
+  stored = [orderJson({ status: 'CANCELLED', orderVersion: 1, cancelledAt: '2026-12-26T17:16:00Z', cancellationReason })];
+  open(<BoardScreen />, `/comercio?id=${ORDER_ID}`);
+  expect(await panel().findByText(text)).toBeVisible();
 });
 
 test('from a card, the failure stays above the board although the order has left it', async () => {

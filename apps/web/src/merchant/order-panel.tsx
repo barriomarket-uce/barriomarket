@@ -85,7 +85,6 @@ interface PanelButton {
 const BUTTONS: PanelButton[] = [
   { action: 'cancel', label: 'Cancelar pedido', tone: 'danger-outline' },
   { action: 'reject', label: 'Rechazar', tone: 'neutral', key: 'R' },
-  { action: 'pay', label: 'Confirmar pago (demostración)', tone: 'primary' },
   { action: 'accept', label: 'Aceptar', tone: 'primary', key: 'A' },
   { action: 'ready', label: 'Listo para retiro', tone: 'primary', key: 'L' },
 ];
@@ -174,6 +173,9 @@ function PanelContent({ order, stale }: { order: Order; stale: boolean }) {
           </span>
         )}
       </div>
+      {order.status === 'CREATED' && (
+        <p className={page.muted}>Todavía no hay que prepararlo: podrás aceptarlo cuando el cliente pague. Si no paga en 15 minutos, se cancela solo.</p>
+      )}
       {isWithoutCourier(order) && (
         <Banner tone="error">
           {note}. La búsqueda terminó y no se repite.{' '}

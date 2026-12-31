@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page, Request } from '@playwright/test';
-import { moveOrder, signIn as tokenOf } from '../scripts/order.mjs';
+import { moveOrder, payOrder, signIn as tokenOf } from '../scripts/order.mjs';
 import { expect, signIn } from './fixtures';
 
 /** The page reads the order every 5 s, and the read side needs a moment. */
@@ -94,11 +94,12 @@ export async function placeOrder(page: Page): Promise<string> {
   return new URL(page.url()).searchParams.get('id') ?? '';
 }
 
-/** The store acts through the API, with its own token. */
-export async function asStore(orderId: string, ...steps: ('pay' | 'accept' | 'ready' | ['reject', string])[]): Promise<void> {
+/** demo-customer pays and the store does the rest, through the API and each one with their own token. */
+export async function advance(orderId: string, ...steps: ('pay' | 'accept' | 'ready' | ['reject', string])[]): Promise<void> {
   const token = await tokenOf(SERVER, ownerOf(orderId));
   for (const step of steps) {
-    if (Array.isArray(step)) await moveOrder(SERVER, token, step[0], orderId, step[1]);
+    if (step === 'pay') await payOrder(SERVER, await tokenOf(SERVER, 'demo-customer'), orderId);
+    else if (Array.isArray(step)) await moveOrder(SERVER, token, step[0], orderId, step[1]);
     else await moveOrder(SERVER, token, step, orderId);
   }
 }

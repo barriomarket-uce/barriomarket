@@ -45,7 +45,6 @@ function createServices(client: ApiClient) {
     return order;
   };
   const send: Record<StoreAction, (id: string, reason: string) => Promise<void>> = {
-    pay: (id) => api.confirmPayment(id),
     accept: (id) => api.accept(id),
     reject: (id, reason) => api.reject(id, reason),
     ready: (id) => api.markReady(id),

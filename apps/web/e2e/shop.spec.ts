@@ -76,7 +76,9 @@ test('the rejections of the service keep the cart and explain', async ({ page })
   const rejections = [
     [409, { code: 'STORE_CLOSED', opensAt: '2026-12-31T16:00:00Z' }, 'La tienda está cerrada. Abre el 31 dic a las 11:00.'],
     [409, { code: 'PRODUCTS_UNAVAILABLE', unknownProducts: [], soldOutProducts: ['SKU-PAN-YUCA'] }, 'La tienda ya no tiene: Pan de yuca.'],
+    [409, { code: 'INSUFFICIENT_STOCK', shortages: [{ productId: 'SKU-PAN-YUCA', requested: 5, available: 3 }] }, 'Solo quedan 3 de Pan de yuca y pediste 5.'],
     [503, { code: 'CATALOG_UNAVAILABLE' }, 'No pudimos confirmar los precios. Tu pedido no se creó'],
+    [503, { code: 'INVENTORY_UNAVAILABLE' }, 'No pudimos confirmar si hay unidades. Tu pedido no se creó'],
   ] as const;
   for (const [status, body, message] of rejections) {
     await page.route('**/api/v1/orders', (route) =>

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { asStore, cancelButton, isPhone, NEXT_READ, placeOrder } from './customer';
+import { advance, cancelButton, isPhone, NEXT_READ, placeOrder } from './customer';
 import { expect, signIn, test } from './fixtures';
 import { actionsSent, expectSoon, listen, LONELY_OWNER, LONELY_STAFF, onlyPaid, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
 
@@ -10,9 +10,10 @@ test('the store takes an order from the payment to the courier, and the customer
   const card = orderIn(store, id);
   await expect(card.getByText(/1 producto|2 productos/)).toBeVisible(NEXT_READ);
 
-  await card.getByRole('button', { name: 'Confirmar pago (demostración)' }).click();
+  await expect(card.getByRole('button', { name: /pago|Aceptar/ })).toHaveCount(0);
+
+  await advance(id, 'pay');
   await expectSoon(page.getByRole('heading', { name: 'Esperando que la tienda acepte' }));
-  // The alert is about it although the payment was confirmed here
   await expect(store.getByText(/^(Pedido|\d+ pedidos) por aceptar/)).toBeVisible(NEXT_READ);
   await expect(store).toHaveTitle(/^\(\d+\) Pedidos del comercio/);
   await expect(card.getByText('Total con envío')).toBeVisible();
@@ -31,13 +32,13 @@ test('the store takes an order from the payment to the courier, and the customer
   }
 });
 
-test('staff rejects with a reason that the customer reads, and may not confirm the payment or cancel', async ({ page, otherPage: store }) => {
+test('staff rejects with a reason that the customer reads, and may not cancel', async ({ page, otherPage: store }) => {
   const id = await placeOrder(page);
   const panel = await openPanel(store, id, 'demo-staff');
-  await expectSoon(panel.getByText('Esperando el pago'));
+  await expectSoon(panel.getByText('Esperando el pago del cliente'));
   await expect(panel.getByRole('button', { name: /pago|Cancelar/ })).toHaveCount(0);
 
-  await asStore(id, 'pay');
+  await advance(id, 'pay');
   await expectSoon(panel.getByRole('button', { name: 'Rechazar' }));
   await expect(panel.getByRole('button', { name: /pago|Cancelar/ })).toHaveCount(0);
   if (isPhone(store)) await panel.getByRole('button', { name: 'Rechazar' }).click();
@@ -53,7 +54,7 @@ test('staff rejects with a reason that the customer reads, and may not confirm t
 
 test('the customer cancels while the store has the order open: 409 with its message', async ({ page, otherPage: store }) => {
   const id = await placeOrder(page);
-  await asStore(id, 'pay');
+  await advance(id, 'pay');
   const panel = await openPanel(store, id);
   await expectSoon(panel.getByRole('button', { name: 'Aceptar' }));
 
@@ -80,7 +81,7 @@ test('the customer cancels while the store has the order open: 409 with its mess
 
 test('without a courier: the search is over, staff reads who can cancel, and the owner cancels', async ({ page, otherPage: staff }) => {
   const id = await placeWithoutCouriers();
-  await asStore(id, 'pay', 'accept', 'ready');
+  await advance(id, 'pay', 'accept', 'ready');
   const panelOfStaff = await openPanel(staff, id, LONELY_STAFF);
   await expectSoon(panelOfStaff.getByText('Sin repartidor disponible. La búsqueda terminó y no se repite. El dueño del comercio puede cancelar el pedido.'));
   await expect(panelOfStaff.getByRole('button', { name: 'Cancelar pedido' })).toHaveCount(0);
@@ -101,14 +102,14 @@ test('without a courier: the search is over, staff reads who can cancel, and the
 
 test('without a courier, the customer reads that the store decides', async ({ page }) => {
   const id = await placeWithoutCouriers();
-  await asStore(id, 'pay', 'accept', 'ready');
+  await advance(id, 'pay', 'accept', 'ready');
   await signIn(page, 'demo-customer', `/login?volver=${encodeURIComponent(`/cliente/pedido?id=${id}`)}`);
   await expectSoon(page.getByText('No encontramos un repartidor para tu pedido. La tienda decidirá qué hacer con él.'));
 });
 
 test('to cancel: 503 lets the owner repeat it, and "Trip already started" does not', async ({ page }) => {
   const id = await placeWithoutCouriers();
-  await asStore(id, 'pay', 'accept', 'ready');
+  await advance(id, 'pay', 'accept', 'ready');
   const panel = await openPanel(page, id);
   const problem = (status: number, title: string, headers = {}) => ({
     status,
@@ -138,7 +139,7 @@ test('to cancel: 503 lets the owner repeat it, and "Trip already started" does n
 
 test('a double click on "Aceptar" sends one request', async ({ page }) => {
   const id = await placeWithoutCouriers();
-  await asStore(id, 'pay');
+  await advance(id, 'pay');
   await openBoard(page, LONELY_OWNER);
   const sent = actionsSent(page, 'acceptance');
   await orderIn(page, id).getByRole('button', { name: 'Aceptar' }).dblclick();
@@ -153,7 +154,7 @@ test('the panel is in the address: a reload keeps it and Back closes it', async 
   await orderIn(page, id).getByRole('button', { name: `Ver pedido ${shortNumber(id)}` }).click();
   await expect(page).toHaveURL(`/comercio?id=${id}`);
   await page.reload();
-  await expect(panelOf(page, id).getByText('Esperando el pago')).toBeVisible();
+  await expect(panelOf(page, id).getByText('Esperando el pago del cliente')).toBeVisible();
   await page.goBack();
   await expect(panelOf(page, id)).toHaveCount(0);
   await expect(page).toHaveURL('/comercio');
@@ -184,7 +185,7 @@ test('an order that is paid in its panel is silent there, and rings every 10 s o
   const stopFilter = await onlyPaid(page, id);
   const sounds = await listen(page);
   const panel = await openPanel(page, id);
-  await panel.getByRole('button', { name: 'Confirmar pago (demostración)' }).click();
+  await advance(id, 'pay');
   await expectSoon(panel.getByRole('button', { name: 'Aceptar' }));
   // Two whole reads of the board with the order paid
   for (let read = 0; read < 2; read++) await page.waitForResponse(/status=ASSIGNED/);
@@ -202,7 +203,7 @@ test('an order that is paid in its panel is silent there, and rings every 10 s o
 test('an order that was already paid rings after a reload, as soon as the browser allows it', async ({ page }) => {
   test.setTimeout(60_000);
   const id = await placeWithoutCouriers();
-  await asStore(id, 'pay');
+  await advance(id, 'pay');
   await untilRead([id], 'PAID');
   await openBoard(page, LONELY_OWNER);
   const stopFilter = await onlyPaid(page, id);
@@ -240,7 +241,7 @@ test('history: "Ver más", filters and reload', async ({ page }) => {
   const oldest = await placeWithoutCouriers();
   const rejected = await placeWithoutCouriers();
   const newer = await Promise.all(Array.from({ length: 20 }, placeWithoutCouriers));
-  await asStore(rejected, 'pay', ['reject', 'Mucha demanda']);
+  await advance(rejected, 'pay', ['reject', 'Mucha demanda']);
   await untilRead([oldest, ...newer], 'CREATED');
   await untilRead([rejected], 'REJECTED');
 

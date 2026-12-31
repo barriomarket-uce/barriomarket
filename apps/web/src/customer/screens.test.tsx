@@ -168,6 +168,10 @@ test.each([
   [409, 'PRODUCTS_UNAVAILABLE', { soldOutProducts: ['SKU-CAFE'] }, 'La tienda ya no tiene: Café pasado. Quítalo del carrito y vuelve a intentar.'],
   [400, 'INVALID_REQUEST', {}, 'No pudimos crear tu pedido. Revisa los datos y vuelve a intentar.'],
   [503, 'CATALOG_UNAVAILABLE', {}, 'No pudimos confirmar los precios. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar en unos segundos.'],
+  [409, 'INSUFFICIENT_STOCK', { shortages: [{ productId: 'SKU-CAFE', requested: 5, available: 3 }] }, 'Solo quedan 3 de Café pasado y pediste 5. Cambia tu carrito y vuelve a intentar.'],
+  [409, 'INSUFFICIENT_STOCK', { shortages: [{ productId: 'SKU-CAFE', requested: 2, available: 1 }, { productId: 'SKU-PAN-YUCA', requested: 1, available: 0 }] }, 'Solo queda 1 de Café pasado y pediste 2. Se agotó Pan de yuca. Cambia tu carrito y vuelve a intentar.'],
+  [409, 'INSUFFICIENT_STOCK', { shortages: [{ productId: 'SKU-NEW', requested: 5, available: 3 }] }, 'La tienda no tiene suficientes unidades de alguno de tus productos. Cambia las cantidades y vuelve a intentar.'],
+  [503, 'INVENTORY_UNAVAILABLE', {}, 'No pudimos confirmar si hay unidades. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar en unos segundos.'],
   [503, undefined, {}, 'No sabemos si tu pedido llegó. Puedes volver a intentar: no se creará dos veces.'],
 ])('a %i %s at the checkout keeps the cart and explains', async (status, code, more, message) => {
   fillCart(['SKU-CAFE', 1]);
@@ -178,6 +182,7 @@ test.each([
   await userEvent.click(await pay());
   expect(screen.getByRole('alert')).toHaveTextContent(message);
   expect(screen.queryAllByRole('link', { name: 'Ver mis pedidos' })).toHaveLength(code ? 0 : 1);
+  expect(screen.queryAllByRole('link', { name: 'Ir al carrito' })).toHaveLength(code === 'INSUFFICIENT_STOCK' ? 1 : 0);
   expect(sessionStorage.getItem('bm.cart.ana')).toContain('SKU-CAFE');
   expect(asked('/api/v1/orders')).toBe(1);
 });

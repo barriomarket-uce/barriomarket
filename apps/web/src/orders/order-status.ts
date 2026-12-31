@@ -74,8 +74,8 @@ export const MOMENT_NAMES: Record<Moment, string> = {
   rejectedAt: 'Rechazado',
 };
 
-/** What the store does to an order. */
-export type StoreAction = 'pay' | 'accept' | 'reject' | 'ready' | 'cancel';
+/** What the store does to an order. Nobody here confirms a payment: payment-service charges the customer. */
+export type StoreAction = 'accept' | 'reject' | 'ready' | 'cancel';
 
 interface StoreActionRule {
   from: readonly string[];
@@ -89,7 +89,6 @@ const BOTH: readonly Role[] = ['TENANT_OWNER', 'TENANT_STAFF'];
 
 /** The rules of order-command-service, to show only what can work. Hiding a button is not security: the service decides. */
 const STORE_ACTIONS: Record<StoreAction, StoreActionRule> = {
-  pay: { from: ['CREATED'], roles: OWNER, done: 'paidAt' },
   accept: { from: ['PAID'], roles: BOTH, done: 'acceptedAt' },
   reject: { from: ['PAID'], roles: BOTH, done: 'rejectedAt' },
   ready: { from: ['ACCEPTED', 'PREPARING'], roles: BOTH, done: 'readyAt' },
@@ -108,7 +107,7 @@ export const canDo = (action: StoreAction, order: Pick<Order, 'status'>, roles: 
 
 /** What the store needs to know, next to the label of the status. */
 export function storeNote({ status, dispatchFailed }: Pick<Order, 'status' | 'dispatchFailed'>): string | undefined {
-  if (status === 'CREATED') return 'Esperando el pago';
+  if (status === 'CREATED') return 'Esperando el pago del cliente';
   if (status === 'PAID') return 'Por aceptar';
   if (status === 'ASSIGNED') return 'Repartidor asignado';
   if (status !== 'READY_FOR_PICKUP') return undefined;

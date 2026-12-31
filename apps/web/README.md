@@ -179,18 +179,20 @@ Sign in again after that.
 The session belongs to the tab, so two windows of the same browser are enough:
 
 1. In one, sign in as `demo-customer` and buy something.
-2. In the other, sign in as `demo-owner`. The order is in "Nuevos", under "Esperando el pago".
-3. Press "Confirmar pago (demostración)". The order moves to "Por aceptar" and the alert rings.
+2. In the other, sign in as `demo-owner`. The order is in "Nuevos", under "Esperando el pago del cliente".
+3. The customer cannot pay on the web yet (BM-63): run `order.mjs pay` of the next section. The order moves to
+   "Por aceptar" and the alert rings. An order that nobody pays is cancelled after 15 minutes.
 4. Press "Aceptar", then "Listo". The customer sees each change within 5 s.
 5. With the simulator of the next section, "Repartidor asignado" appears, and the order leaves the board when the
    courier picks it up. It stays in "Historial". Without the simulator, it ends in "Sin repartidor disponible" and
    the owner can cancel it.
 
-`demo-staff` accepts, rejects and marks ready, but does not confirm payments or cancel.
+`demo-staff` accepts, rejects and marks ready, but does not cancel.
 
 ### Move an order without the screens of the store
 
-A script acts as `demo-owner`; the tests use it. It refuses any address that is not this computer. The id is
+A script pays as `demo-customer`, with a test card, and does the rest as `demo-owner`; the tests use it. It refuses any
+address that is not this computer. The id is
 the one in the address of the order, `/cliente/pedido?id=<uuid>`:
 
 ```powershell

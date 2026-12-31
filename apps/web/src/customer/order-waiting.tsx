@@ -20,7 +20,7 @@ interface OrderWaitingProps {
   onCancel: () => void;
 }
 
-/** CUS-11: until the store accepts. Without countdown: nothing cancels the order by itself. */
+/** CUS-11: until the store accepts. Without countdown: the API of the orders does not say until when it can be paid. */
 export function OrderWaiting({ order, store, notices, cancelling, onCancel }: OrderWaitingProps) {
   const units = unitsOf(order);
   return (
@@ -40,7 +40,7 @@ export function OrderWaiting({ order, store, notices, cancelling, onCancel }: Or
           {cancelling
             ? 'Estamos esperando la confirmación.'
             : order.status === 'CREATED'
-              ? 'Es un pago de demostración: lo confirma la tienda. Esta pantalla cambia sola.'
+              ? 'Si no se paga en 15 minutos, se cancela solo. Esta pantalla cambia sola.'
               : 'Esta pantalla cambia sola cuando la tienda responda.'}
         </p>
         <details className={`${page.card} ${page.flat} ${styles.summary}`}>

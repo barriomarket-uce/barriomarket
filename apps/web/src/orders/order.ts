@@ -71,6 +71,15 @@ export function parsePoint(value: unknown): GeoPoint | undefined {
   return { lat, lon };
 }
 
+/** Why order-command-service cancels an order by itself. The people write any other reason. */
+const PLATFORM_REASONS: Record<string, string> = {
+  PAYMENT_EXPIRED: 'No se pagó a tiempo',
+  RESERVATION_LOST: 'Las unidades ya no estaban reservadas. El pago se devuelve completo',
+};
+
+const cancellationText = (reason?: string) =>
+  reason !== undefined && Object.hasOwn(PLATFORM_REASONS, reason) ? PLATFORM_REASONS[reason] : reason;
+
 export function parseOrder(value: unknown): Order {
   const raw = (value ?? {}) as Record<string, unknown>;
   const text = (name: string) => (typeof raw[name] === 'string' && raw[name] !== '' ? raw[name] : undefined);
@@ -102,7 +111,7 @@ export function parseOrder(value: unknown): Order {
       pickup: parsePoint(raw['pickup']),
       dropoff: parsePoint(raw['dropoff']),
       dispatchFailed: typeof raw['dispatchFailure'] === 'object' && raw['dispatchFailure'] !== null,
-      cancellationReason: text('cancellationReason'),
+      cancellationReason: cancellationText(text('cancellationReason')),
       rejectionReason: text('rejectionReason'),
       dates,
     };

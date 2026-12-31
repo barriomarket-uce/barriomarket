@@ -112,7 +112,6 @@ test('the store: filters, and one address per action', async () => {
   await api.list({ status: 'PAID', from: new Date('2026-12-26T05:00:00Z'), limit: 100 });
   await api.list();
   request.mockImplementation(async () => new Response(null, { status: 204 }));
-  await api.confirmPayment(ORDER_ID);
   await api.accept(ORDER_ID);
   await api.markReady(ORDER_ID);
   await api.reject(ORDER_ID, 'Mucha demanda');
@@ -120,7 +119,6 @@ test('the store: filters, and one address per action', async () => {
   expect(request.mock.calls.map(([path, init]) => [path, init?.body])).toEqual([
     ['/api/v1/orders?status=PAID&from=2026-12-26T05%3A00%3A00.000Z&limit=100', undefined],
     ['/api/v1/orders', undefined],
-    [`${order}/payment-confirmation`, undefined],
     [`${order}/acceptance`, undefined],
     [`${order}/ready`, undefined],
     [`${order}/rejection`, '{"reason":"Mucha demanda"}'],
