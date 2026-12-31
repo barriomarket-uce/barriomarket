@@ -10,8 +10,6 @@ import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
-import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
-import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
@@ -59,8 +57,6 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
     @Autowired
     private CreateOrderUseCase create;
     @Autowired
-    private ConfirmPaymentUseCase pay;
-    @Autowired
     private AcceptOrderUseCase accept;
     @Autowired
     private MarkOrderReadyUseCase ready;
@@ -89,7 +85,7 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
 
     private OrderId readyOrder() {
         OrderId id = create.create(OrderFixtures.request(tenant, OrderFixtures.CUSTOMER));
-        pay.confirmPayment(new ConfirmPaymentCommand(id, tenant, "PAY-1"));
+        pay(id.value(), tenant);
         accept.accept(new AcceptOrderCommand(id, tenant));
         ready.markReady(new MarkOrderReadyCommand(id, tenant));
         return id;

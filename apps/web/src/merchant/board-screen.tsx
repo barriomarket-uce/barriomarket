@@ -42,7 +42,7 @@ export function BoardScreen() {
             <NewOrderCard key={order.id} order={order} now={now} />
           ))}
         </Group>
-        <Group title="Esperando el pago" empty="Ninguno espera el pago.">
+        <Group title="Esperando el pago del cliente" empty="Ninguno espera el pago.">
           {rows(unpaid)}
         </Group>
       </>

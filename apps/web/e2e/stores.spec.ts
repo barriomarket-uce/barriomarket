@@ -1,4 +1,4 @@
-import { asStore, changeCatalog, creations, findInOrders, goToCheckout, isOf, NEXT_READ, openStore, orderButton } from './customer';
+import { advance, changeCatalog, creations, findInOrders, goToCheckout, isOf, NEXT_READ, openStore, orderButton } from './customer';
 import { expect, signIn, test } from './fixtures';
 
 const CUCHARA_TENANT = 'e9fad6d5-9f32-41c7-8c14-1e9bfb309843';
@@ -29,7 +29,7 @@ test('a customer buys in El Vecino, whose owner takes the order, and sees its na
   await expect(name).toBeVisible();
   const id = new URL(page.url()).searchParams.get('id') ?? '';
   isOf(id, 'el-vecino');
-  await asStore(id, 'pay', 'accept');
+  await advance(id, 'pay', 'accept');
   await expect(page.getByText('La tienda está preparando tu pedido')).toBeVisible(NEXT_READ);
   await expect(name).toBeVisible();
   await page.getByRole('link', { name: 'Ver detalle del pedido' }).click();

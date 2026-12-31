@@ -28,6 +28,8 @@ final class UnaryCaller<S extends AbstractStub<S>> implements AutoCloseable {
     private static final int MAX_ATTEMPTS = 2;
     private static final Set<Status.Code> RETRYABLE =
             EnumSet.of(Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED);
+    /** With less time than this, another attempt is not worth it. */
+    private static final Duration MIN_ATTEMPT = Duration.ofMillis(250);
     private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(2);
 
     private final ManagedChannel channel;
@@ -42,16 +44,24 @@ final class UnaryCaller<S extends AbstractStub<S>> implements AutoCloseable {
         this.log = log;
     }
 
+    /** Every attempt with its whole deadline. */
+    <A> A call(String what, Function<S, A> method) {
+        return call(what, deadline.multipliedBy(MAX_ATTEMPTS), method);
+    }
+
     /**
-     * @param what the method and its subject, for the log
+     * @param what  the method and its subject, for the log
+     * @param limit for all the attempts: the deadline of each one is shorter if there is less time left
      * @throws StatusRuntimeException of the last attempt
      */
-    <A> A call(String what, Function<S, A> method) {
+    <A> A call(String what, Duration limit, Function<S, A> method) {
+        long end = System.nanoTime() + limit.toNanos();
         for (int attempt = 1; ; attempt++) {
             try {
-                return method.apply(stubFor(attempt > 1));
+                return method.apply(stubFor(attempt > 1, Duration.ofNanos(end - System.nanoTime())));
             } catch (StatusRuntimeException e) {
-                boolean retry = attempt < MAX_ATTEMPTS && RETRYABLE.contains(e.getStatus().getCode());
+                boolean retry = attempt < MAX_ATTEMPTS && RETRYABLE.contains(e.getStatus().getCode())
+                        && end - System.nanoTime() >= MIN_ATTEMPT.toNanos();
                 log.warn("{} failed: attempt={} retry={} status={}", what, attempt, retry, e.getStatus());
                 if (!retry) {
                     throw e;
@@ -64,8 +74,8 @@ final class UnaryCaller<S extends AbstractStub<S>> implements AutoCloseable {
         }
     }
 
-    private S stubFor(boolean waitForConnection) {
-        S attempt = stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS);
+    private S stubFor(boolean waitForConnection, Duration left) {
+        S attempt = stub.withDeadlineAfter(Math.min(deadline.toNanos(), left.toNanos()), TimeUnit.NANOSECONDS);
         if (waitForConnection) {
             attempt = attempt.withWaitForReady();
         }

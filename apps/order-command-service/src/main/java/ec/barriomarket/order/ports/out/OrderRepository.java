@@ -4,6 +4,7 @@ import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.Submission;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,6 +18,18 @@ public interface OrderRepository {
 
     /** The order that the customer placed with this idempotency key. */
     Optional<PlacedOrder> findPlaced(String customerId, UUID idempotencyKey);
+
+    /**
+     * The orders whose time to be paid is over, with the clock of the database, the oldest first. Reading them locks
+     * nothing: another replica may close them before this one.
+     */
+    List<OrderId> findPaymentDue(int limit);
+
+    /**
+     * Locks the order until the end of the transaction. Empty when it no longer waits for a payment, or when another
+     * transaction holds it.
+     */
+    Optional<Order> lockIfPaymentDue(OrderId id);
 
     /**
      * Inserts the order of a submission.

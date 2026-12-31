@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { type Order, shortNumber, unitsOf } from '../orders/order';
-import { enteredAt, isWithoutCourier, type StoreAction, storeNote } from '../orders/order-status';
+import { enteredAt, isWithoutCourier, storeNote } from '../orders/order-status';
 import { formatMoney } from '../shop/money';
 import { Button } from '../ui/button';
 import { formatAge } from '../ui/dates';
@@ -85,16 +85,11 @@ export function NewOrderCard({ order, now }: CardProps) {
   );
 }
 
-const MAIN_ACTIONS: { action: StoreAction; label: string }[] = [
-  { action: 'pay', label: 'Confirmar pago (demostración)' },
-  { action: 'ready', label: 'Listo' },
-];
-
-/** Every other order: one line, with the next step if this user has one. */
+/** Every other order: one line, with "Listo" while it is being prepared. */
 export function OrderRow({ order, now }: CardProps) {
   const { act, actions } = useMerchant();
   const { working, mustReview, can, isDisabled } = useStoreOrder(order);
-  const next = MAIN_ACTIONS.find(({ action }) => can(action));
+  const canFinish = can('ready');
   // The column already says it for the rest
   const note = order.status === 'READY_FOR_PICKUP' || order.status === 'ASSIGNED' ? storeNote(order) : undefined;
   return (
@@ -111,13 +106,13 @@ export function OrderRow({ order, now }: CardProps) {
           Revisar
         </Button>
       ) : (
-        next && (
-          <Button size="sm" busy={working === next.action} disabled={isDisabled(next.action)} onClick={() => act(next.action, order)}>
-            {working === next.action ? 'En proceso…' : next.label}
+        canFinish && (
+          <Button size="sm" busy={working === 'ready'} disabled={isDisabled('ready')} onClick={() => act('ready', order)}>
+            {working === 'ready' ? 'En proceso…' : 'Listo'}
           </Button>
         )
       )}
-      {working && working !== next?.action && <span className={styles.note}>En proceso…</span>}
+      {working && !(canFinish && working === 'ready') && <span className={styles.note}>En proceso…</span>}
     </li>
   );
 }

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { asStore, cancelButton, changeCatalog, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
+import { advance, cancelButton, changeCatalog, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
 import { expect, signIn, test } from './fixtures';
 import { expectSoon, LONELY_OWNER, openBoard, orderIn, panelOf, placeWithoutCouriers, showColumn } from './merchant';
 
@@ -27,9 +27,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test('board, panel, dialog and history of the store, and /acceso-denegado', async ({ page }) => {
       test.setTimeout(60_000);
       const [failed, fresh] = [await placeWithoutCouriers(), await placeWithoutCouriers()];
-      await asStore(failed, 'pay', 'accept', 'ready');
+      await advance(failed, 'pay', 'accept', 'ready');
       await openBoard(page, LONELY_OWNER);
-      await asStore(fresh, 'pay');
+      await advance(fresh, 'pay');
       await expectSoon(orderIn(page, fresh).getByRole('button', { name: 'Aceptar' }));
       expect(await seriousProblems(page)).toEqual([]);
       await showColumn(page, 'Listos');
@@ -128,7 +128,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await seriousProblems(page)).toEqual([]);
       await page.getByRole('dialog').getByRole('button', { name: 'Volver' }).click();
       const id = new URL(page.url()).searchParams.get('id') ?? '';
-      await asStore(id, 'pay', ['reject', 'Se nos acabó el pan']);
+      await advance(id, 'pay', ['reject', 'Se nos acabó el pan']);
       await expect(page.getByText('La tienda rechazó tu pedido')).toBeVisible(NEXT_READ);
       expect(await seriousProblems(page)).toEqual([]);
       await page.getByRole('link', { name: 'Volver' }).click();

@@ -8,7 +8,7 @@
 # It fails without the new replica, with a 429, with 0.1 % of errors or with a p95 of 500 ms, and says which rate
 # was needed when the CPU was short. --rate changes the default (60 writes/s in
 # PROD, 30 in QA; at most 70: docs/testing-strategy.md). It leaves thousands of orders in ACCEPTED, and the HPA needs
-# 5 minutes to go back: run it last. Reports go to ~/.bm-academy/hpa-load/<run>/.
+# 5 minutes to go back: run it last. It also leaves 9,999 units of each product. Reports go to ~/.bm-academy/hpa-load/<run>/.
 # Usage: bash scripts/academy/hpa-load.sh [--profile integration|full] [--target academy|kind] [--rate <writes/s>]
 set -euo pipefail
 

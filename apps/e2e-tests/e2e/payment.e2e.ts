@@ -6,9 +6,11 @@ import { randomPoint } from '../src/lib/geo.js';
 import { sendJson, type ApiResponse, type ProblemDetail } from '../src/lib/http.js';
 import { idempotencyHeader, newOrderRequest } from '../src/lib/order-client.js';
 import { pollUntil, type OrderView } from '../src/lib/order-query-client.js';
+import { cardOf, CARDS } from '../src/lib/payment-client.js';
 
 // The customer pays their order with a card (BM-61), through Kong and with the tokens of the issuer of Compose. The
-// races and the crashes are in the integration tests of payment-service. A charge does not move the order yet (BM-62).
+// races and the crashes are in the integration tests of payment-service. What the payment does to the order and to the
+// stock is in purchase.e2e.ts.
 
 const GATEWAY = process.env['GATEWAY_URL'] ?? 'http://localhost:8088';
 const PAYMENTS = '/api/v1/payments';
@@ -18,11 +20,7 @@ const EVENT_TIMEOUT_MS = 15_000;
 /** The first look at a payment without an answer comes 8 s after it started. */
 const RESOLVE_TIMEOUT_MS = 30_000;
 
-/** The test cards of apps/payment-service/README.md */
-const APPROVED = '4242424242424242';
-const DECLINED = '4000000000000002';
-const INSUFFICIENT_FUNDS = '4000000000009995';
-const NO_ANSWER = '4000000000000119';
+const { approved: APPROVED, declined: DECLINED, insufficientFunds: INSUFFICIENT_FUNDS, noAnswer: NO_ANSWER } = CARDS;
 
 const USERS = ['demo-customer', 'demo-customer-2', 'demo-owner', 'demo-staff', 'demo-courier'] as const;
 type User = (typeof USERS)[number];
@@ -43,7 +41,7 @@ function send<T>(as: User | undefined, method: 'GET' | 'POST', path: string, bod
 }
 
 const payOnce = (orderId: string, number: string, as: User | undefined = 'demo-customer'): Promise<Answer> =>
-  send(as, 'POST', PAYMENTS, { orderId, card: { number, cvc: '123', expiry: '12/40' } });
+  send(as, 'POST', PAYMENTS, { orderId, card: cardOf(number) });
 const read = (orderId: string, as: User = 'demo-customer'): Promise<Answer> => send(as, 'GET', `${PAYMENTS}/${orderId}`);
 const summary = ({ status, body }: Answer) => [status, body?.code];
 
@@ -66,6 +64,9 @@ async function move(as: User, orderId: string, step: string, body?: unknown): Pr
 }
 const orderOf = (orderId: string) =>
   pollUntil(() => send<OrderView>('demo-customer', 'GET', `${ORDERS}/${orderId}`), ({ status }) => status === 200, { timeoutMs: EVENT_TIMEOUT_MS });
+
+const orderIs = (orderId: string, status: string) =>
+  pollUntil(() => orderOf(orderId), ({ body }) => body?.status === status, { timeoutMs: EVENT_TIMEOUT_MS });
 
 beforeAll(async () => {
   for (const user of USERS) tokens[user] = await signInAt(GATEWAY, user);
@@ -127,7 +128,7 @@ describe('Payment of an order', () => {
 
     const rejected = await buy();
     await pay(rejected, APPROVED);
-    await move('demo-owner', rejected, 'payment-confirmation');
+    await orderIs(rejected, 'PAID');
     await move('demo-staff', rejected, 'rejection', { reason: 'E2E' });
     await untilCode(rejected, 'PAYMENT_REFUNDED');
 

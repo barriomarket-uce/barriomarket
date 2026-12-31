@@ -10,6 +10,7 @@ env:
   FLEET_GRPC_TARGET: dns:///fleet-dispatch-engine.bm-apps.svc:9090
   # CatalogService, which prices every new order. Not part of the readiness either
   CATALOG_GRPC_TARGET: dns:///catalog-service.bm-apps.svc:9090
+  INVENTORY_GRPC_TARGET: dns:///inventory-service.bm-apps.svc:9090
   # Same flags as the Dockerfile: 60% heap of the 512 MiB limit
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m"
 

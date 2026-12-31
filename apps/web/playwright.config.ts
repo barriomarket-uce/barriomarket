@@ -8,6 +8,7 @@ const BASE_URL = process.env.WEB_URL ?? 'http://localhost:8088';
 
 export default defineConfig({
   testDir: './e2e',
+  globalSetup: './e2e/stock.setup.ts',
   // The rate limit of Kong is per address, and every test comes from the same one
   workers: 2,
   timeout: 30_000,

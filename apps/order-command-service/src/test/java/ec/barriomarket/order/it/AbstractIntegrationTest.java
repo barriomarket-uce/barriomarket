@@ -1,10 +1,18 @@
 package ec.barriomarket.order.it;
 
+import ec.barriomarket.order.OrderCommandServiceApplication;
 import ec.barriomarket.order.adapters.out.grpc.FakeCatalogServer;
 import ec.barriomarket.order.adapters.out.grpc.FakeDispatchServer;
+import ec.barriomarket.order.adapters.out.grpc.FakeInventoryServer;
+import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.ports.in.SettlePaymentCommand;
+import ec.barriomarket.order.ports.in.SettlePaymentUseCase;
+import ec.barriomarket.order.ports.in.SettlementResult;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
@@ -21,9 +29,13 @@ import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Singleton containers shared by every integration test (one start per JVM): PostGIS 16 with the
@@ -59,7 +71,11 @@ public abstract class AbstractIntegrationTest {
     /** Stands in for catalog-service: every tenant has an open store unless a test says otherwise. */
     protected static final FakeCatalogServer CATALOG = new FakeCatalogServer();
 
+    /** Stands in for inventory-service: every store has units unless a test says otherwise. */
+    protected static final FakeInventoryServer INVENTORY = new FakeInventoryServer();
+
     static {
+        INVENTORY.start();
         CATALOG.start();
         ENGINE.start();
         ENGINE.warmUp(); // the tests use the deadline of production
@@ -77,9 +93,44 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.kafka.consumer.properties.schema.registry.url", AbstractIntegrationTest::registryUrl);
         registry.add("fleet.grpc.target", ENGINE::target);
         registry.add("catalog.grpc.target", CATALOG::target);
+        registry.add("inventory.grpc.target", INVENTORY::target);
         registry.add("outbox.relay.initial-delay-ms", () -> "0");
-        // Every context shares the database: only FleetEventsConsumerIT starts this consumer
+        // Every context shares the database: only FleetEventsConsumerIT and SettlementIT start these consumers
         registry.add("bm.fleet-events.auto-startup", () -> "false");
+        registry.add("bm.payment-events.auto-startup", () -> "false");
+        // Only the instances of ExpirationIT have the job
+        registry.add("order.expiration.enabled", () -> "false");
+    }
+
+    @Autowired
+    private SettlePaymentUseCase settlePayment;
+
+    /** What PaymentEventsListener does with the PaymentCaptured of the order. */
+    protected void pay(UUID orderId, String tenant) {
+        assertThat(settlePayment.settle(new SettlePaymentCommand(new OrderId(orderId), tenant, "payment-" + orderId)))
+                .isEqualTo(SettlementResult.PAID);
+    }
+
+    /** Another process of the service. Its consumers and its relay are off, unless the test turns them on. */
+    protected static Instance startInstance(Map<String, Object> overrides) {
+        Map<String, Object> properties = new HashMap<>(Map.of(
+                "server.port", 0,
+                "spring.datasource.url", POSTGRES.getJdbcUrl(),
+                "spring.datasource.username", DB_USER,
+                "spring.datasource.password", DB_PASSWORD,
+                "spring.kafka.bootstrap-servers", bootstrapServers(),
+                "SCHEMA_REGISTRY_URL", registryUrl(),
+                "fleet.grpc.target", ENGINE.target(),
+                "catalog.grpc.target", CATALOG.target(),
+                "inventory.grpc.target", INVENTORY.target(),
+                "spring.kafka.listener.auto-startup", false));
+        properties.putAll(Map.of("outbox.relay.enabled", false, "bm.fleet-events.auto-startup", false,
+                "bm.tenant-events.auto-startup", false, "bm.payment-events.auto-startup", false,
+                "order.expiration.enabled", false));
+        properties.putAll(overrides);
+        return new Instance(new SpringApplicationBuilder(OrderCommandServiceApplication.class).profiles("local")
+                .run(properties.entrySet().stream().map(property -> "--" + property.getKey() + "=" + property.getValue())
+                        .toArray(String[]::new)));
     }
 
     protected static String registryUrl() {
@@ -119,6 +170,7 @@ public abstract class AbstractIntegrationTest {
                     new NewTopic("order-ready-topic", 6, (short) 1),
                     new NewTopic("order-events", 6, (short) 1),
                     new NewTopic("fleet-events", 6, (short) 1),
+                    new NewTopic("payment-events", 6, (short) 1),
                     new NewTopic("tenant-events", 3, (short) 1))).all().get();
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());

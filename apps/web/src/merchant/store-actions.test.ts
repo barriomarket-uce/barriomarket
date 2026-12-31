@@ -6,11 +6,11 @@ import { anOrder, ORDER_ID } from '../orders/testing';
 import type { Role } from '../session/access';
 import { failureText, isWorking, StoreActions } from './store-actions';
 
-const ALL: StoreAction[] = ['pay', 'accept', 'reject', 'ready', 'cancel'];
+const ALL: StoreAction[] = ['accept', 'reject', 'ready', 'cancel'];
 
 describe('who can do what', () => {
   test.each<[string, StoreAction[], StoreAction[]]>([
-    ['CREATED', ['pay', 'cancel'], []],
+    ['CREATED', ['cancel'], []],
     ['PAID', ['accept', 'reject', 'cancel'], ['accept', 'reject']],
     ['ACCEPTED', ['ready', 'cancel'], ['ready']],
     ['PREPARING', ['ready', 'cancel'], ['ready']],
@@ -91,7 +91,6 @@ describe('actions', () => {
     ['accept', paid, as('CANCELLED', 2, 'cancelledAt', { cancellationReason: 'Tarda mucho' }), 'El pedido se canceló mientras lo atendías: Tarda mucho'],
     ['accept', paid, as('REJECTED', 2, 'rejectedAt'), 'Alguien de la tienda ya rechazó este pedido.'],
     ['ready', accepted, ready, 'Alguien de la tienda ya marcó listo este pedido.'],
-    ['pay', as('CREATED', 0), paid, 'El pago de este pedido ya estaba confirmado.'],
     ['cancel', ready, as('IN_TRANSIT', 4, 'inTransitAt'), 'El repartidor ya retiró este pedido.'],
   ])('409 to %s: it reads again and explains', async (action, before, after, expected) => {
     send.mockRejectedValue(new HttpError(409, undefined, 'Invalid order transition'));
@@ -104,7 +103,7 @@ describe('actions', () => {
 
   test('403 is a clear message, and the order was not read', async () => {
     send.mockRejectedValue(new ForbiddenError());
-    await actions.run('pay', as('CREATED', 0));
+    await actions.run('accept', paid);
     expect(text()).toBe('Tu cuenta no puede hacer esto. Pídeselo al dueño del comercio.');
     expect(read).not.toHaveBeenCalled();
   });

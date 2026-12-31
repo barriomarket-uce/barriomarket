@@ -6,7 +6,7 @@ back when the order is cancelled or rejected. Java 21, Spring Boot 3.5, hexagona
 
 An order is charged once, however many requests arrive at the same time and whatever fails in between.
 
-**Until BM-62, a charge does not change the state of the order**: nobody consumes `payment-events` yet.
+`order-command-service` consumes `payment-events`: with `PaymentCaptured` it sells the reserved units and the order is PAID.
 
 ## Architecture (hexagonal)
 
@@ -147,7 +147,7 @@ Both have `eventId`, `orderId`, `tenantId`, `occurredAt`, `paymentId`, `amount` 
 | `payment_refund_failures_total` | Attempts to refund that failed and are repeated |
 | `payment_pending{kind}` | Payments in process (`charge`) and refunds that are not done (`refund`) |
 | `payment_pending_oldest_age_seconds{kind}` | How long the oldest one has been waiting |
-| `payment_order_events_skipped_total{reason}` | Order events that were lost: `undeserializable` or `invalid` |
+| `payment_order_events_skipped_total{topic,reason}` | Order events that were lost: `undeserializable` or `invalid` |
 | `outbox_*` | The ones of `libs/java/outbox` |
 
 Every replica reports the same pending payments: use the maximum, not the sum.

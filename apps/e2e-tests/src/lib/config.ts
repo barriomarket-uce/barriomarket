@@ -7,6 +7,7 @@ export interface E2eConfig {
   orderBaseUrl: string;
   /** order-query-service: GET /api/v1/orders (behind Kong in AWS, direct in Compose). */
   orderQueryBaseUrl: string;
+  paymentBaseUrl: string;
   tenantsBaseUrl: string;
   /** tracking-service: the ticket and the WebSocket (case j). */
   trackingBaseUrl: string;
@@ -30,6 +31,7 @@ export interface DispatchArea {
 export const DEFAULTS = {
   ORDER_BASE_URL: 'http://localhost:8081',
   ORDER_QUERY_BASE_URL: 'http://localhost:8084',
+  PAYMENT_BASE_URL: 'http://localhost:8090',
   TENANTS_BASE_URL: 'http://localhost:8083',
   TRACKING_BASE_URL: 'http://localhost:8086',
   CATALOG_BASE_URL: 'http://localhost:8087',
@@ -49,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2eConfig {
   return {
     orderBaseUrl: read(env, 'ORDER_BASE_URL').replace(/\/+$/, ''),
     orderQueryBaseUrl: read(env, 'ORDER_QUERY_BASE_URL').replace(/\/+$/, ''),
+    paymentBaseUrl: read(env, 'PAYMENT_BASE_URL').replace(/\/+$/, ''),
     tenantsBaseUrl: read(env, 'TENANTS_BASE_URL').replace(/\/+$/, ''),
     trackingBaseUrl: read(env, 'TRACKING_BASE_URL').replace(/\/+$/, ''),
     catalogBaseUrl: read(env, 'CATALOG_BASE_URL').replace(/\/+$/, ''),

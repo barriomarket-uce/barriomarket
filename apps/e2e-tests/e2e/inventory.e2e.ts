@@ -3,8 +3,8 @@ import { signInAt } from '../src/lib/gateway-session.js';
 import { sendJson, type ApiResponse, type ProblemDetail } from '../src/lib/http.js';
 import { EL_VECINO, LA_ESPIGA } from '../src/lib/stores.js';
 
-// The stock that a merchant sees and adjusts (BM-60), through Kong and with the tokens of the issuer of Compose. No
-// order moves it yet (BM-62): reserving, confirming and releasing are in the integration tests of inventory-service.
+// The stock that a merchant sees and adjusts (BM-60), through Kong and with the tokens of the issuer of Compose. What the
+// orders do to it is in purchase.e2e.ts.
 
 const GATEWAY = process.env['GATEWAY_URL'] ?? 'http://localhost:8088';
 const INVENTORY = '/api/v1/inventory';

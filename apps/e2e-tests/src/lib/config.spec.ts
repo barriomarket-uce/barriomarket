@@ -8,6 +8,7 @@ describe('loadConfig', () => {
     expect(loadConfig({})).toEqual({
       orderBaseUrl: DEFAULTS.ORDER_BASE_URL,
       orderQueryBaseUrl: DEFAULTS.ORDER_QUERY_BASE_URL,
+      paymentBaseUrl: 'http://localhost:8090',
       tenantsBaseUrl: DEFAULTS.TENANTS_BASE_URL,
       trackingBaseUrl: DEFAULTS.TRACKING_BASE_URL,
       catalogBaseUrl: DEFAULTS.CATALOG_BASE_URL,

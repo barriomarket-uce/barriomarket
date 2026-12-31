@@ -2,18 +2,26 @@
 // scripts/academy/hpa-load.sh, which follows the HPA, stops the load a minute after the new replica is ready and
 // decides the result.
 //
-// Each iteration is three writes of order-command-service: create (CUSTOMER), payment-confirmation and
-// acceptance (TENANT_OWNER). It never marks an order as ready, so it needs no couriers. RATE is in writes per
-// second: a minute going up and HOLD at the rate. It stays under the 100/s per IP, route and pod of bm-rate-limit
-// also when one pod of Kong takes everything. Kong counts by second, and the load is not even: 80 had a few 429.
+// Each iteration is three writes of order-command-service: create (CUSTOMER), PAID and acceptance (TENANT_OWNER). The
+// second one comes with the event of the payment (BM-62), so only two of them are requests. It never marks an order as
+// ready, so it needs no couriers. RATE is in writes per second: a minute going up and HOLD at the rate. It stays under
+// the 100/s per IP, route and pod of bm-rate-limit also when one pod of Kong takes everything. Kong counts by second,
+// and the load is not even: 80 had a few 429.
+//
+// The payment and the wait for PAID have tags of their own (lib/purchase.js): they are reported, and one payment that
+// fails is a failed test, but they are not in the p95 nor in the errors of order-command-service.
+// The orders take turns with the twelve products of the store, and setup() leaves 9,999 units of each: 20 orders/s for
+// 8 minutes take about 18,000 units, more than one product can have.
 //
 // Environment (credentials only through the environment, never -e, never printed): BASE_URL, COGNITO_CLIENT_ID,
 // COGNITO_REGION or COGNITO_ENDPOINT, PROD_LOAD_CUSTOMER_USERNAME / _PASSWORD, PROD_LOAD_OWNER_USERNAME / _PASSWORD,
 // RATE (writes/s), HOLD (7m), CATALOG_WAIT_S (120), RUN_ID and K6_SUMMARY_PATH (hpa-load-summary.json).
 import http from 'k6/http';
 import { check } from 'k6';
+import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
 import { headers, metricValue, newOrderHeaders, orderBody, signIn, tenantOf, waitForCatalog } from './lib/gateway.js';
+import { fillStock, payOrder, PAYMENT_THRESHOLDS, paymentsOf, PRODUCTS } from './lib/purchase.js';
 
 const WRITES_PER_ITERATION = 3;
 const MAX_RATE = 70;
@@ -48,6 +56,7 @@ export const options = {
     'http_req_failed{phase:load}': ['rate<0.001'],
     'http_req_duration{phase:load}': ['p(95)<500'],
     'http_reqs{phase:load}': ['count>0'],
+    ...PAYMENT_THRESHOLDS,
   },
   setupTimeout: '180s',
 };
@@ -57,6 +66,7 @@ export function setup() {
   const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access;
   const tenantId = tenantOf(owner);
   waitForCatalog(BASE_URL, customer, tenantId);
+  fillStock(BASE_URL, owner, PRODUCTS);
   return { customer, owner, tenantId };
 }
 
@@ -71,10 +81,10 @@ function write(path, body, token, name, expected) {
 }
 
 export default function ({ customer, owner, tenantId }) {
-  const created = write('', orderBody(tenantId, REFERENCE), customer, 'create', 201);
+  const created = write('', orderBody(tenantId, REFERENCE, PRODUCTS[exec.scenario.iterationInTest % PRODUCTS.length]), customer, 'create', 201);
   if (!created) return;
   const orderId = created.json('orderId');
-  if (write(`/${orderId}/payment-confirmation`, null, owner, 'payment-confirmation', 204)) {
+  if (payOrder({ payments: BASE_URL, orders: BASE_URL, customer: headers(customer, false), orderId })) {
     write(`/${orderId}/acceptance`, null, owner, 'acceptance', 204);
   }
 }
@@ -88,6 +98,7 @@ export function handleSummary(data) {
     rateLimited: metricValue(data, 'rate_limited', 'count'),
     unanswered: metricValue(data, 'unanswered', 'count'),
     dropped: metricValue(data, 'dropped_iterations', 'count'),
+    payments: paymentsOf(data),
   };
   return { [SUMMARY_PATH]: JSON.stringify(summary, null, 2) };
 }

@@ -11,10 +11,18 @@ export type FailureReason =
   | 'invalid'
   | 'closed'
   | 'products'
+  | 'stock'
   | 'suspended'
   | 'catalog'
+  | 'inventory'
   | 'not-created'
   | 'unknown';
+
+export interface Shortage {
+  productId: string;
+  requested: number;
+  available: number;
+}
 
 export interface CheckoutFailure {
   reason: FailureReason;
@@ -22,6 +30,8 @@ export interface CheckoutFailure {
   opensAt?: Date;
   /** The products that the store cannot sell */
   productIds?: string[];
+  /** The products with fewer units than the order asks for */
+  shortages?: Shortage[];
 }
 
 export type CheckoutState =
@@ -37,12 +47,22 @@ const CODES: Readonly<Record<string, FailureReason>> = {
   STORE_SUSPENDED: 'suspended',
   STORE_CLOSED: 'closed',
   PRODUCTS_UNAVAILABLE: 'products',
+  INSUFFICIENT_STOCK: 'stock',
   CATALOG_UNAVAILABLE: 'catalog',
+  INVENTORY_UNAVAILABLE: 'inventory',
   // An order with this key exists, and it is not this one. This class never repeats a key with another content
   IDEMPOTENCY_KEY_REUSED: 'unknown',
 };
 
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []);
+
+const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
+
+const shortagesOf = (value: unknown): Shortage[] =>
+  (Array.isArray(value) ? value : []).flatMap((item) => {
+    const { productId, requested, available } = (item ?? {}) as Partial<Record<keyof Shortage, unknown>>;
+    return typeof productId === 'string' && isCount(requested) && isCount(available) ? [{ productId, requested, available }] : [];
+  });
 
 /** What the service says about the key, or undefined if the error is not an answer of the service. */
 function answerOf(error: unknown): CheckoutFailure | undefined {
@@ -55,6 +75,7 @@ function answerOf(error: unknown): CheckoutFailure | undefined {
   if (reason === 'products') {
     return { reason, productIds: [...texts(error.problem?.unknownProducts), ...texts(error.problem?.soldOutProducts)] };
   }
+  if (reason === 'stock') return { reason, shortages: shortagesOf(error.problem?.shortages) };
   return reason && { reason };
 }
 

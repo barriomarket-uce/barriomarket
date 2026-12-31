@@ -115,7 +115,8 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (error: unknown) => {
-    console.error(error instanceof Error ? error.message : error);
+    // "fetch failed" says nothing without its cause, like the connection that was closed
+    console.error(error instanceof Error ? [error.message, error.cause].filter(Boolean).join(': ') : error);
     process.exit(error instanceof NotValid ? 2 : 1);
   },
 );

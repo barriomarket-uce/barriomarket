@@ -57,11 +57,6 @@ export class OrdersApi {
     await this.post(`/api/v1/orders/${orderId}/cancellation`, { reason });
   }
 
-  /** The payment of the demonstration: payment-service does not exist. */
-  async confirmPayment(orderId: string): Promise<void> {
-    await this.post(`/api/v1/orders/${orderId}/payment-confirmation`);
-  }
-
   async accept(orderId: string): Promise<void> {
     await this.post(`/api/v1/orders/${orderId}/acceptance`);
   }

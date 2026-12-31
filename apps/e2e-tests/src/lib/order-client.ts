@@ -6,7 +6,7 @@ import { LA_ESPIGA, type Store } from './stores.js';
 export type { ApiResponse, ProblemDetail } from './http.js';
 
 /** Order transitions without a body (POST /api/v1/orders/{id}/<step>); cancellation and rejection have their own methods. */
-export type OrderStep = 'payment-confirmation' | 'acceptance' | 'ready';
+export type OrderStep = 'acceptance' | 'ready';
 
 export interface CreatedOrder {
   orderId: string;

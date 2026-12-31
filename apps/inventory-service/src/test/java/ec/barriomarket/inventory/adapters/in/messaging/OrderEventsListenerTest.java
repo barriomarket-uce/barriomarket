@@ -30,7 +30,7 @@ class OrderEventsListenerTest {
     private final ReleaseStockUseCase releaseStock = mock(ReleaseStockUseCase.class);
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final OrderEventsListener listener = new OrderEventsListener(releaseStock,
-            new SkippedEventsMeter(registry, "inventory.order.events.skipped", "skipped events"));
+            new SkippedEventsMeter(registry, "inventory.order.events.skipped", "skipped events", "order-events"));
 
     private void receive(SpecificRecord event) {
         listener.onEvent(new ConsumerRecord<>("order-events", 3, 42, "store", event));

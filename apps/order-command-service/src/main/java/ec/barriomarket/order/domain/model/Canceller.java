@@ -20,4 +20,8 @@ public sealed interface Canceller {
             Objects.requireNonNull(tenantId, "tenantId");
         }
     }
+
+    /** The service itself, for an order that cannot be paid any more: only while it is CREATED. */
+    record Platform() implements Canceller {
+    }
 }

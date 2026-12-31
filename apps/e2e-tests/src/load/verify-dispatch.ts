@@ -27,7 +27,7 @@ async function main(): Promise<number> {
   const config = loadConfig();
   const summaryPath = resolve(REPOSITORY_ROOT, process.env['K6_SUMMARY_PATH'] ?? 'k6-summary.json');
   const timeoutMs = Number(process.env['VERIFY_TIMEOUT_MS'] ?? 60_000);
-  const k6 = readK6Summary(JSON.parse(readFileSync(summaryPath, 'utf8')), { tag: 'scenario:order_flows' });
+  const k6 = readK6Summary(JSON.parse(readFileSync(summaryPath, 'utf8')), { tag: 'phase:load' });
   const customerId = `load-${k6.runId}`;
 
   const collector = await EventCollector.start({

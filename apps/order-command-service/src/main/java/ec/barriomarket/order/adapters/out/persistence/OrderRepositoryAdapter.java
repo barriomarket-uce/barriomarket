@@ -12,6 +12,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,6 +44,16 @@ public class OrderRepositoryAdapter implements OrderRepository {
     public Optional<PlacedOrder> findPlaced(String customerId, UUID idempotencyKey) {
         return jpa.findByCustomerIdAndIdempotencyKey(customerId, idempotencyKey)
                 .map(e -> new PlacedOrder(new OrderId(e.getId()), e.getRequestHash()));
+    }
+
+    @Override
+    public List<OrderId> findPaymentDue(int limit) {
+        return jpa.findPaymentDue(limit).stream().map(OrderId::new).toList();
+    }
+
+    @Override
+    public Optional<Order> lockIfPaymentDue(OrderId id) {
+        return jpa.lockIfPaymentDue(id.value()).map(OrderPersistenceMapper::toDomain);
     }
 
     @Override

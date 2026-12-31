@@ -34,6 +34,7 @@ final class OrderPersistenceMapper {
                 e.getPaymentReference(),
                 e.getCancellationReason(),
                 e.getRejectionReason(),
+                e.getPaymentDueAt(),
                 e.getCreatedAt(),
                 e.getUpdatedAt(),
                 e.getVersion()));
@@ -55,6 +56,7 @@ final class OrderPersistenceMapper {
         e.setDeliveryReference(s.deliveryAddress().reference());
         e.setDeliveryLat(s.deliveryAddress().location().lat());
         e.setDeliveryLon(s.deliveryAddress().location().lon());
+        e.setPaymentDueAt(s.paymentDueAt());
         e.setCreatedAt(s.createdAt());
         s.lines().forEach(l -> e.getLines().add(
                 new OrderLineEmbeddable(l.productId(), l.name(), l.unitPrice().amount(), l.quantity())));

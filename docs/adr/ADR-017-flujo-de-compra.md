@@ -7,8 +7,8 @@
 ## Contexto
 
 - `POST /api/v1/orders` aceptaba el precio, el envío, el descuento y la ubicación de la tienda que enviaba el cliente. Quien alterara la solicitud decidía cuánto pagaba (corregido en BM-58).
-- No hay stock: se puede pedir cualquier cantidad de cualquier producto. El servicio existe desde BM-60; los pedidos lo usan desde BM-62.
-- El pago es un paso de demostración: el dueño de la tienda llama a `payment-confirmation`. El cliente no puede pagar. `payment-service` existe desde BM-61; el cobro mueve el pedido desde BM-62.
+- No había stock: se podía pedir cualquier cantidad de cualquier producto. El servicio existe desde BM-60; los pedidos lo usan desde BM-62.
+- El pago era un paso de demostración: el dueño de la tienda llamaba a `payment-confirmation`, y el cliente no podía pagar. `payment-service` existe desde BM-61; el cobro mueve el pedido desde BM-62, que retiró ese paso.
 - El Sprint 4 trae `catalog-service`, `inventory-service` y `payment-service`, así que la compra pasa a depender de cuatro servicios que pueden fallar por separado.
 
 ## Decisión
@@ -240,16 +240,6 @@
 - Un pedido creado más de 7 días antes del primer despliegue da 404: su evento ya no está en Kafka.
 - Con una tarjeta que no responde, el pago queda en proceso unos 10 s.
 - No hay tope de intentos rechazados por pedido.
-- Un pedido pagado con tarjeta y también por `payment-confirmation` conserva el cobro. Es posible hasta BM-62.
-
-**Para BM-62**
-
-- `paymentId` es la referencia del pago del pedido.
-- Un `PaymentCaptured` puede llegar con el pedido ya cerrado. Entonces siempre le sigue `PaymentRefunded`, sin pedirlo.
-- El límite de los eventos saltados vale también para quien consuma `payment-events`.
-- Al retirar `payment-confirmation`:
-  - `zap-scan.sh` necesita otro pedido que no se pueda cobrar. Hoy usa uno pagado sin este servicio y exige `ALREADY_PAID`. Con uno ya cobrado, cada pago respondería 200, también sin cobrar.
-  - El caso (ac) de la E2E paga así el pedido que la tienda rechaza.
 
 **Para BM-63**
 
@@ -266,7 +256,7 @@
 
 ## Implementación (BM-62, primera parte)
 
-Un pedido que se cierra devuelve su stock sin que nadie lo pida. Reservar, cobrar y vencer los pedidos llegan en la segunda parte.
+Un pedido que se cierra devuelve su stock sin que nadie lo pida. Reservar, cobrar y vencer los pedidos está en la [segunda parte](#implementación-bm-62-segunda-parte).
 
 **Liberar por evento.** `inventory-service` lee `order-events` con su propio grupo, `inventory-service-orders`, desde el inicio del tópico. Con `OrderCancelled` y `OrderRejected` hace lo mismo que `ReleaseStock`: las filas "Liberar" de la tabla de [BM-60](#implementación-bm-60), también sobre lo ya confirmado. `order-command-service` no llama a inventario al cancelar.
 
@@ -285,6 +275,141 @@ Un pedido que se cierra devuelve su stock sin que nadie lo pida. Reservar, cobra
 - Si se salta la cancelación de un pedido confirmado, sus unidades quedan como vendidas. Las corrige el dueño con un ajuste.
 - El contador de eventos saltados vuelve a 0 cuando el servicio se reinicia. El `WARN` queda en el log.
 - Si se pierde Kafka, se pierden los esquemas y los eventos que nadie leyó.
+
+## Implementación (BM-62, segunda parte)
+
+`order-command-service` une la compra: aparta el stock al crear el pedido, lo vende cuando `payment-service` cobra y cancela lo que nadie paga. `payment-confirmation` ya no existe: un pedido solo llega a PAID con un `PaymentCaptured`.
+
+### Tabla del flujo
+
+| Pedido | Qué ocurre | Stock | Pago | Pedido queda | Evento |
+|---|---|---|---|---|---|
+| — | Crear, `RESERVED` | Apartado hasta `expires_at` | — | `CREATED`, con ese plazo | `OrderCreated` |
+| — | Crear, `INSUFFICIENT_STOCK` | Igual | — | No existe: 409 | — |
+| — | Crear, inventario no responde | Se intenta liberar; si no, vence | — | No existe: 503 | — |
+| `CREATED` | `PaymentCaptured`, stock `CONFIRMED` | Vendido | Cobrado | `PAID`, con `paymentId` como referencia | `OrderPaid` |
+| `CREATED` | `PaymentCaptured`, stock `EXPIRED`, `RELEASED` o `NOT_FOUND` | Libre | Reembolsado | `CANCELLED`, `RESERVATION_LOST` | `OrderCancelled` |
+| `CREATED` | `PaymentCaptured`, inventario no responde | Igual | Cobrado | `CREATED`; el evento se repite | — |
+| `CREATED` | Plazo cumplido | Libre | Si hubo cobro, reembolsado | `CANCELLED`, `PAYMENT_EXPIRED` | `OrderCancelled` |
+| `CREATED` | Cancela el cliente o el dueño | Libre | Si hubo cobro, reembolsado | `CANCELLED` | `OrderCancelled` |
+| `PAID` | La tienda acepta | Vendido | Cobrado | `ACCEPTED` | `OrderAccepted` |
+| `PAID` | La tienda rechaza | Devuelto | Reembolsado | `REJECTED` | `OrderRejected` |
+| `PAID` a `ASSIGNED` | Cancelación permitida (ADR-014) | Devuelto | Reembolsado | `CANCELLED` | `OrderCancelled` |
+| `PAID` o posterior | `PaymentCaptured` repetido | Igual | Igual | Igual | — |
+| `CANCELLED` o `REJECTED` | `PaymentCaptured` tardío | Igual | `payment-service` reembolsa solo | Igual | — |
+
+Liberar y reembolsar no los pide nadie: `inventory-service` y `payment-service` leen `OrderCancelled` y `OrderRejected`.
+
+### Crear el pedido
+
+1. Leer la clave: si ya hizo un pedido, se devuelve ese.
+2. Consultar el catálogo y después `ReserveStock`, sin transacción ni conexión ocupada.
+3. Guardar el pedido con el `expires_at` de la reserva como plazo de pago.
+
+**Una reserva sin pedido.** Se libera al momento solo si es seguro que el pedido no se guardó: otra solicitud ganó la clave o la base respondió con un error definitivo. Si el resultado se desconoce, no se libera: que la búsqueda por la clave no lo encuentre no prueba que no se vaya a guardar después. Decide el vencimiento.
+
+**Suma de plazos.** La web espera 15 s y Kong tarda como mucho 1,8 s en conectar. Cada paso usa lo que queda hasta su marca, contada desde que llega la solicitud.
+
+| Paso | Marca | Dependencia lenta | Medido |
+|---|---|---|---|
+| Leer la clave | 3 s | Todas las conexiones ocupadas | 1,02 s, 503 |
+| | | La fila de la clave, bloqueada | 2,03 s |
+| Catálogo | 6 s | — | — |
+| `ReserveStock` | 9 s | Inventario no responde | 6,03 s, 503 |
+| | | Catálogo lento e inventario sin respuesta | 9,27 s, 503 |
+| Guardar | 12 s | Los tres pasos lentos a la vez | 9,03 s, 201 |
+| | | La base deja de responder | 3,59 s |
+| Corte de la solicitud | 12,5 s | Un `COMMIT` sin respuesta | 12,76 s, 503 sin `code` |
+
+El corte no detiene el trabajo: el pedido puede guardarse después, y repetir con la misma clave lo devuelve. Por eso ese 503 no lleva `code`, y la web dice que no sabe si llegó. Solo afecta a `POST /orders`.
+
+### Cobrar
+
+- Cada réplica lee `payment-events` con el grupo `order-command-service-payments`.
+- Con `PaymentCaptured` lee el pedido, llama a `ConfirmStock` sin transacción y guarda el cambio. La versión del pedido decide si otro llegó antes; entonces se vuelve a leer.
+- Si inventario no responde, el evento se repite y los siguientes de su partición esperan. Nunca se salta.
+- Un evento que no se puede leer se salta y se cuenta en `order_consumed_events_skipped_total`.
+
+### Vencer
+
+Cada 5 s, una tarea cancela los pedidos `CREATED` con el plazo cumplido, según la hora de PostgreSQL. Cada pedido va en su transacción, con `FOR UPDATE SKIP LOCKED`: las réplicas se reparten el trabajo y un pedido que falla no frena a los demás. No depende de `inventory-events`.
+
+### Cruces
+
+| Cruce | Cómo termina | Prueba |
+|---|---|---|
+| Cancelan entre `ConfirmStock` y `PAID` | Gana la primera transacción. Si gana la cancelación, el cobro se ignora, y `OrderCancelled` devuelve el stock y el dinero | `SettlementIT` |
+| El plazo vence mientras se cobra | Se cancela; al conocerse el cobro, `payment-service` ve el pedido cerrado y reembolsa | `ExpirationIT`, E2E (ai) |
+| El plazo vence mientras se confirma | Inventario responde `CONFIRMED` o `EXPIRED`, con su fila bloqueada. Si el vencimiento gana después de un `CONFIRMED`, `OrderCancelled` devuelve las unidades | `ExpirationIT` |
+| La tienda rechaza un pedido pagado | Stock devuelto y reembolso | E2E (ag) |
+| Inventario caído todo el plazo | El pedido se cancela igual. El evento repetido lo ve cerrado y avanza | `ExpirationIT` |
+| Pagos caído todo el plazo | El pedido se cancela. Al volver, pagos lee los eventos en orden; un cobro pendiente se reembolsa | Por partes: `ExpirationIT` vence sin pagos, y la E2E (ah) reembolsa un cobro tardío. `outages.ts` detiene pagos unos 30 s, no los 15 minutos |
+| La cancelación llega antes que la reserva | Queda una marca `RELEASED`, y la reserva tardía se rechaza | `OrderEventsIT` |
+
+### Caídas
+
+| Dónde muere el pod | Qué queda | Quién lo arregla |
+|---|---|---|
+| Tras reservar, antes de guardar | Reserva sin pedido | Su vencimiento |
+| Al guardar, resultado desconocido | Pedido guardado o no | La repetición con la misma clave, o el vencimiento |
+| Tras guardar, antes de responder | Pedido sin respuesta | La repetición con la misma clave |
+| Cobrado, antes de `PaymentCaptured` | Pago en proceso | El proceso de revisión de `payment-service` |
+| `PaymentCaptured` recibido, antes de confirmar | Evento sin marcar | Kafka lo entrega otra vez |
+| Stock confirmado, antes de `PAID` | Unidades vendidas, pedido `CREATED` | El evento se repite, y `ConfirmStock` da lo mismo. Si antes vence, `OrderCancelled` las devuelve |
+| `PAID` guardado, antes de marcar el evento | Evento repetido | Se ignora |
+| Vencimiento a medias | Transacción deshecha | La siguiente pasada u otra réplica |
+
+**Comprobación final.** `apps/e2e-tests/src/purchase` cruza los tres esquemas cuando ya no hay nada en camino, y falla si un pedido, su reserva, su pago, las unidades o los cobros de la pasarela no coinciden. Es solo para pruebas: ningún servicio lee el esquema de otro.
+
+### Pedidos anteriores
+
+La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tienen reserva: si alguien paga uno, inventario responde `NOT_FOUND`, se cancela y se reembolsa.
+
+### Límites conocidos
+
+- **Dos envíos simultáneos con la misma clave por la última unidad:** uno puede recibir "sin stock" aunque el otro cree el pedido. Stock y dinero quedan bien, y el cliente ve el pedido en su lista.
+- **Con `order-command-service` caído hasta después del plazo,** un pago hecho a tiempo se reembolsa.
+- **Una reserva sin pedido** ocupa sus unidades hasta 15 minutos.
+- **Sin `inventory-service` no se crean pedidos.** No entra en el readiness de `order-command-service`: aceptar, rechazar y cancelar siguen funcionando.
+- **Los pagos de una tienda van uno por uno,** porque comparten partición. Un pago que espera a inventario frena a los siguientes.
+
+### Para BM-63
+
+- Leer también lo que dejó anotado [BM-61](#implementación-bm-61) sobre la pantalla de pago.
+- Tras un 201 de `/payments`, el pedido tarda un momento en estar en PAID. La pantalla de espera ya lo consulta.
+- Un pedido vencido queda `CANCELLED` con el motivo `PAYMENT_EXPIRED`, y su pago responde 409 `ORDER_NOT_PAYABLE`. La web ya traduce los dos motivos de la plataforma.
+- La API de pedidos no publica el plazo. Para una cuenta atrás hay que agregarlo a la lectura.
+- El checkout ya explica la falta de stock al confirmar. Falta mostrarlo antes, en el menú.
+
+### Para BM-65
+
+- Confirmar en AWS que el HPA escala con `hpa-load.sh` a 60 escrituras/s: ahora son 40 solicitudes y 20 cobros por evento.
+- Ver qué pasa al crear pedidos mientras se reinicia la única réplica de `inventory-service` en QA. `pod-recovery.sh` no la reinicia. Una t3.medium arranca un servicio de Java bastante más lento que kind: si tarda más de los 10 s que sigue el pod viejo, habrá 503.
+- Mirar si RDS tiene paradas de más de 1 s al confirmar: darían 503 en pedidos y pagos.
+- Ejecutar el escaneo completo de ZAP: en local solo se prueba la preparación de su pedido.
+
+### Caídas probadas en Compose
+
+`outages.ts` mata cada servicio (`SIGKILL`) durante unos 30 s, con 4 pedidos por segundo que se pagan, se cancelan o se rechazan. El cliente repite lo que falla. Al volver, todo coincide y no se saltó ningún evento.
+
+| Servicio | Pedidos | Quedan pagados | Reembolsados | Qué ve el cliente mientras tanto |
+|---|---|---|---|---|
+| `inventory-service` | 119 | 47 | 48 | 503 `INVENTORY_UNAVAILABLE` al crear. Los pagos se aceptan y esperan |
+| `payment-service` | 119 | 47 | 48 | 502 o 503 al pagar. Se pueden crear y cancelar pedidos |
+| `order-command-service` | 121 | 49 | 48 | 502 o 503 al crear, rechazar y cancelar |
+| Apicurio | 119 | 47 | 48 | Nada: los servicios ya tenían los esquemas |
+
+### Medido en kind
+
+| Qué | Resultado |
+|---|---|
+| Del cobro aprobado a PAID, 5.127 pedidos con `hpa-load.sh` | p50 de 0,30 s y p95 de 0,49 s |
+| Trabajo de `order-command-service` por cada cobro | 6 a 14 ms de media; lo más alto, en una réplica recién creada. Una tienda admite unos 43 ms antes de acumular retraso a 60 escrituras/s |
+| HPA a 60 escrituras/s | De 2 a 3 réplicas, pedida a los 215 a 220 s, en 3 de 4 ejecuciones. En la otra, con pods ya usados, la CPU quedó en 59–79 % y no escaló. En `qa`, una ejecución, a los 206 s |
+| Se reinicia la única réplica de `inventory-service`, con 5 pedidos/s | Ningún error: el pod viejo sigue 10 s y el nuevo arranca en 4 s |
+| Esa réplica muere sin cierre ordenado | 3 de 366 pedidos reciben 503, durante 0,4 s; los demás esperan hasta 5,7 s. Todos se crean al repetir |
+
+**Una base que se para más de 1 s da 503 en lugar de una espera larga.** Es el precio de responder antes de 15 s: una solicitud espera 1 s por una conexión, y antes esperaba 5 s. El pedido no se crea y se puede repetir. En kind pasó con el disco del equipo (ver [testing-strategy](../testing-strategy.md#11-hpa-bajo-carga-req-22-bm-49)).
 
 ## Alternativas consideradas
 
@@ -305,5 +430,5 @@ Un pedido que se cierra devuelve su stock sin que nadie lo pida. Reservar, cobra
 
 - Un pedido sin pagar retiene stock hasta 15 minutos.
 - Crear un pedido depende de que el catálogo y el inventario respondan.
-- Hay que probar los casos cruzados: pago tardío, eventos repetidos y servicios caídos (BM-62).
-- `payment-confirmation` lo usan la web, la E2E y cuatro scripts de k6: todos cambian al retirarlo.
+- Hay que probar los casos cruzados: pago tardío, eventos repetidos y servicios caídos ([BM-62](#implementación-bm-62-segunda-parte)).
+- Sin `payment-service` y sin `inventory-service` no se puede completar ninguna compra, tampoco en una demostración.

@@ -20,6 +20,7 @@ for `qa → main` (`.github/workflows/e2e-tests.yml` and `load-tests.yml`); see
 | `typecheck` | `tsc --noEmit` | no |
 | `test` | unit tests of the helpers (`src/**/*.spec.ts`); depends on `typecheck` | no |
 | `e2e` | E2E cases (`e2e/*.e2e.ts`); JUnit report in `reports/e2e-junit.xml` | yes |
+| `e2e-expiry` | the last phase: orders that nobody pays, and the final check of stock, money and orders (`expiry/*.e2e.ts`) | yes, with `docker-compose.expiry.yml` |
 | `load-verify` | checks the dispatch and projection side of a k6 run (`src/load/verify-dispatch.ts`) | yes |
 | `catalog-freshness` | 20 changes of price in Strapi, and the time until each one shows through Kong (`src/catalog`) | yes |
 
@@ -34,9 +35,11 @@ which cluster it is.
 | `src/burst` | `assignment-burst.sh` | Many orders ready at once (HU-01) |
 | `src/load`, `verify-prod-load.ts` | `prod-load.sh` | The orders and the latencies of the PROD load, without what the pods observed before it |
 
+`src/purchase` has the tools of the purchase, for Docker Compose only: see [Stock, money and orders](#stock-money-and-orders).
+
 Their limits are in the `evaluate.ts` of each folder. The scripts end with 0 (passed), 1 (failed) or 2 (not valid). `deploy/kind` has a local cluster to try them.
 
-`e2e`, `load-verify` and `catalog-freshness` are not part of the `affected` CI job (it runs `lint test integration-test
+`e2e`, `e2e-expiry`, `load-verify` and `catalog-freshness` are not part of the `affected` CI job (it runs `lint test integration-test
 build` only). No target starts the stack or the simulator: they expect them running.
 
 ## E2E cases
@@ -56,6 +59,8 @@ store in that place. `deploy/compose/docker-compose.e2e.yml` adds these four to 
 `owner-<slug>` and the staff `staff-<slug>`. They exist only there: not in the image of Strapi, in AWS or in the normal
 Compose. No test buys in La Cuchara, which has a timetable.
 
+The suite gives each of them 1000 units of every product before the first case.
+
 | Store | For |
 |---|---|
 | `e2e-reuse` | Cases (h) and (i), at the center of `reuse-area.json` |
@@ -65,7 +70,7 @@ Compose. No test buys in La Cuchara, which has a timetable.
 
 ### Cases
 
-- **(a) Happy path:** create → payment-confirmation → acceptance → ready. `CourierAssigned` with
+- **(a) Happy path:** create → payment of the customer → acceptance → ready. `CourierAssigned` with
   that `orderId` arrives on `fleet-events` less than 5 s after the `ready` response, and
   `OrderCreated`, `OrderPaid`, `OrderAccepted` (`order-events`, same partition, in offset order) and
   `OrderReadyForPickup` (`order-ready-topic`) have increasing `orderVersion` and the tenant as key.
@@ -78,7 +83,7 @@ Compose. No test buys in La Cuchara, which has a timetable.
   answers `409` with an RFC 9457 problem detail.
 - **(c) Invalid transition:** `ready` on a paid order without acceptance answers `409`, and no new
   event of that order appears during 3 s (six cycles of the outbox relay).
-- **(d) RBAC and tenant isolation:** a `CUSTOMER` on `payment-confirmation` answers `403` and the
+- **(d) RBAC and tenant isolation:** a `CUSTOMER` on `acceptance` answers `403` and the
   owner of another tenant gets `404`; only `OrderCreated` exists for the order.
 - **(e) Suspended store** (`e2e/tenants.e2e.ts`): a `GLOBAL_ADMIN` suspends El Vecino in `auth-tenant-service`;
   `POST /api/v1/orders` of that store answers
@@ -127,10 +132,36 @@ Compose. No test buys in La Cuchara, which has a timetable.
   order of another customer looks like one that does not exist, and the other groups get `403`. A cancelled order and a
   rejected one are refunded. With the card that gives no answer, the payment is in process until the service resolves it. They
   need the `web` profile. The races and the crashes are in the integration tests of `payment-service`.
+- **(ae) to (ah) The whole purchase** (`e2e/purchase.e2e.ts`, BM-62): through Kong, with a token. Creating sets the units aside,
+  paying sells them, and the order is delivered. Two customers ask for the last unit, and one gets `INSUFFICIENT_STOCK`. A paid
+  order that is rejected or cancelled gives back the money and the units, and a charge known after the cancellation is refunded.
+- **(ai) (aj) Expiry** (`expiry/expiry.e2e.ts`): the last phase, after the tests of the web too, with reservations of 20 s. An
+  order that nobody pays is cancelled with `PAYMENT_EXPIRED` and gives its units back. Then the final check covers every order
+  of the stack.
+
+## Stock, money and orders
+
+`src/purchase` reads the three schemas of a local stack, once nothing is on its way, and fails if an order, its reservation, its
+payment and the units do not agree. It is only for tests: no service reads the schema of another.
+
+```powershell
+npx tsx apps/e2e-tests/src/purchase/check.ts baseline baseline.json   # before buying
+npx tsx apps/e2e-tests/src/purchase/check.ts verify baseline.json     # after
+npx tsx apps/e2e-tests/src/purchase/check.ts prove baseline.json      # changes one piece of data of each kind, in memory
+```
+
+`outages.ts` kills `inventory-service`, `payment-service`, `order-command-service` and Apicurio, one at a time and with orders on
+their way, and runs the same check when each one is back. `COMPOSE` is the command of the stack, with its files:
+
+```powershell
+$env:COMPOSE = 'docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.e2e.yml --profile infra --profile apps --profile web'
+npx tsx apps/e2e-tests/src/purchase/outages.ts
+```
+
 
 ## Identity
 
-Except for cases k to r and t to ad, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
+Except for cases k to r and t to ai, the tests call the services without Kong, so they send the headers Kong would set from the Cognito
 access token (ADR-014): `X-Tenant-Id`, `X-User-Id` and `X-User-Groups`. A `GLOBAL_ADMIN` token has no
 `tenant_id`, so `TenantClient` sends no `X-Tenant-Id` for it. Neither has a customer (BM-57), whose orders carry the store in
 the body. `OrderClient` takes the
@@ -160,6 +191,7 @@ third courier-sim runs its only courier, with legs of 10 s and a position every 
 | `ORDER_QUERY_BASE_URL` | `http://localhost:8084` (`order-query-service`) |
 | `TENANTS_BASE_URL` | `http://localhost:8083` (`auth-tenant-service`) |
 | `TRACKING_BASE_URL` | `http://localhost:8086` (`tracking-service`) |
+| `PAYMENT_BASE_URL` | `http://localhost:8090` (`payment-service`) |
 | `CATALOG_BASE_URL` | `http://localhost:8087` (`catalog-service`, only to wait for the stores) |
 | `KAFKA_BROKERS` | `localhost:29092` (comma-separated) |
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` |
@@ -167,7 +199,7 @@ third courier-sim runs its only courier, with legs of 10 s and a position every 
 | `FLEET_METRICS_URL` | `http://localhost:8082/metrics` (`load-verify`) |
 | `ORDER_QUERY_METRICS_URL` | `http://localhost:8084/actuator/prometheus` (`load-verify`) |
 | `K6_SUMMARY_PATH` | `k6-summary.json`, relative to the repository root (`load-verify`) |
-| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to r and t to y) |
+| `GATEWAY_URL` | `http://localhost:8088` (Kong of the `web` profile, cases k to r and t to ai) |
 | `VERIFY_TIMEOUT_MS` | `60000`: how long `load-verify` waits for the assignments |
 
 ## Freshness of the catalog
@@ -226,6 +258,10 @@ go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 1 -mode accept 
 
 # 3a. E2E
 npx nx run e2e-tests:e2e
+
+#     The expiry, always the last one: it recreates inventory-service with reservations of 20 s
+docker compose @files -f deploy/compose/docker-compose.expiry.yml --profile infra --profile apps --profile web up -d --wait inventory-service
+npx nx run e2e-tests:e2e-expiry
 
 # 3b. Load (restart courier-sim with -couriers 200 first): k6, then the dispatch check
 k6 run -e RUN_ID=local1 infra/k6/order-dispatch-load.js

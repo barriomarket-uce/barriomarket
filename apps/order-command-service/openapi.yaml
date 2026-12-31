@@ -23,9 +23,11 @@ paths:
     post:
       description: "Creates the order in CREATED and records OrderCreated (topic order-events).\
         \ The store is the tenantId of the body: a customer may buy in any of them.\
-        \ The names, the prices, the delivery fee and the pickup come from the catalog.\
-        \ Every rejection has a stable \"code\", and stores nothing. Repeating the\
-        \ request with its Idempotency-Key gives the same order."
+        \ The names, the prices, the delivery fee and the pickup come from the catalog,\
+        \ and the units are set aside in the inventory for 15 minutes: an order that\
+        \ is not paid by then is cancelled. Every rejection has a stable \"code\"\
+        , and stores nothing. Repeating the request with its Idempotency-Key gives\
+        \ the same order."
       operationId: createOrder
       parameters:
       - description: One per order that the customer wants. Send the same one to repeat
@@ -109,7 +111,8 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "code STORE_CLOSED, with opensAt if the store has a next opening;\
             \ PRODUCTS_UNAVAILABLE, with the SKUs in unknownProducts and soldOutProducts;\
-            \ or STORE_SUSPENDED"
+            \ INSUFFICIENT_STOCK, with the productId, the requested and the available\
+            \ units of each product in shortages; or STORE_SUSPENDED"
         "422":
           content:
             application/problem+json:
@@ -122,8 +125,10 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-          description: "code CATALOG_UNAVAILABLE: the prices could not be confirmed\
-            \ and there is no order. Repeat the request after Retry-After"
+          description: "code CATALOG_UNAVAILABLE or INVENTORY_UNAVAILABLE: the prices\
+            \ or the stock could not be confirmed and there is no order. Without a\
+            \ code, the order may exist. Repeat the request, with the same key, after\
+            \ Retry-After"
           headers:
             Retry-After:
               description: Seconds
@@ -309,87 +314,6 @@ paths:
                 type: integer
               style: simple
       summary: Cancel the order
-      tags:
-      - orders
-  /api/v1/orders/{orderId}/payment-confirmation:
-    post:
-      description: "Interim endpoint: moves the order from CREATED to PAID and records\
-        \ OrderPaid. It will be replaced by a consumer of PaymentCaptured once payment-service\
-        \ publishes that event."
-      operationId: confirmPayment
-      parameters:
-      - in: path
-        name: orderId
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Required\
-          \ for TENANT_OWNER and TENANT_STAFF; ignored for a CUSTOMER, who belongs\
-          \ to no tenant. Set by Kong; any value sent by the client is replaced."
-        in: header
-        name: X-Tenant-Id
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-      - description: "Caller, from the claim sub; the customer of a new order. Set\
-          \ by Kong; any value sent by the client is replaced."
-        in: header
-        name: X-User-Id
-        required: true
-        schema:
-          type: string
-          maxLength: 64
-      - description: "Comma separated Cognito groups of the caller, from the claim\
-          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
-        in: header
-        name: X-User-Groups
-        required: true
-        schema:
-          type: string
-          maxLength: 512
-      - description: Correlation id propagated to the logs and the Kafka headers;
-          generated when absent.
-        in: header
-        name: X-Correlation-Id
-        required: false
-        schema:
-          type: string
-          maxLength: 128
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PaymentConfirmationRequest"
-      responses:
-        "204":
-          description: Order is PAID
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: "Invalid request, body or identity headers"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: The caller is in none of the groups TENANT_OWNER
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: No such order for the tenant
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: Invalid transition or concurrent update
-      summary: Confirm the payment (interim)
       tags:
       - orders
   /api/v1/orders/{orderId}/ready:
@@ -645,15 +569,6 @@ components:
       required:
       - productId
       - quantity
-    PaymentConfirmationRequest:
-      type: object
-      properties:
-        paymentReference:
-          type: string
-          description: Optional reference of the captured payment
-          example: PAY-20261210-0001
-          maxLength: 128
-          minLength: 0
     ProblemDetail:
       type: object
       properties:

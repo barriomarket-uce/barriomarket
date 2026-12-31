@@ -8,11 +8,12 @@
 //   read_by_id  20/s  GET /api/v1/orders/{id} (CUSTOMER) of an order of the read pool
 //   list        16/s  GET /api/v1/orders?limit=20, alternating TENANT_OWNER and CUSTOMER
 //   create      10/s  POST /api/v1/orders (CUSTOMER); the order stays CREATED
-//   flow         1/s  create -> payment-confirmation -> acceptance -> ready (4 requests): about
-//                     4 requests/s and 120 orders in 2 minutes. A courier is busy
+//   flow         1/s  create -> payment of the customer -> acceptance -> ready: about 3 requests/s to
+//                     order-command-service and 120 orders in 2 minutes. A courier is busy
 //                     until it delivers, so courier-sim runs at least as many couriers as flows
 //                     (prod-load.sh starts 200) and no order waits for a delivery.
-// Most of the traffic reads order-query-service, as in production; reads are 72 % of it.
+// setup() leaves 9,999 units for sale: every order takes two, about 2,700 units in 2 minutes at SCALE=1.
+// Most of the traffic reads order-query-service, as in production; reads are 73 % of it.
 //
 // How responses are classified (the REQ-08 PROD limit is < 0.1 % errors, about 6 of 6,000):
 //   - Only the requests of the scenarios carry the tag phase:load, and the thresholds use the
@@ -26,6 +27,8 @@
 //     the threshold count == 0: 50 requests/s from one IP must stay below the 100/s per IP of
 //     bm-rate-limit (policy local, counted per Kong pod).
 //   - Any other 4xx or 5xx is an error.
+//   - The payment of a flow and the wait until it is PAID have the tags phase:payment and phase:wait
+//     (lib/purchase.js): they are not in those figures, and one payment that fails, also with a 429, fails the run.
 //
 // Latency that Kong adds (REQ-14, ADR-010): p95 of X-Kong-Proxy-Latency below 10 ms, only in the
 // requests of the scenarios. A response without the header has its own counter and never counts as
@@ -41,6 +44,7 @@ import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 import { headers, metricValue, newOrderHeaders, orderBody, signIn, tenantOf, thresholdsPassed, waitForCatalog } from './lib/gateway.js';
+import { fillStock, payOrder, paymentLine, PAYMENT_THRESHOLDS } from './lib/purchase.js';
 import { isUnmeasured, proxyLatencyMs } from './lib/kong-latency.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:18080').replace(/\/+$/, '');
@@ -101,6 +105,7 @@ export const options = {
     // Without samples, the p95 is 0 and would pass
     kong_proxy_latency_samples: ['count>0'],
     kong_proxy_latency_unmeasured: ['count==0'],
+    ...PAYMENT_THRESHOLDS,
   },
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   setupTimeout: '240s',
@@ -128,6 +133,7 @@ export function setup() {
   const owner = signIn('PROD_LOAD_OWNER_USERNAME', 'PROD_LOAD_OWNER_PASSWORD').access;
   const tenantId = tenantOf(owner);
   waitForCatalog(BASE_URL, customer, tenantId);
+  fillStock(BASE_URL, owner, ['SKU-PAN-YUCA']);
   const setupTags = (name) => ({ name, phase: 'setup' });
 
   const pool = [];
@@ -196,7 +202,11 @@ export function flow({ customer, owner, tenantId }) {
     return;
   }
   const orderId = created.json('orderId');
-  for (const step of ['payment-confirmation', 'acceptance', 'ready']) {
+  if (!payOrder({ payments: BASE_URL, orders: BASE_URL, customer: headers(customer, false), orderId })) {
+    flowsFailed.add(1);
+    return;
+  }
+  for (const step of ['acceptance', 'ready']) {
     const response = observe(
       http.post(`${BASE_URL}/api/v1/orders/${orderId}/${step}`, null, { headers: headers(owner, false), tags: { name: step } }),
     );
@@ -223,7 +233,8 @@ export function handleSummary(data) {
     `  http_req_duration p95 ${metricValue(data, 'http_req_duration{phase:load}', 'p(95)').toFixed(1)} ms, p99 ${metricValue(data, 'http_req_duration{phase:load}', 'p(99)').toFixed(1)} ms`,
     `  Kong latency (X-Kong-Proxy-Latency): ${samples > 0 ? kong.join(', ') : 'not measured'}; ${samples} responses with the header, ${metricValue(data, 'kong_proxy_latency_missing', 'count')} without it`,
     `  flows completed: ${metricValue(data, 'flows_completed', 'count')}, failed: ${metricValue(data, 'flows_failed', 'count')}`,
-    `  thresholds (errors < 0.1 %, p95 < 500 ms, no 429, Kong p95 < 10 ms): ${thresholdsOk ? 'passed' : 'FAILED'}`,
+    paymentLine(data),
+    `  thresholds (errors < 0.1 %, p95 < 500 ms, no 429, Kong p95 < 10 ms, no failed payment): ${thresholdsOk ? 'passed' : 'FAILED'}`,
     '',
   ].join('\n');
   return {

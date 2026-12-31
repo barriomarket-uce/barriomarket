@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 public final class OrderFixtures {
 
     public static final Instant NOW = Instant.parse("2026-12-10T15:00:00Z");
+    public static final Instant PAYMENT_DUE = NOW.plusSeconds(900);
     public static final String TENANT = "tenant-1";
     public static final String CUSTOMER = "customer-1";
     public static final GeoPoint PICKUP = new GeoPoint(-0.2105, -78.4910);
@@ -41,7 +42,7 @@ public final class OrderFixtures {
 
     public static Order newOrder() {
         return Order.create(OrderId.newId(), TENANT, CUSTOMER, lines(), Money.of("1.00"), Money.of("0.50"),
-                PICKUP, ADDRESS, new OrderPricingPolicy(), NOW);
+                PICKUP, ADDRESS, new OrderPricingPolicy(), PAYMENT_DUE, NOW);
     }
 
     /** A stored order in the given status and version, without pending events. */
@@ -50,7 +51,7 @@ public final class OrderFixtures {
         Order.Snapshot s = created.snapshot();
         return Order.rehydrate(new Order.Snapshot(s.id(), s.tenantId(), s.customerId(), s.lines(), s.deliveryFee(),
                 s.discount(), s.total(), s.pickup(), s.deliveryAddress(), status, null, null, null,
-                s.createdAt(), s.updatedAt(), version));
+                s.paymentDueAt(), s.createdAt(), s.updatedAt(), version));
     }
 
     /** Every nullable field set to a different value (not a reachable state), to catch swapped fields. */
@@ -58,6 +59,6 @@ public final class OrderFixtures {
         Order.Snapshot s = newOrder().snapshot();
         return new Order.Snapshot(s.id(), s.tenantId(), s.customerId(), s.lines(), s.deliveryFee(), s.discount(),
                 s.total(), s.pickup(), s.deliveryAddress(), OrderStatus.REJECTED, "PAY-1", "the cancellation reason",
-                "the rejection reason", NOW, NOW.plusSeconds(60), 0L);
+                "the rejection reason", PAYMENT_DUE, NOW, NOW.plusSeconds(60), 0L);
     }
 }

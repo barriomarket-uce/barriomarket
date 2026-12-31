@@ -82,7 +82,6 @@ export const isWorking = ({ action, state }: StoreActionRecord, order: Order): b
 export const needsReview = ({ state }: StoreActionRecord): boolean => state.step === 'failed' && state.reason === 'unchecked';
 
 const DONE: Record<string, string> = {
-  PAID: 'El pago de este pedido ya estaba confirmado.',
   ACCEPTED: 'Alguien de la tienda ya aceptó este pedido.',
   PREPARING: 'Alguien de la tienda ya aceptó este pedido.',
   READY_FOR_PICKUP: 'Alguien de la tienda ya marcó listo este pedido.',
@@ -100,7 +99,6 @@ function changedText({ status, cancellationReason, rejectionReason }: Order): st
 }
 
 const NOT_DONE: Record<StoreAction, string> = {
-  pay: 'No pudimos confirmar el pago.',
   accept: 'No pudimos aceptar el pedido.',
   reject: 'No pudimos rechazar el pedido.',
   ready: 'No pudimos marcar listo el pedido.',

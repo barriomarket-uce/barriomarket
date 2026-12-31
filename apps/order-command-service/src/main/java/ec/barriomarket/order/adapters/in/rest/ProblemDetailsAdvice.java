@@ -1,9 +1,12 @@
 package ec.barriomarket.order.adapters.in.rest;
 
+import ec.barriomarket.order.adapters.common.DatabaseFailures;
 import ec.barriomarket.order.domain.exception.CatalogUnavailableException;
 import ec.barriomarket.order.domain.exception.IdempotencyKeyReusedException;
+import ec.barriomarket.order.domain.exception.InsufficientStockException;
 import ec.barriomarket.order.domain.exception.InvalidOrderException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
+import ec.barriomarket.order.domain.exception.InventoryUnavailableException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
 import ec.barriomarket.order.domain.exception.ProductsUnavailableException;
@@ -12,14 +15,20 @@ import ec.barriomarket.order.domain.exception.StoreNotFoundException;
 import ec.barriomarket.order.domain.exception.TenantSuspendedException;
 import ec.barriomarket.order.domain.exception.TripAlreadyStartedException;
 import ec.barriomarket.order.domain.exception.TripCancellationUnavailableException;
+import ec.barriomarket.order.ports.out.UnknownCommitException;
 import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.GroupNotAllowedException;
 import ec.barriomarket.shared.web.InvalidIdentityHeaderException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedRuntimeException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -31,12 +40,13 @@ import java.util.Map;
 
 /**
  * Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts,
- * 422 a reused idempotency key, 503 when the dispatch engine or the catalog do not answer. The answers of a new order
+ * 422 a reused idempotency key, 503 when another service or the database do not answer. The answers of a new order
  * have a "code" that never changes, for the applications.
  */
 @RestControllerAdvice
 public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(ProblemDetailsAdvice.class);
     private static final String RETRY_AFTER_SECONDS = "2";
     private static final String CODE = "code";
     private static final String INVALID_REQUEST = "INVALID_REQUEST";
@@ -95,6 +105,43 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         ProblemDetail problem = problem(HttpStatus.SERVICE_UNAVAILABLE, "Catalog unavailable", e.getMessage());
         problem.setProperty(CODE, "CATALOG_UNAVAILABLE");
         return retryLater(problem);
+    }
+
+    @ExceptionHandler(InsufficientStockException.class)
+    ProblemDetail insufficientStock(InsufficientStockException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Insufficient stock", e.getMessage());
+        problem.setProperty(CODE, "INSUFFICIENT_STOCK");
+        problem.setProperty("tenantId", e.tenantId());
+        problem.setProperty("shortages", e.shortages());
+        return problem;
+    }
+
+    @ExceptionHandler(InventoryUnavailableException.class)
+    ResponseEntity<ProblemDetail> inventoryUnavailable(InventoryUnavailableException e) {
+        ProblemDetail problem = problem(HttpStatus.SERVICE_UNAVAILABLE, "Inventory unavailable", e.getMessage());
+        problem.setProperty(CODE, "INVENTORY_UNAVAILABLE");
+        return retryLater(problem);
+    }
+
+    /** Without a code: the applications know that the order may exist, and repeat the request with its key. */
+    @ExceptionHandler({OrderNotConfirmedException.class, UnknownCommitException.class})
+    ResponseEntity<ProblemDetail> notConfirmed(RuntimeException e) {
+        log.warn("A request ends without a result: {}", e.toString());
+        return notConfirmed();
+    }
+
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
+    ResponseEntity<ProblemDetail> databaseFailure(NestedRuntimeException e) {
+        if (!DatabaseFailures.isTransient(e)) {
+            throw e;
+        }
+        log.warn("The database did not finish the operation: {}", e.toString());
+        return notConfirmed();
+    }
+
+    private static ResponseEntity<ProblemDetail> notConfirmed() {
+        return retryLater(problem(HttpStatus.SERVICE_UNAVAILABLE, "Not confirmed",
+                "The request was not confirmed in time; repeat it"));
     }
 
     @ExceptionHandler(InvalidIdentityHeaderException.class)

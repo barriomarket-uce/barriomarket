@@ -74,6 +74,10 @@ public class OrderJpaEntity {
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 
+    /** V5__payment_due.sql */
+    @Column(name = "payment_due_at", updatable = false)
+    private Instant paymentDueAt;
+
     /** Of the request that created the order: null in the orders of before BM-58. Never changes. */
     @Column(name = "idempotency_key", updatable = false)
     private UUID idempotencyKey;
@@ -242,6 +246,14 @@ public class OrderJpaEntity {
 
     public void setRejectionReason(String rejectionReason) {
         this.rejectionReason = rejectionReason;
+    }
+
+    public Instant getPaymentDueAt() {
+        return paymentDueAt;
+    }
+
+    public void setPaymentDueAt(Instant paymentDueAt) {
+        this.paymentDueAt = paymentDueAt;
     }
 
     public String getRequestHash() {

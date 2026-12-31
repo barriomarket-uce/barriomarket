@@ -43,6 +43,7 @@ public final class Order {
     private final Money total;
     private final GeoPoint pickup;
     private final DeliveryAddress deliveryAddress;
+    private final Instant paymentDueAt;
     private final Instant createdAt;
     private final long version;
     private OrderStatus status;
@@ -70,21 +71,30 @@ public final class Order {
         this.paymentReference = s.paymentReference();
         this.cancellationReason = s.cancellationReason();
         this.rejectionReason = s.rejectionReason();
+        this.paymentDueAt = s.paymentDueAt();
+        if (status == OrderStatus.CREATED && paymentDueAt == null) {
+            throw new InvalidOrderException("An order that waits for its payment needs a time limit");
+        }
         this.createdAt = Objects.requireNonNull(s.createdAt(), "createdAt");
         this.updatedAt = Objects.requireNonNull(s.updatedAt(), "updatedAt");
         this.version = s.version();
     }
 
-    /** Places a new order in CREATED and records {@link OrderCreated}. */
+    /**
+     * Places a new order in CREATED and records {@link OrderCreated}.
+     *
+     * @param paymentDueAt until when its stock is set aside: an order that is not paid by then is cancelled
+     */
     public static Order create(OrderId id, String tenantId, String customerId, List<OrderLine> lines,
                                Money deliveryFee, Money discount, GeoPoint pickup,
-                               DeliveryAddress deliveryAddress, OrderPricingPolicy pricing, Instant now) {
+                               DeliveryAddress deliveryAddress, OrderPricingPolicy pricing, Instant paymentDueAt,
+                               Instant now) {
         if (lines == null || lines.isEmpty()) {
             throw new InvalidOrderException("An order needs at least one line");
         }
         Money total = pricing.total(lines, deliveryFee, discount);
         Order order = new Order(new Snapshot(id, tenantId, customerId, lines, deliveryFee, discount, total,
-                pickup, deliveryAddress, OrderStatus.CREATED, null, null, null, now, now, 0L));
+                pickup, deliveryAddress, OrderStatus.CREATED, null, null, null, paymentDueAt, now, now, 0L));
         order.pendingEvents.add(new OrderCreated(UUID.randomUUID(), id, order.tenantId, 0L, now,
                 order.customerId, order.lines, deliveryFee, discount, total, pickup,
                 deliveryAddress.location()));
@@ -170,7 +180,8 @@ public final class Order {
     /**
      * Rules of a cancellation, without changing the order. A customer may only cancel their own order,
      * and only until the merchant accepts it; the merchant that received it may
-     * cancel in any status of {@link OrderStatus#CANCELLABLE}. Ownership is checked first, so the order of
+     * cancel in any status of {@link OrderStatus#CANCELLABLE}. The platform only cancels an order that waits for its
+     * payment. Ownership is checked first, so the order of
      * another customer or tenant is "not found" whatever its status.
      */
     public void checkCancellation(Canceller canceller, String reason) {
@@ -178,13 +189,17 @@ public final class Order {
         boolean theirs = switch (canceller) {
             case Canceller.Customer customer -> customer.customerId().equals(customerId);
             case Canceller.Merchant merchant -> merchant.tenantId().equals(tenantId);
+            case Canceller.Platform ignored -> true;
         };
         if (!theirs) {
             throw new OrderNotFoundException(id);
         }
         requireText(reason, "A cancellation reason is required");
-        Set<OrderStatus> cancellable = canceller instanceof Canceller.Customer
-                ? OrderStatus.CANCELLABLE_BY_CUSTOMER : OrderStatus.CANCELLABLE;
+        Set<OrderStatus> cancellable = switch (canceller) {
+            case Canceller.Customer ignored -> OrderStatus.CANCELLABLE_BY_CUSTOMER;
+            case Canceller.Merchant ignored -> OrderStatus.CANCELLABLE;
+            case Canceller.Platform ignored -> Set.of(OrderStatus.CREATED);
+        };
         if (!cancellable.contains(status)) {
             throw new InvalidOrderTransitionException(id, status, OrderStatus.CANCELLED);
         }
@@ -199,8 +214,8 @@ public final class Order {
 
     public Snapshot snapshot() {
         return new Snapshot(id, tenantId, customerId, lines, deliveryFee, discount, total, pickup,
-                deliveryAddress, status, paymentReference, cancellationReason, rejectionReason, createdAt, updatedAt,
-                version);
+                deliveryAddress, status, paymentReference, cancellationReason, rejectionReason, paymentDueAt,
+                createdAt, updatedAt, version);
     }
 
     private void transitionTo(OrderStatus target, Instant now) {
@@ -280,6 +295,11 @@ public final class Order {
         return rejectionReason;
     }
 
+    /** Null only in the orders of before BM-62 that were not waiting for their payment. */
+    public Instant paymentDueAt() {
+        return paymentDueAt;
+    }
+
     public Instant createdAt() {
         return createdAt;
     }
@@ -307,6 +327,7 @@ public final class Order {
             String paymentReference,
             String cancellationReason,
             String rejectionReason,
+            Instant paymentDueAt,
             Instant createdAt,
             Instant updatedAt,
             long version) {

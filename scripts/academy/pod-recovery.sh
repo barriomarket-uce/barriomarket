@@ -8,7 +8,8 @@
 #      it ends deleting a pod of Kong behind the NLB. --only gateway does just that, with Kong as in PROD and the
 #      services as in the profile (gateway-balancer.sh).
 # It fails with the limits of apps/e2e-tests/src/recovery/evaluate.ts. It leaves about 5 orders per second in
-# CREATED: run it after the videos. Reports and logs go to ~/.bm-academy/pod-recovery/<run>/.
+# CREATED, which are cancelled 15 minutes later because nobody pays them, and 9,999 units of each product: run it
+# after the videos. Reports and logs go to ~/.bm-academy/pod-recovery/<run>/.
 # Usage: bash scripts/academy/pod-recovery.sh [--profile integration|full] [--target academy|kind] [--only gateway]
 set -euo pipefail
 

@@ -333,12 +333,20 @@ describe('checkout', () => {
     [problem(409, 'STORE_SUSPENDED'), 'suspended'],
     [problem(409, 'STORE_CLOSED', { opensAt: 'soon' }), 'closed'],
     [problem(503, 'CATALOG_UNAVAILABLE'), 'catalog'],
+    [problem(503, 'INVENTORY_UNAVAILABLE'), 'inventory'],
     [problem(422, 'IDEMPOTENCY_KEY_REUSED'), 'unknown'],
     [problem(500, 'SOMETHING_NEW'), 'unknown'],
     [new SessionEndedError('x'), 'not-created'],
     [new CognitoError('InternalErrorException', '', 500), 'not-created'],
   ])('%s: %s', (error, reason) => {
     expect(failureOf(error)).toEqual({ reason });
+  });
+
+  test('a rejection says how many units there are, and ignores what is not a shortage', () => {
+    const shortage = { productId: 'SKU-CAFE', requested: 5, available: 3 };
+    const broken = [null, 'x', { ...shortage, available: -1 }, { ...shortage, requested: '5' }, { requested: 5, available: 3 }];
+    expect(failureOf(problem(409, 'INSUFFICIENT_STOCK', { shortages: [shortage, ...broken] }))).toEqual({ reason: 'stock', shortages: [shortage] });
+    expect(failureOf(problem(409, 'INSUFFICIENT_STOCK'), true)).toEqual({ reason: 'stock', shortages: [] });
   });
 
   test('a rejection says when the store opens and which products it does not have', () => {

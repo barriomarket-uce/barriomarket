@@ -6,7 +6,8 @@ export const RAMP_MS = 60_000;
 const WARM_MS = 120_000;
 /** k6 may miss a few while it starts its connections. */
 const MAX_DROPPED = 0.01;
-const WRITES_PER_ITERATION = 3;
+/** Requests that k6 counts: create and accept. The third write comes with the event of the payment. */
+const REQUESTS_PER_ITERATION = 2;
 /** Highest rate of infra/k6/hpa-load.js. */
 export const MAX_RATE = 70;
 /** The HPA ignores a difference of up to 10 % with its target (Kubernetes default). */
@@ -34,6 +35,8 @@ export interface LoadSummary {
   /** Requests without an HTTP answer. */
   unanswered: number;
   dropped: number;
+  /** Apart: they are not in the figures above. */
+  payments: { approved: number; failed: number; requestP95Ms: number; paidP95Ms: number; paidMaxMs: number };
 }
 
 export interface HpaRun {
@@ -100,8 +103,9 @@ export function evaluate(run: HpaRun): HpaVerdict {
   if (load.requests === 0) problems.push('there was no load');
   if (load.rateLimited > 0) problems.push(`${load.rateLimited} answers 429`);
   if (load.errorRate >= LIMITS.errorRate) problems.push(`${(load.errorRate * 100).toFixed(2)} % of errors (limit < ${LIMITS.errorRate * 100} %)`);
+  if (load.payments.failed > 0) problems.push(`${load.payments.failed} orders did not get to PAID`);
   if (load.p95Ms >= LIMITS.p95Ms) problems.push(`p95 of ${Math.round(load.p95Ms)} ms (limit < ${LIMITS.p95Ms} ms)`);
-  if (load.dropped * WRITES_PER_ITERATION > load.requests * MAX_DROPPED) problems.push(`k6 could not start ${load.dropped} iterations: the rate was lower than ${rate} writes/s`);
+  if (load.dropped * REQUESTS_PER_ITERATION > load.requests * MAX_DROPPED) problems.push(`k6 could not start ${load.dropped} iterations: the rate was lower than ${rate} writes/s`);
 
   const isInvalid = tunnel && load.unanswered > 0;
   const outcome = isInvalid ? 'invalid' : problems.length > 0 ? 'failed' : 'passed';
@@ -115,6 +119,7 @@ export function evaluate(run: HpaRun): HpaVerdict {
     `- Target ${target} %, and the HPA acts over ${Math.round(target * (1 + TOLERANCE))} %`,
     `- Desired ${wanted}: ${decided ? `after ${seconds(decided.at)}` : 'never'}; ready: ${ready ? `after ${seconds(ready.at)}` : 'never'}`,
     `- Load: ${rate} writes/s, ${load.requests} requests, ${(load.errorRate * 100).toFixed(3)} % of errors, p95 ${load.p95Ms.toFixed(1)} ms, 429: ${load.rateLimited}`,
+    `- Payments: ${load.payments.approved} approved, ${load.payments.failed} failed, p95 ${load.payments.requestP95Ms.toFixed(1)} ms; PAID seen after p95 ${seconds(load.payments.paidP95Ms)}, max ${seconds(load.payments.paidMaxMs)}`,
     '',
     ...(isInvalid ? [`**Not valid:** the port-forward lost ${load.unanswered} requests. Run it again.`, ''] : []),
     ...(problems.length > 0 ? ['**Problems:**', '', ...problems.map((problem) => `- ${problem}`), ''] : []),

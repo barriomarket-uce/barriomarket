@@ -3,15 +3,18 @@ package ec.barriomarket.order.application;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.domain.model.OrderStatus;
 import ec.barriomarket.order.domain.model.Submission;
 import ec.barriomarket.order.ports.out.DuplicateSubmissionException;
 import ec.barriomarket.order.ports.out.OrderRepository;
 import ec.barriomarket.order.ports.out.PlacedOrder;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** Fake repository that mimics optimistic locking: each save bumps the stored version. */
 class InMemoryOrderRepository implements OrderRepository {
@@ -23,6 +26,7 @@ class InMemoryOrderRepository implements OrderRepository {
     private final Map<Key, PlacedOrder> placed = new HashMap<>();
     /** Runs before every save: another request that changes the order in the meantime. */
     Runnable beforeSave = () -> { };
+    Consumer<OrderId> beforeLock = id -> { };
 
     @Override
     public Optional<Order> findByIdAndTenant(OrderId id, String tenantId) {
@@ -41,6 +45,19 @@ class InMemoryOrderRepository implements OrderRepository {
     @Override
     public Optional<PlacedOrder> findPlaced(String customerId, UUID idempotencyKey) {
         return Optional.ofNullable(placed.get(new Key(customerId, idempotencyKey)));
+    }
+
+    /** Every order that waits for its payment is due. */
+    @Override
+    public List<OrderId> findPaymentDue(int limit) {
+        return store.values().stream().filter(s -> s.status() == OrderStatus.CREATED).map(Order.Snapshot::id)
+                .limit(limit).toList();
+    }
+
+    @Override
+    public Optional<Order> lockIfPaymentDue(OrderId id) {
+        beforeLock.accept(id);
+        return Optional.ofNullable(store.get(id)).filter(s -> s.status() == OrderStatus.CREATED).map(Order::rehydrate);
     }
 
     @Override
@@ -79,6 +96,6 @@ class InMemoryOrderRepository implements OrderRepository {
     private static Order.Snapshot withVersion(Order.Snapshot s, long version) {
         return new Order.Snapshot(s.id(), s.tenantId(), s.customerId(), s.lines(), s.deliveryFee(), s.discount(),
                 s.total(), s.pickup(), s.deliveryAddress(), s.status(), s.paymentReference(),
-                s.cancellationReason(), s.rejectionReason(), s.createdAt(), s.updatedAt(), version);
+                s.cancellationReason(), s.rejectionReason(), s.paymentDueAt(), s.createdAt(), s.updatedAt(), version);
     }
 }

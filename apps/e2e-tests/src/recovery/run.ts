@@ -13,7 +13,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
-import { acceptedOrder, call, createdOrder, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
+import { acceptedOrder, call, createdOrder, fillStock, orderOf, PRODUCTS, sleep, type Tokens } from '../lib/gateway-orders.js';
 import { listOrdersSince, required, signIn, tenantOf } from '../lib/gateway-session.js';
 import type { GeoPoint } from '../lib/geo.js';
 import { isReplaced, kubectl, listPods } from '../lib/kube.js';
@@ -39,7 +39,8 @@ interface ListedOrder {
   dropoff: GeoPoint;
 }
 
-const newOrderIn = (tenantId: string) => (index: number) => orderOf(tenantId, dropOffOf(area, index));
+/** In turns: at 5 orders/s, one product could run out of units. */
+const newOrderIn = (tenantId: string) => (index: number) => orderOf(tenantId, dropOffOf(area, index), PRODUCTS[index % PRODUCTS.length]);
 
 /** The orders that the traffic reads, and one that courier-sim delivered, for the route. */
 async function prepare({ customer, owner }: Tokens, newOrder: (index: number) => unknown) {
@@ -89,6 +90,7 @@ async function main(): Promise<number> {
   const customerToken = await signIn(required('PROD_LOAD_CUSTOMER_USERNAME'), required('PROD_LOAD_CUSTOMER_PASSWORD'));
   const owner = await signIn(required('PROD_LOAD_OWNER_USERNAME'), required('PROD_LOAD_OWNER_PASSWORD'));
   const newOrder = newOrderIn(tenantOf(owner));
+  await fillStock(owner);
   const { pool, trackedOrder, createdAt } = await prepare({ customer: customerToken, owner }, newOrder);
   const traffic = new Traffic({
     baseUrl,

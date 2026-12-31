@@ -1,12 +1,12 @@
-import { asStore, cancelButton, findInOrders, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder } from './customer';
+import { advance, cancelButton, findInOrders, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder } from './customer';
 import { expect, test } from './fixtures';
 
 test('the store confirms the payment and accepts, and the screen changes by itself', async ({ page }) => {
   const id = await placeOrder(page);
   await expect(cancelButton(page)).toBeVisible();
-  await asStore(id, 'pay');
+  await advance(id, 'pay');
   await expect(page.getByRole('heading', { name: 'Esperando que la tienda acepte' })).toBeVisible(NEXT_READ);
-  await asStore(id, 'accept');
+  await advance(id, 'accept');
   await expect(page.getByText('La tienda está preparando tu pedido')).toBeVisible(NEXT_READ);
   await expect(page.getByText('Preparando', { exact: true })).toBeVisible();
   await expect(cancelButton(page)).toHaveCount(0);
@@ -29,14 +29,14 @@ test('a customer cancels an order and finds it in "Anteriores"', async ({ page }
 
 test('the store rejects, and the customer reads the reason', async ({ page }) => {
   const id = await placeOrder(page);
-  await asStore(id, 'pay', ['reject', 'Se nos acabó la harina']);
+  await advance(id, 'pay', ['reject', 'Se nos acabó la harina']);
   await expect(page.getByText('La tienda rechazó tu pedido: Se nos acabó la harina')).toBeVisible(NEXT_READ);
   await expect(page.getByText('Rechazado', { exact: true }).first()).toBeVisible();
 });
 
 test('the store accepts while the cancel dialog is open: 409 with its message', async ({ page }) => {
   const id = await placeOrder(page);
-  await asStore(id, 'pay');
+  await advance(id, 'pay');
   await expect(page.getByRole('heading', { name: 'Esperando que la tienda acepte' })).toBeVisible(NEXT_READ);
   await cancelButton(page).click();
   const dialog = page.getByRole('dialog', { name: '¿Cancelar tu pedido?' });
@@ -48,7 +48,7 @@ test('the store accepts while the cancel dialog is open: 409 with its message', 
     await refused;
     await route.continue().catch(() => undefined);
   });
-  await asStore(id, 'accept');
+  await advance(id, 'accept');
   const answer = page.waitForResponse((response) => response.url().endsWith('/cancellation'));
   await dialog.getByRole('button', { name: 'Cancelar pedido' }).click();
   expect((await answer).status()).toBe(409);

@@ -6,8 +6,8 @@ order until it is paid. Java 21, Spring Boot 3.5, hexagonal architecture, Postgr
 
 With many orders at once for the same product, it never sets aside more than there is.
 
-When an order is cancelled or rejected, it gives its units back by itself, from the events of the order. Nobody reserves
-or confirms when buying yet: `order-command-service` does in the second part of BM-62.
+When an order is cancelled or rejected, it gives its units back by itself, from the events of the order. `order-command-service`
+reserves when it creates an order, and confirms when `payment-service` charges it.
 
 ## Architecture (hexagonal)
 
@@ -140,7 +140,7 @@ It consumes `order-events` with the group `inventory-service-orders`, from the b
 | `inventory_operations_total{operation, result}` | gRPC calls by result (`reserved`, `insufficient_stock`, `unavailable`...) |
 | `inventory_operation_seconds{operation}` | Time until the answer |
 | `inventory_reservations_expired_total` | Reservations closed because their time was over |
-| `inventory_order_events_skipped_total{reason}` | Order events that were lost: `undeserializable` or `invalid` |
+| `inventory_order_events_skipped_total{topic,reason}` | Order events that were lost: `undeserializable` or `invalid` |
 | `outbox_*` | The ones of `libs/java/outbox` |
 
 **Any increase of `inventory_order_events_skipped_total` needs a person.** The `WARN` has the topic, the partition and the

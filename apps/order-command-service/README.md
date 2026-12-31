@@ -1,6 +1,7 @@
 # order-command-service
 
-Write side of the **Core Order** bounded context (CQRS): checkout and the order state machine.
+Write side of the **Core Order** bounded context (CQRS): checkout, the order state machine, and the purchase: it sets the
+stock aside in `inventory-service`, and sells it when `payment-service` charges the order.
 The prices of an order come from `catalog-service`, never from the client.
 Every change stores the order and its domain event in the same PostgreSQL transaction
 (**transactional outbox**); a relay publishes the events to Kafka as Avro records registered in
@@ -10,7 +11,7 @@ of the path comes here (ADR-010).
 
 - Java 21, Spring Boot 3.5.16, Maven Wrapper 3.9.16 (`mvnw` at the repository root)
 - PostgreSQL 16, schema `order_write` (role `svc_order_cmd`, created by `infra/sql/bm-schemas.sql`)
-- Kafka 4.3 (produces `order-events`, `order-ready-topic`; consumes `tenant-events`, `fleet-events`), Avro with Apicurio
+- Kafka 4.3 (produces `order-events`, `order-ready-topic`; consumes `tenant-events`, `fleet-events`, `payment-events`), Avro with Apicurio
   Registry 3.3 (Confluent-compatible API)
 
 ## Architecture (hexagonal)
@@ -19,14 +20,16 @@ of the path comes here (ADR-010).
 ec.barriomarket.order
 ├── domain        Order aggregate, OrderStatus state machine, Money, events, OrderPricingPolicy (plain Java)
 ├── ports
-│   ├── in        CreateOrder, ConfirmPayment, AcceptOrder, MarkOrderReady, CancelOrder, RecordTripProgress use cases
-│   └── out       OrderRepository, DomainEventPublisher, StoreCatalog, TripCanceller, UnitOfWork
+│   ├── in        CreateOrder, SettlePayment, ExpireOrders, AcceptOrder, MarkOrderReady, CancelOrder, RecordTripProgress use cases
+│   └── out       OrderRepository, DomainEventPublisher, StoreCatalog, StockReservations, TripCanceller, UnitOfWork
 ├── application   One service per use case (no Spring annotations)
 └── adapters
     ├── in/rest           OrderController, DTOs, RFC 9457 problem details, request context (RBAC and correlation id from libs/java/web-identity)
+    ├── in/messaging      Listeners of tenant-events, fleet-events and payment-events
+    ├── in/scheduling     ExpireOrdersJob
     ├── out/persistence   JPA entities with @Version, OrderRepositoryAdapter
     ├── out/messaging     Outbox writes (Avro JSON payload), topic routing; relay, cleanup and metrics from libs/java/outbox
-    ├── out/grpc          GrpcStoreCatalog (catalog-service) and GrpcTripCanceller (fleet-dispatch-engine), over UnaryCaller: deadline, retry and correlation
+    ├── out/grpc          GrpcStoreCatalog (catalog-service), GrpcStockReservations (inventory-service) and GrpcTripCanceller (fleet-dispatch-engine), over UnaryCaller: deadline, retry and correlation
     └── config            Bean wiring and the transactional decorators (TransactionTemplate)
 ```
 
@@ -41,6 +44,7 @@ CREATED -> PAID -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP -> ASSIGNED -> IN_T
    any status before IN_TRANSIT -> CANCELLED        PAID -> REJECTED
 ```
 
+PAID only comes from the payment of the customer (see [Payment and expiry](#payment-and-expiry)).
 READY_FOR_PICKUP is only reachable from ACCEPTED or PREPARING.
 
 ASSIGNED, IN_TRANSIT and DELIVERED follow the trip of `fleet-dispatch-engine` (see
@@ -84,14 +88,13 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 | Method and path | Effect | Event |
 |---|---|---|
 | `POST /api/v1/orders` | Place an order → `201` + `Location`. `tenantId` in the body is the store, the one of `GET /api/v1/stores`. See [Placing an order](#placing-an-order) | `OrderCreated` → `order-events` |
-| `POST /api/v1/orders/{id}/payment-confirmation` | CREATED → PAID → `204` | `OrderPaid` → `order-events` |
 | `POST /api/v1/orders/{id}/acceptance` | PAID → ACCEPTED → `204` | `OrderAccepted` → `order-events` |
 | `POST /api/v1/orders/{id}/rejection` | PAID → REJECTED → `204`. Body `{"reason": "…"}`, required, at most 500 characters | `OrderRejected` → `order-events` |
 | `POST /api/v1/orders/{id}/ready` | ACCEPTED/PREPARING → READY_FOR_PICKUP → `204` | `OrderReadyForPickup` → `order-ready-topic` |
 | `POST /api/v1/orders/{id}/cancellation` | → CANCELLED → `204`. Customer: own order in CREATED/PAID; owner: any order before IN_TRANSIT. `503` if the trip could not be cancelled (see [Cancelling an order with a trip](#cancelling-an-order-with-a-trip)) | `OrderCancelled` → `order-events` |
 
-- **Interim endpoint:** `payment-confirmation` stands in for the `PaymentCaptured` event until
-  `payment-service` publishes it. A Kafka listener will then call the same use case.
+- **PAID has no endpoint.** An order gets there with the `PaymentCaptured` event of `payment-service`: see
+  [Payment and expiry](#payment-and-expiry).
 - **Identity headers** (ADR-014): Kong validates the Cognito access token and sets them from its
   claims, replacing any value sent by the client. Only `RequestContextResolver` reads them.
 
@@ -111,7 +114,6 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   | Endpoint | Allowed groups |
   |---|---|
   | `POST /api/v1/orders` | `CUSTOMER` |
-  | `POST /{id}/payment-confirmation` (interim) | `TENANT_OWNER` |
   | `POST /{id}/acceptance`, `POST /{id}/rejection`, `POST /{id}/ready` | `TENANT_OWNER`, `TENANT_STAFF` |
   | `POST /{id}/cancellation` | `CUSTOMER`, `TENANT_OWNER` |
 
@@ -155,8 +157,13 @@ The rules are in [ADR-017](../../docs/adr/ADR-017-flujo-de-compra.md#implementac
 1. In a short transaction, look for an order of the customer with that key: the same content gets the same order, and
    another one a `422`. If there is none, check that the store is not suspended.
 2. Ask the catalog, **without a transaction or a database connection**.
-3. In its own transaction, store the order and its event.
-4. If another request with the key was faster, the unique constraint rejects this one, and step 1 repeats.
+3. Set the units aside in `inventory-service`, also without a transaction. They are kept for 15 minutes.
+4. In its own transaction, store the order and its event, with the end of the reservation as its time to be paid.
+5. If another request with the key was faster, the unique constraint rejects this one, its units are released, and step 1
+   repeats.
+
+The units are released only when it is certain that the order was not stored. If PostgreSQL gives no answer, they stay
+aside until their time is over: the order may still be stored.
 
 | `code` | Status | More |
 |---|---|---|
@@ -164,15 +171,51 @@ The rules are in [ADR-017](../../docs/adr/ADR-017-flujo-de-compra.md#implementac
 | `STORE_NOT_FOUND` | `404` | |
 | `STORE_CLOSED` | `409` | `opensAt`, if the store opens again |
 | `PRODUCTS_UNAVAILABLE` | `409` | `unknownProducts` and `soldOutProducts` |
+| `INSUFFICIENT_STOCK` | `409` | `shortages`: `productId`, `requested` and `available` of each product that falls short |
 | `STORE_SUSPENDED` | `409` | See [Suspended tenants](#suspended-tenants) |
 | `IDEMPOTENCY_KEY_REUSED` | `422` | |
 | `CATALOG_UNAVAILABLE` | `503` | `Retry-After: 2` |
+| `INVENTORY_UNAVAILABLE` | `503` | `Retry-After: 2` |
+| None | `503` | It is not known whether the order was created. The same key gives it, or creates it |
 
 - **A rejection stores nothing**, so it does not use up the key.
 - **The key and a hash of the content are columns of `orders`**, unique for each customer and null in the orders from
   before BM-58. The order of the lines does not change the hash.
-- **Client:** 3 s of deadline per attempt and one retry. `catalog-service` can take 2.5 s when Strapi is slow and Redis
-  does not answer. The catalog is not part of the readiness.
+- **Time:** every request is answered in 13.2 s at most (`RequestDeadline` cuts it at 12.5 s), whatever fails. Each step
+  has a mark: 3 s for the key, 6 s for the catalog, 9 s for the stock and 12 s to store. The measures are in
+  [ADR-017](../../docs/adr/ADR-017-flujo-de-compra.md#implementación-bm-62-segunda-parte).
+- **Clients:** 3 s of deadline per attempt and one retry, if there is time. `catalog-service` can take 2.5 s when Strapi is slow and Redis
+  does not answer. Neither the catalog nor the inventory is part of the readiness.
+
+## Payment and expiry
+
+The complete flow, with every crossing and crash, is in
+[ADR-017](../../docs/adr/ADR-017-flujo-de-compra.md#implementación-bm-62-segunda-parte).
+
+**Payment.** `PaymentEventsListener` reads `payment-events` (group `order-command-service-payments`). With a
+`PaymentCaptured`, `SettlePaymentService`:
+
+1. Reads the order. If it is not CREATED, the event is repeated or late: nothing changes, and `payment-service` gives
+   back the money of a closed order by itself.
+2. Calls `ConfirmStock`, without a transaction.
+3. `CONFIRMED`: the order is PAID, with the `paymentId` as its reference. `EXPIRED`, `RELEASED` or `NOT_FOUND`: it is
+   cancelled with `RESERVATION_LOST`, and `OrderCancelled` starts the refund.
+
+Without an answer from `inventory-service`, the event is repeated until there is one, and the next ones of its partition
+wait.
+
+**Expiry.** Every 5 s, `ExpireOrdersJob` cancels the CREATED orders whose time is over, with `PAYMENT_EXPIRED`. It uses
+the clock of PostgreSQL and `FOR UPDATE SKIP LOCKED`, so the replicas share the work.
+
+This service never releases units when it cancels or rejects: `inventory-service` does it with the event.
+
+| Metric | What it counts |
+|---|---|
+| `order_expired_total` | Orders cancelled because nobody paid them in time |
+| `order_consumed_events_skipped_total{topic,reason}` | Events that were lost: `undeserializable` or `invalid` |
+
+**Any increase of `order_consumed_events_skipped_total` needs a person.** With `payment-events`, an order may have been paid and does
+not know it: it is cancelled, and refunded, when its time is over.
 
 ## Events
 
@@ -320,6 +363,7 @@ docker compose -f deploy/compose/docker-compose.yml logs order-command-service f
 | `SCHEMA_REGISTRY_URL` | `http://localhost:8085/apis/ccompat/v7` | Apicurio Confluent-compatible API |
 | `FLEET_GRPC_TARGET` | `dns:///localhost:9090` | `DispatchService` of `fleet-dispatch-engine` |
 | `CATALOG_GRPC_TARGET` | `dns:///localhost:9091` | `CatalogService` of `catalog-service` |
+| `INVENTORY_GRPC_TARGET` | `dns:///localhost:9092` | `InventoryService` of `inventory-service` |
 | `SPRING_PROFILES_ACTIVE` | — | `local` (Compose, `sslmode=disable`, text logs) or `academy` (RDS, `sslmode=require`, JSON logs) |
 
 - **Probes:** `/actuator/health/liveness` and `/actuator/health/readiness`. Readiness includes the
@@ -343,13 +387,17 @@ docker compose -f deploy/compose/docker-compose.yml --profile infra --profile ap
 # Option 2: the service from source (port 8080)
 .\mvnw.cmd -pl :order-command-service spring-boot:run "-Dspring-boot.run.profiles=local"
 
-# Place an order and move it to READY_FOR_PICKUP
+# Place an order, pay it with a test card and move it to READY_FOR_PICKUP. It needs inventory-service and payment-service
 # Without Kong the identity headers go directly: the customer creates, the owner moves the order
 $customer = @{ 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER'; 'Idempotency-Key' = [guid]::NewGuid().ToString() }
 $owner = @{ 'X-Tenant-Id' = '0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90'; 'X-User-Id' = 'owner-1'; 'X-User-Groups' = 'TENANT_OWNER' }
 $body = '{"tenantId":"0d7c5a2e-3f41-4b8e-9c6d-5e2f1a7b3c90","lines":[{"productId":"SKU-PAN-YUCA","quantity":2}],"deliveryAddress":{"street":"Av. Amazonas N24-03","reference":"Lobby","lat":-0.1807,"lon":-78.4678}}'
 $order = Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/orders -Headers $customer -ContentType 'application/json' -Body $body
-foreach ($step in 'payment-confirmation', 'acceptance', 'ready') {
+Start-Sleep 3   # payment-service learns of the order with its event
+$payment = @{ orderId = $order.orderId; card = @{ number = '4242424242424242'; cvc = '123'; expiry = '12/40' } } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8090/api/v1/payments -Headers @{ 'X-User-Id' = 'customer-1'; 'X-User-Groups' = 'CUSTOMER' } -ContentType 'application/json' -Body $payment
+Start-Sleep 3   # and the order learns of the payment
+foreach ($step in 'acceptance', 'ready') {
   Invoke-RestMethod -Method Post -Uri "http://localhost:8081/api/v1/orders/$($order.orderId)/$step" -Headers $owner
 }
 

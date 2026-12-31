@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * (d) REST create -> payment-confirmation -> acceptance -> ready ends with the event in Kafka, with the
+ * (d) REST create -> payment -> acceptance -> ready ends with the event in Kafka, with the
  * identity headers that Kong sets from the access token: RBAC (403) and tenant isolation (404).
  * Cancellation has its own test: ownership (404) and status (409) for customers and the owner.
  * So does rejection: a paid order only, and never together with an acceptance.
@@ -77,7 +77,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
         assertThat(location).hasToString("http://localhost:" + port + "/api/v1/orders/" + orderId);
 
         // RBAC: the customer may not accept the order (403 problem detail, nothing changes)
-        ResponseEntity<Map> forbidden = client.post().uri("/{id}/payment-confirmation", orderId)
+        ResponseEntity<Map> forbidden = client.post().uri("/{id}/acceptance", orderId)
                 .headers(h -> {
                     h.set("X-User-Id", CUSTOMER);
                     h.set("X-User-Groups", "CUSTOMER");
@@ -87,8 +87,9 @@ class OrderFlowIT extends AbstractIntegrationTest {
         assertThat(forbidden.getHeaders().getContentType()).hasToString("application/problem+json");
         assertThat(forbidden.getBody()).containsEntry("title", "Forbidden");
 
-        assertThat(post(client, orderId, "payment-confirmation", "{\"paymentReference\": \"PAY-REST\"}"))
-                .isEqualTo(HttpStatus.NO_CONTENT);
+        // It waits for the payment of the customer
+        assertThat(post(client, orderId, "acceptance", null)).isEqualTo(HttpStatus.CONFLICT);
+        pay(UUID.fromString(orderId), TENANT);
         assertThat(post(client, orderId, "acceptance", null)).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(post(client, orderId, "ready", null)).isEqualTo(HttpStatus.NO_CONTENT);
 
@@ -134,7 +135,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
         assertStored(orderOfB, "CREATED", 0, 0);
 
         // (c) Once accepted, A still gets 404 (ownership before status) and B gets 409
-        assertThat(post(owner, orderOfB, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+        pay(UUID.fromString(orderOfB), TENANT);
         assertThat(post(owner, orderOfB, "acceptance", null)).isEqualTo(HttpStatus.NO_CONTENT);
         ResponseEntity<String> acceptedNotMine = cancel(customerA, orderOfB);
         assertThat(acceptedNotMine.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -158,7 +159,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
 
         // Not paid yet
         assertThat(post(staff, orderId, "rejection", body)).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(post(owner, orderId, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+        pay(UUID.fromString(orderId), TENANT);
 
         // Another tenant does not see the order, and a customer may not reject it
         assertThat(staff.post().uri("/{id}/rejection", orderId)
@@ -200,7 +201,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             for (int i = 0; i < 10; i++) {
                 String orderId = createOrder();
-                assertThat(post(owner, orderId, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+                pay(UUID.fromString(orderId), TENANT);
                 CyclicBarrier start = new CyclicBarrier(2);
                 Future<HttpStatus> acceptance = pool.submit(() -> {
                     start.await();
@@ -236,8 +237,8 @@ class OrderFlowIT extends AbstractIntegrationTest {
 
         // The owner of one store does nothing with the order of the other
         RestClient owner = clientAs(OWNER, "TENANT_OWNER");
-        for (String action : new String[] {"payment-confirmation", "acceptance", "ready"}) {
-            assertThat(post(owner, there, action, null)).as(action).isEqualTo(HttpStatus.NOT_FOUND);
+        for (String action : new String[] {"acceptance", "rejection", "ready"}) {
+            assertThat(post(owner, there, action, "{\"reason\": \"Not mine\"}")).as(action).isEqualTo(HttpStatus.NOT_FOUND);
         }
         assertThat(cancel(owner, there).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 
@@ -255,7 +256,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
         accept(acceptedElsewhere, OTHER_TENANT);
         accept(acceptedHere, TENANT);
 
-        assertThat(post(both, elsewhere, "payment-confirmation", null)).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(post(both, elsewhere, "acceptance", null)).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(cancel(both, elsewhere).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(cancel(both, acceptedElsewhere).getStatusCode()).as("a customer there").isEqualTo(HttpStatus.CONFLICT);
         assertThat(cancel(both, acceptedHere).getStatusCode()).as("the merchant here").isEqualTo(HttpStatus.NO_CONTENT);
@@ -282,7 +283,7 @@ class OrderFlowIT extends AbstractIntegrationTest {
 
     private void accept(String orderId, String tenant) {
         RestClient owner = clientAs("owner-" + tenant, "TENANT_OWNER", tenant);
-        assertThat(post(owner, orderId, "payment-confirmation", null)).isEqualTo(HttpStatus.NO_CONTENT);
+        pay(UUID.fromString(orderId), tenant);
         assertThat(post(owner, orderId, "acceptance", null)).isEqualTo(HttpStatus.NO_CONTENT);
     }
 

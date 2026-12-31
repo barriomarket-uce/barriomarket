@@ -96,6 +96,8 @@ public final class CancelOrderService implements CancelOrderUseCase {
                         repository.findByIdAndTenant(command.orderId(), merchant.tenantId());
                 case Canceller.Customer customer ->
                         repository.findByIdAndCustomer(command.orderId(), customer.customerId());
+                case Canceller.Platform ignored ->
+                        throw new IllegalArgumentException("The platform does not use this command");
             };
             if (order.isPresent()) {
                 return new Found(order.get(), canceller);

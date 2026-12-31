@@ -26,7 +26,8 @@
       "{workspaceRoot}/.mvn/wrapper/maven-wrapper.properties",
       "{workspaceRoot}/libs/contracts/avro/order/**/*",
       "{workspaceRoot}/libs/contracts/avro/fleet/**/*",
-      "{workspaceRoot}/libs/contracts/avro/tenant/**/*"
+      "{workspaceRoot}/libs/contracts/avro/tenant/**/*",
+      "{workspaceRoot}/libs/contracts/avro/payment/**/*"
     ],
     "protoContracts": ["{workspaceRoot}/libs/contracts/proto/**/*"],
     "goShared": [

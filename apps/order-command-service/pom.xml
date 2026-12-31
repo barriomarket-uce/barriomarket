@@ -19,6 +19,7 @@
     <avro.schema.dir>${project.basedir}/../../libs/contracts/avro/order</avro.schema.dir>
     <avro.tenant.schema.dir>${project.basedir}/../../libs/contracts/avro/tenant</avro.tenant.schema.dir>
     <avro.fleet.schema.dir>${project.basedir}/../../libs/contracts/avro/fleet</avro.fleet.schema.dir>
+    <avro.payment.schema.dir>${project.basedir}/../../libs/contracts/avro/payment</avro.payment.schema.dir>
     <proto.dir>${project.basedir}/../../libs/contracts/proto</proto.dir>
   </properties>
 
@@ -186,6 +187,20 @@
             </goals>
             <configuration>
               <sourceDirectory>${avro.fleet.schema.dir}</sourceDirectory>
+              <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
+              <stringType>String</stringType>
+              <fieldVisibility>PRIVATE</fieldVisibility>
+            </configuration>
+          </execution>
+          <!-- Payment events consumed from payment-events (published by payment-service) -->
+          <execution>
+            <id>generate-payment-events</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>schema</goal>
+            </goals>
+            <configuration>
+              <sourceDirectory>${avro.payment.schema.dir}</sourceDirectory>
               <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
               <stringType>String</stringType>
               <fieldVisibility>PRIVATE</fieldVisibility>

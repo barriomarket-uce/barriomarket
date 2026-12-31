@@ -26,7 +26,7 @@ interface ReasonDialogProps {
   onClose: () => void;
 }
 
-/** MER-04, to reject and to cancel. It promises no refund and changes no stock: neither service exists. */
+/** MER-04, to reject and to cancel. It does not mention the refund and the stock, which the services give back by themselves. */
 export function ReasonDialog({ action, asked, onClose }: ReasonDialogProps) {
   const { actions, board, seen } = useMerchant();
   useObservable(board);

@@ -25,6 +25,9 @@ class ArchitectureTest {
     /** Fleet events consumed from fleet-events (classes generated from libs/contracts/avro/fleet). */
     private static final String FLEET_AVRO_EVENTS = "ec.barriomarket.fleet.events.v1..";
 
+    /** Payment events consumed from payment-events (classes generated from libs/contracts/avro/payment). */
+    private static final String PAYMENT_AVRO_EVENTS = "ec.barriomarket.payment.events.v1..";
+
     /** Messages and stubs generated from libs/contracts/proto. */
     private static final String GRPC_CONTRACTS = "ec.barriomarket.contracts..";
 
@@ -43,8 +46,8 @@ class ArchitectureTest {
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "jakarta..", "org.hibernate..", "org.apache.kafka..",
                         "org.apache.avro..", "io.confluent..", "ec.barriomarket.shared..", PORTS, APPLICATION, ADAPTERS,
-                        AVRO_EVENTS, TENANT_AVRO_EVENTS, FLEET_AVRO_EVENTS, "io.grpc..", "com.google.protobuf..",
-                        GRPC_CONTRACTS)
+                        AVRO_EVENTS, TENANT_AVRO_EVENTS, FLEET_AVRO_EVENTS, PAYMENT_AVRO_EVENTS, "io.grpc..",
+                        "com.google.protobuf..", GRPC_CONTRACTS)
                 .check(classes);
     }
 

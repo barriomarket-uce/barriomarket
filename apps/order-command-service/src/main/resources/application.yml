@@ -7,14 +7,17 @@ spring:
   application:
     name: order-command-service
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-command-service
+    # socketTimeout frees the connections of a database that stops answering
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-command-service&connectTimeout=2&socketTimeout=10
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     hikari:
       # 13 services share one db.t4g.micro (about 80 connections in total)
       maximum-pool-size: 5
       minimum-idle: 1
-      connection-timeout: 5000
+      # Part of the time of a new order (order.creation)
+      connection-timeout: 1000
+      validation-timeout: 500
   jpa:
     open-in-view: false
     hibernate:
@@ -47,8 +50,8 @@ spring:
         # The registry is empty when a cluster, or a new Kafka, starts
         auto.register.schemas: true
         avro.use.logical.type.converters: true
-    # Consumers: TenantEventsListener (tenant-events) and FleetEventsListener (fleet-events), each with
-    # its own group. Undeserializable records reach the error handler as DeserializationException
+    # Consumers: TenantEventsListener (tenant-events), FleetEventsListener (fleet-events) and
+    # PaymentEventsListener (payment-events), each with its own group. Undeserializable records reach the error handler as DeserializationException
     # instead of failing the poll loop.
     consumer:
       # First deployment of a group: read every event already published
@@ -65,7 +68,8 @@ spring:
   task:
     scheduling:
       pool:
-        size: 2
+        # Outbox relay, outbox cleanup and expiration of the orders
+        size: 3
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
@@ -108,6 +112,32 @@ catalog:
     # Of each attempt; there are two at most. catalog-service may need 2.5 s: 2 s of a slow Strapi, when it has no
     # copy, and 250 ms for each of two commands of Redis
     deadline: 3s
+
+# gRPC client of inventory-service (stock of the orders). Not part of the readiness either: without it the new orders
+# answer 503 and the payments wait
+inventory:
+  grpc:
+    target: ${INVENTORY_GRPC_TARGET:dns:///localhost:9092}
+    # Of each attempt; there are two at most. inventory-service answers in 2.5 s
+    deadline: 3s
+
+order:
+  # Whole seconds. Cancels a statement that waits for a lock
+  transaction-timeout: 2s
+  # A new order, counted from the arrival of its request. Kong can add 1.8 s to connect (ADR-010): 14.3 s in all, and
+  # the web waits 15. Reading the key takes 3 s at most (1 s for a connection and the transaction)
+  creation:
+    catalog-by: 6s
+    reservation-by: 9s
+    # Storing the order takes 3 s at most, like reading the key. Then the answer is that nobody knows
+    timeout: 12500ms
+    # Like the threads of the server
+    max-concurrent: 200
+  # Cancels the orders that nobody paid before the end of their reservation (15 minutes, inventory-service)
+  expiration:
+    enabled: true
+    fixed-delay-ms: 5000
+    max-per-pass: 500
 
 outbox:
   relay:
