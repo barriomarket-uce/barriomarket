@@ -174,6 +174,8 @@ test.each([
   [503, 'INVENTORY_UNAVAILABLE', {}, 'No pudimos confirmar si hay unidades. Tu pedido no se creó y tu carrito sigue aquí. Vuelve a intentar en unos segundos.'],
   [503, undefined, {}, 'No sabemos si tu pedido llegó. Puedes volver a intentar: no se creará dos veces.'],
 ])('a %i %s at the checkout keeps the cart and explains', async (status, code, more, message) => {
+  // The day before the store opens again
+  vi.useFakeTimers({ now: new Date('2026-12-30T15:00:00Z'), toFake: ['Date'] });
   fillCart(['SKU-CAFE', 1]);
   answerCheckout(() => {
     throw new HttpError(status, undefined, undefined, { code, ...more });
