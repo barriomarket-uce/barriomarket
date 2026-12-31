@@ -1,20 +1,25 @@
 package ec.barriomarket.payment.it;
 
 import ec.barriomarket.payment.domain.model.OrderState;
+import ec.barriomarket.payment.domain.model.PaymentId;
 import ec.barriomarket.payment.it.HookedGateway.Step;
 import ec.barriomarket.payment.it.Instance.Answer;
 import ec.barriomarket.payment.ports.in.TrackOrderUseCase;
+import ec.barriomarket.payment.ports.out.GatewayUnavailableException;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -199,23 +204,75 @@ class PaymentRacesIT extends AbstractIntegrationTest {
         assertThat(events(order)).containsExactly("PaymentCaptured");
     }
 
-    /** Every replica looks for pending payments: each one is taken once. */
+    /**
+     * Every replica looks for pending payments: each one is refunded once, whichever takes it, and none is left. In a
+     * loaded computer a refund can run out of time, and then it is not due again until some seconds later.
+     */
     @Test
     void twoResolversShareTheWork() throws Exception {
+        List<TestOrder> orders = paidAndCancelled(20);
+        double before = refunds();
+        resolveUntilNothingIsPending();
+        assertRefundedOnce(orders, before);
+    }
+
+    /** The first time, the gateway does not answer for most of them: before the refund, or once it is done. */
+    @Test
+    void theRefundsThatFailAreRepeatedAndNoneIsDoneTwice() throws Exception {
+        List<TestOrder> orders = paidAndCancelled(20);
+        Set<PaymentId> failed = ConcurrentHashMap.newKeySet();
+        for (Instance instance : List.of(first, second)) {
+            instance.gateway().on(Step.BEFORE_REFUND, key -> failTheFirstTime(failed, key, 8));
+            instance.gateway().on(Step.AFTER_REFUND, key -> failTheFirstTime(failed, key, 15));
+        }
+        double before = refunds();
+        resolveUntilNothingIsPending();
+        assertThat(failed).hasSize(15);
+        assertRefundedOnce(orders, before);
+    }
+
+    private static synchronized void failTheFirstTime(Set<PaymentId> failed, PaymentId key, int limit) {
+        if (failed.size() < limit && failed.add(key)) {
+            throw new GatewayUnavailableException("The gateway did not answer in time");
+        }
+    }
+
+    private List<TestOrder> paidAndCancelled(int count) {
         List<TestOrder> orders = new ArrayList<>();
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < count; i++) {
             TestOrder order = newOrder();
-            first.pay(order, Instance.APPROVED);
+            assertThat(first.pay(order, Instance.APPROVED).summary()).isEqualTo("201 PAYMENT_APPROVED");
             track(order.now(OrderState.CANCELLED));
             orders.add(order);
         }
-        double before = first.counter("payment.refunds") + second.counter("payment.refunds");
-        atOnce(List.of(() -> drain(first), () -> drain(second), () -> drain(first), () -> drain(second)));
-        assertThat(first.counter("payment.refunds") + second.counter("payment.refunds") - before).isEqualTo(20);
+        return orders;
+    }
+
+    private double refunds() {
+        return first.counter("payment.refunds") + second.counter("payment.refunds");
+    }
+
+    private void assertRefundedOnce(List<TestOrder> orders, double before) {
+        assertThat(refunds() - before).isEqualTo(orders.size());
         for (TestOrder order : orders) {
+            assertThat(statuses(order)).containsExactly("REFUNDED");
             assertThat(gatewayRecords(order)).containsExactly("APPROVED refunded");
             assertThat(events(order)).containsExactly("PaymentCaptured", "PaymentRefunded");
         }
+    }
+
+    /** Four resolvers at once, pass after pass like the job, until every payment has its final state. */
+    private void resolveUntilNothingIsPending() throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        long pending;
+        do {
+            atOnce(List.of(() -> drain(first), () -> drain(second), () -> drain(first), () -> drain(second)));
+            pending = db.sql("SELECT count(*) FROM payments WHERE next_check_at IS NOT NULL").query(Long.class).single();
+            if (pending > 0) {
+                Thread.sleep(200);
+            }
+        } while (pending > 0 && System.nanoTime() < deadline);
+        assertThat(pending).as("payments without a final state").isZero();
     }
 
     private static boolean drain(Instance instance) {
