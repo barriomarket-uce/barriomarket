@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -59,8 +60,10 @@ class OrderApplicationServicesTest {
         publisher = new RecordingEventPublisher();
         commandLog = new RecordingCommandLog();
         tenantStatus = new InMemoryTenantStatus();
+        RecordingUnitOfWork creation = new RecordingUnitOfWork();
         create = new CreateOrderService(repository, publisher, commandLog, new OrderPricingPolicy(), tenantStatus,
-                (tenant, skus) -> Optional.of(OrderFixtures.offer()), new RecordingUnitOfWork(), clock);
+                (tenant, skus, limit) -> Optional.of(OrderFixtures.offer()), new RecordingStock(creation), creation,
+                new CreationTimes(Duration.ofSeconds(6), Duration.ofSeconds(9)), clock);
         pay = new ConfirmPaymentService(repository, publisher, commandLog, clock);
         accept = new AcceptOrderService(repository, publisher, commandLog, clock);
         reject = new RejectOrderService(repository, publisher, commandLog, clock);

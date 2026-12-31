@@ -5,6 +5,7 @@ import ec.barriomarket.order.application.AcceptOrderService;
 import ec.barriomarket.order.application.CancelOrderService;
 import ec.barriomarket.order.application.ConfirmPaymentService;
 import ec.barriomarket.order.application.CreateOrderService;
+import ec.barriomarket.order.application.CreationTimes;
 import ec.barriomarket.order.application.MarkOrderReadyService;
 import ec.barriomarket.order.application.RecordTenantStatusService;
 import ec.barriomarket.order.application.RecordTripProgressService;
@@ -21,11 +22,13 @@ import ec.barriomarket.order.ports.in.RejectOrderUseCase;
 import ec.barriomarket.order.ports.out.DomainEventPublisher;
 import ec.barriomarket.order.ports.out.OrderCommandLog;
 import ec.barriomarket.order.ports.out.OrderRepository;
+import ec.barriomarket.order.ports.out.StockReservations;
 import ec.barriomarket.order.ports.out.StoreCatalog;
 import ec.barriomarket.order.ports.out.TenantStatusQuery;
 import ec.barriomarket.order.ports.out.TenantStatusStore;
 import ec.barriomarket.order.ports.out.TripCanceller;
 import ec.barriomarket.order.ports.out.UnitOfWork;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -33,11 +36,12 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 
 /**
  * Wires the framework-free application services and wraps each use case in a transactional
  * decorator: the order and its outbox rows are stored atomically (READ COMMITTED + @Version).
- * The creation and the cancellation are the exceptions: they wait for the catalog and for the dispatch engine, so
+ * The creation and the cancellation are the exceptions: they wait for other services, so
  * they open their own short transactions through {@link UnitOfWork}.
  */
 @Configuration(proxyBeanMethods = false)
@@ -59,19 +63,24 @@ public class BeanConfiguration {
     }
 
     @Bean
-    TransactionTemplate useCaseTransaction(PlatformTransactionManager transactionManager) {
+    TransactionTemplate useCaseTransaction(PlatformTransactionManager transactionManager,
+                                           @Value("${order.transaction-timeout}") Duration timeout) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        template.setTimeout((int) timeout.toSeconds());
         return template;
     }
 
     @Bean
     CreateOrderUseCase createOrderUseCase(OrderRepository repository, DomainEventPublisher publisher,
                                           OrderCommandLog commandLog, OrderPricingPolicy pricing,
-                                          TenantStatusQuery tenantStatus, StoreCatalog catalog, UnitOfWork unitOfWork,
+                                          TenantStatusQuery tenantStatus, StoreCatalog catalog,
+                                          StockReservations stock, UnitOfWork unitOfWork,
+                                          @Value("${order.creation.catalog-by}") Duration catalogBy,
+                                          @Value("${order.creation.reservation-by}") Duration reservationBy,
                                           Clock clock) {
-        return new CreateOrderService(repository, publisher, commandLog, pricing, tenantStatus, catalog, unitOfWork,
-                clock);
+        return new CreateOrderService(repository, publisher, commandLog, pricing, tenantStatus, catalog, stock, unitOfWork,
+                new CreationTimes(catalogBy, reservationBy), clock);
     }
 
     /** One idempotent upsert per event: no surrounding transaction needed. */

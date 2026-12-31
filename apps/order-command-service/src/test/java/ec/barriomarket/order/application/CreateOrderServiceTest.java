@@ -3,7 +3,9 @@ package ec.barriomarket.order.application;
 import ec.barriomarket.order.domain.event.OrderCreated;
 import ec.barriomarket.order.domain.exception.CatalogUnavailableException;
 import ec.barriomarket.order.domain.exception.IdempotencyKeyReusedException;
+import ec.barriomarket.order.domain.exception.InsufficientStockException;
 import ec.barriomarket.order.domain.exception.InvalidOrderException;
+import ec.barriomarket.order.domain.exception.InventoryUnavailableException;
 import ec.barriomarket.order.domain.exception.ProductsUnavailableException;
 import ec.barriomarket.order.domain.exception.StoreClosedException;
 import ec.barriomarket.order.domain.exception.StoreNotFoundException;
@@ -13,16 +15,20 @@ import ec.barriomarket.order.domain.model.Order;
 import ec.barriomarket.order.domain.model.OrderFixtures;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.RequestedLine;
+import ec.barriomarket.order.domain.model.StockReservation;
+import ec.barriomarket.order.domain.model.StockShortage;
 import ec.barriomarket.order.domain.model.StoreOffer;
 import ec.barriomarket.order.domain.model.TenantStatus;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.out.StoreCatalog;
+import ec.barriomarket.order.ports.out.UnknownCommitException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -45,14 +51,17 @@ class CreateOrderServiceTest {
     private final CreateOrderCommand request = OrderFixtures.request(TENANT, CUSTOMER);
     private int catalogCalls;
     /** What the catalog answers; every call checks that no transaction is open. */
-    private StoreCatalog answer = (tenant, skus) -> Optional.of(OrderFixtures.offer());
+    private StoreCatalog answer = (tenant, skus, limit) -> Optional.of(OrderFixtures.offer());
+
+    private final RecordingStock stock = new RecordingStock(unitOfWork);
 
     private final CreateOrderService service = new CreateOrderService(repository, publisher,
-            new RecordingCommandLog(), new OrderPricingPolicy(), tenantStatus, (tenant, skus) -> {
+            new RecordingCommandLog(), new OrderPricingPolicy(), tenantStatus, (tenant, skus, limit) -> {
                 assertThat(unitOfWork.open).as("the catalog is asked outside of any transaction").isFalse();
                 catalogCalls++;
-                return answer.offerOf(tenant, skus);
-            }, unitOfWork, Clock.fixed(NOW, ZoneOffset.UTC));
+                return answer.offerOf(tenant, skus, limit);
+            }, stock, unitOfWork, new CreationTimes(Duration.ofSeconds(6), Duration.ofSeconds(9)),
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static CreateOrderCommand with(CreateOrderCommand c, String customer, List<RequestedLine> lines) {
         return new CreateOrderCommand(c.tenantId(), customer, c.idempotencyKey(), lines, c.deliveryAddress());
@@ -62,6 +71,7 @@ class CreateOrderServiceTest {
         assertThatThrownBy(() -> service.create(command)).isInstanceOf(expected);
         assertThat(repository.size()).isZero();
         assertThat(publisher.events).isEmpty();
+        assertThat(stock.setAside).isEmpty();
     }
 
     @Test
@@ -73,6 +83,7 @@ class CreateOrderServiceTest {
         assertThat(stored.discount()).isEqualTo(Money.ZERO);
         assertThat(stored.total()).as("4 x 1.50 + 2 x 2.25 + 1.00").isEqualTo(Money.of("11.50"));
         assertThat(stored.pickup()).isEqualTo(OrderFixtures.PICKUP);
+        assertThat(stored.paymentDueAt()).as("the end of the reservation").isEqualTo(RecordingStock.ENDS);
         assertThat(unitOfWork.transactions).isEqualTo(2);
         assertThat(publisher.events).hasExactlyElementsOfTypes(OrderCreated.class);
     }
@@ -80,7 +91,7 @@ class CreateOrderServiceTest {
     @Test
     void theSameRequestGetsTheSameOrderWithoutTheCatalogAndEvenIfTheStoreIsSuspended() {
         OrderId first = service.create(request);
-        answer = (tenant, skus) -> {
+        answer = (tenant, skus, limit) -> {
             throw new CatalogUnavailableException(new IllegalStateException("down"));
         };
         tenantStatus.record(TENANT, TenantStatus.SUSPENDED, 1, NOW);
@@ -111,7 +122,7 @@ class CreateOrderServiceTest {
     @Test
     void theLoserOfASimultaneousRequestGetsTheOrderOfTheWinner() {
         OrderId[] winner = new OrderId[1];
-        answer = (tenant, skus) -> {
+        answer = (tenant, skus, limit) -> {
             if (winner[0] == null) {
                 winner[0] = OrderId.newId(); // the inner request finds the catalog ready
                 winner[0] = service.create(request);
@@ -128,7 +139,7 @@ class CreateOrderServiceTest {
     void theLoserWithAnotherContentIsRejected() {
         CreateOrderCommand other = with(request, CUSTOMER, List.of(new RequestedLine("SKU-1", 5)));
         boolean[] stored = new boolean[1];
-        answer = (tenant, skus) -> {
+        answer = (tenant, skus, limit) -> {
             if (!stored[0]) {
                 stored[0] = true;
                 service.create(other);
@@ -143,13 +154,13 @@ class CreateOrderServiceTest {
     @Test
     void aRejectionDoesNotUseUpTheKey() {
         StoreCatalog working = answer;
-        answer = (tenant, skus) -> Optional.empty();
+        answer = (tenant, skus, limit) -> Optional.empty();
         assertNothingStored(request, StoreNotFoundException.class);
-        answer = (tenant, skus) -> Optional.of(new StoreOffer(OrderFixtures.PICKUP, Money.ZERO, false, null, Map.of()));
+        answer = (tenant, skus, limit) -> Optional.of(new StoreOffer(OrderFixtures.PICKUP, Money.ZERO, false, null, Map.of()));
         assertNothingStored(request, StoreClosedException.class);
-        answer = (tenant, skus) -> Optional.of(new StoreOffer(OrderFixtures.PICKUP, Money.ZERO, true, null, Map.of()));
+        answer = (tenant, skus, limit) -> Optional.of(new StoreOffer(OrderFixtures.PICKUP, Money.ZERO, true, null, Map.of()));
         assertNothingStored(request, ProductsUnavailableException.class);
-        answer = (tenant, skus) -> {
+        answer = (tenant, skus, limit) -> {
             throw new CatalogUnavailableException(new IllegalStateException("down"));
         };
         assertNothingStored(request, CatalogUnavailableException.class);
@@ -179,4 +190,104 @@ class CreateOrderServiceTest {
         assertThat(unitOfWork.transactions).isZero();
     }
 
+
+    // ---------------------------------------------------------------- stock
+
+    @Test
+    void theUnitsOfTheOrderAreSetAside() {
+        OrderId id = service.create(request);
+        assertThat(stock.setAside).containsOnly(Map.entry(id, request.lines()));
+        assertThat(stock.released).isEmpty();
+        assertThat(stock.limit).isBetween(Duration.ofSeconds(8), Duration.ofSeconds(9));
+    }
+
+    @Test
+    void withoutUnitsThereIsNoOrderAndTheKeyCanBeUsedAgain() {
+        List<StockShortage> shortages = List.of(new StockShortage("SKU-1", 4, 3));
+        stock.answer = () -> new StockReservation.Insufficient(shortages);
+        assertNothingStored(request, InsufficientStockException.class);
+        assertThat(stock.released).as("nothing was set aside").isEmpty();
+        stock.answer = RecordingStock.RESERVED;
+        assertThat(service.create(request)).isNotNull();
+    }
+
+    /** It has the last units, and stores its order while this one is told that there are none. */
+    @Test
+    void theOtherRequestWithTheSameKeyMayHaveTheLastUnits() {
+        OrderId[] winner = new OrderId[1];
+        stock.answer = () -> {
+            stock.answer = RecordingStock.RESERVED;
+            winner[0] = service.create(request);
+            return new StockReservation.Insufficient(List.of(new StockShortage("SKU-1", 4, 0)));
+        };
+        assertThat(service.create(request)).isEqualTo(winner[0]);
+        assertThat(repository.size()).isEqualTo(1);
+    }
+
+    @Test
+    void withoutAnAnswerOfTheInventoryTheUnitsAreGivenBackInCaseItArrived() {
+        stock.answer = () -> {
+            throw new InventoryUnavailableException(new IllegalStateException("down"));
+        };
+        assertThatThrownBy(() -> service.create(request)).isInstanceOf(InventoryUnavailableException.class);
+        assertThat(stock.released).isEqualTo(stock.asked);
+        assertThat(repository.size()).isZero();
+    }
+
+    @Test
+    void theLoserOfASimultaneousRequestGivesItsUnitsBack() {
+        OrderId[] winner = new OrderId[1];
+        stock.answer = () -> {
+            stock.answer = RecordingStock.RESERVED;
+            winner[0] = service.create(request);
+            return RecordingStock.RESERVED.get();
+        };
+        assertThat(service.create(request)).isEqualTo(winner[0]);
+        assertThat(stock.setAside).containsOnlyKeys(winner[0]);
+    }
+
+    @Test
+    void anOrderThatFailedToBeStoredGivesItsUnitsBack() {
+        IllegalStateException failure = new IllegalStateException("disk full");
+        repository.beforeSave = () -> {
+            throw failure;
+        };
+        assertThatThrownBy(() -> service.create(request)).isSameAs(failure);
+        assertThat(stock.setAside).isEmpty();
+        assertThat(stock.asked).hasSize(1);
+    }
+
+    /** Not finding the order proves nothing: its commit may arrive later. Its reservation decides. */
+    @Test
+    void anUnknownCommitThatIsNotFoundKeepsTheUnits() {
+        unitOfWork.loseTheCommit(2, false);
+        assertThatThrownBy(() -> service.create(request)).isInstanceOf(UnknownCommitException.class);
+        assertThat(stock.setAside).hasSize(1);
+        assertThat(stock.released).isEmpty();
+    }
+
+    @Test
+    void anUnknownCommitThatIsFoundGivesItsOrder() {
+        unitOfWork.loseTheCommit(2, true);
+        OrderId id = service.create(request);
+        assertThat(repository.stored(id)).isNotNull();
+        assertThat(stock.setAside).containsOnlyKeys(id);
+    }
+
+    /** The key belongs to the other order, so this one can never be stored. */
+    @Test
+    void anUnknownCommitWhoseKeyHasAnotherOrderGivesItsUnitsBack() {
+        OrderId[] winner = new OrderId[1];
+        unitOfWork.loseTheCommit(2, false, () -> winner[0] = service.create(request));
+        assertThat(service.create(request)).isEqualTo(winner[0]);
+        assertThat(stock.setAside).containsOnlyKeys(winner[0]);
+    }
+
+    @Test
+    void aKeyThatCannotBeReadAfterAnUnknownCommitKeepsTheUnits() {
+        unitOfWork.loseTheCommit(2, true, () -> unitOfWork.fail = new IllegalStateException("still down"));
+        assertThatThrownBy(() -> service.create(request)).isInstanceOf(UnknownCommitException.class)
+                .satisfies(e -> assertThat(e.getSuppressed()).hasSize(1));
+        assertThat(stock.released).isEmpty();
+    }
 }

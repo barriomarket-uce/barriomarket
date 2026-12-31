@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GrpcStoreCatalogTest {
 
     private static final String TENANT = "tenant-1";
+    private static final Duration LIMIT = Duration.ofSeconds(60);
 
     private final FakeCatalogServer server = new FakeCatalogServer();
     private GrpcStoreCatalog catalog;
@@ -61,7 +62,7 @@ class GrpcStoreCatalogTest {
         server.answer(TENANT, request -> response(request, openStore(TENANT)).toBuilder()
                 .addProducts(product("SKU-3", "Pan de yuca", "0.90", false)).build());
 
-        StoreOffer offer = catalog.offerOf(TENANT, List.of("SKU-1", "SKU-3", "SKU-9")).orElseThrow();
+        StoreOffer offer = catalog.offerOf(TENANT, List.of("SKU-1", "SKU-3", "SKU-9"), LIMIT).orElseThrow();
 
         assertThat(offer.location()).isEqualTo(OrderFixtures.PICKUP);
         assertThat(offer.deliveryFee()).isEqualTo(Money.of("1.50"));
@@ -78,11 +79,11 @@ class GrpcStoreCatalogTest {
     void aClosedStoreMayHaveANextOpening() {
         Instant opensAt = Instant.parse("2026-12-31T12:00:00Z");
         server.answer(TENANT, request -> response(request, closedStore(TENANT, opensAt)));
-        assertThat(catalog.offerOf(TENANT, List.of("SKU-1"))).get()
+        assertThat(catalog.offerOf(TENANT, List.of("SKU-1"), LIMIT)).get()
                 .returns(false, StoreOffer::open).returns(opensAt, StoreOffer::opensAt);
 
         server.answer(TENANT, request -> response(request, closedStore(TENANT, null)));
-        assertThat(catalog.offerOf(TENANT, List.of("SKU-1"))).get().returns(null, StoreOffer::opensAt);
+        assertThat(catalog.offerOf(TENANT, List.of("SKU-1"), LIMIT)).get().returns(null, StoreOffer::opensAt);
     }
 
     @ParameterizedTest
@@ -93,9 +94,9 @@ class GrpcStoreCatalogTest {
         });
 
         if (code == Status.Code.NOT_FOUND) {
-            assertThat(catalog.offerOf(TENANT, List.of("SKU-1"))).isEmpty();
+            assertThat(catalog.offerOf(TENANT, List.of("SKU-1"), LIMIT)).isEmpty();
         } else {
-            assertThatThrownBy(() -> catalog.offerOf(TENANT, List.of("SKU-1")))
+            assertThatThrownBy(() -> catalog.offerOf(TENANT, List.of("SKU-1"), LIMIT))
                     .isInstanceOf(CatalogUnavailableException.class);
         }
         boolean repeated = code == Status.Code.UNAVAILABLE || code == Status.Code.DEADLINE_EXCEEDED;
@@ -123,7 +124,7 @@ class GrpcStoreCatalogTest {
     @MethodSource("invalidAnswers")
     void anAnswerWithoutAPriceOrAPlaceIsNoAnswer(String what, GetStoreProductsResponse answer) {
         server.answer(TENANT, request -> answer);
-        assertThatThrownBy(() -> catalog.offerOf(TENANT, List.of("SKU-1")))
+        assertThatThrownBy(() -> catalog.offerOf(TENANT, List.of("SKU-1"), LIMIT))
                 .isInstanceOf(CatalogUnavailableException.class);
     }
 }

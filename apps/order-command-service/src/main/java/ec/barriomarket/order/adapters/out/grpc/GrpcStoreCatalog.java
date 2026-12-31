@@ -39,12 +39,13 @@ public class GrpcStoreCatalog implements StoreCatalog, AutoCloseable {
     }
 
     @Override
-    public Optional<StoreOffer> offerOf(String tenantId, List<String> skus) {
+    public Optional<StoreOffer> offerOf(String tenantId, List<String> skus, Duration limit) {
         GetStoreProductsRequest request = GetStoreProductsRequest.newBuilder()
                 .setTenantId(tenantId).addAllSkus(skus).build();
         GetStoreProductsResponse response;
         try {
-            response = catalog.call("GetStoreProducts of store " + tenantId, stub -> stub.getStoreProducts(request));
+            response = catalog.call("GetStoreProducts of store " + tenantId, limit,
+                    stub -> stub.getStoreProducts(request));
         } catch (StatusRuntimeException e) {
             if (e.getStatus().getCode() == Status.Code.NOT_FOUND) {
                 return Optional.empty();

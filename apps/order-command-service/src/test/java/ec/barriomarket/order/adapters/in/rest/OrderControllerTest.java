@@ -5,6 +5,8 @@ import ec.barriomarket.order.domain.exception.IdempotencyKeyReusedException;
 import ec.barriomarket.order.domain.exception.InvalidOrderTransitionException;
 import ec.barriomarket.order.domain.exception.OrderConcurrencyException;
 import ec.barriomarket.order.domain.exception.OrderNotFoundException;
+import ec.barriomarket.order.domain.exception.InsufficientStockException;
+import ec.barriomarket.order.domain.exception.InventoryUnavailableException;
 import ec.barriomarket.order.domain.exception.ProductsUnavailableException;
 import ec.barriomarket.order.domain.exception.StoreClosedException;
 import ec.barriomarket.order.domain.exception.StoreNotFoundException;
@@ -15,6 +17,7 @@ import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.domain.model.OrderStatus;
 import ec.barriomarket.order.domain.model.RequestedLine;
+import ec.barriomarket.order.domain.model.StockShortage;
 import ec.barriomarket.order.domain.model.TripCancellation;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
@@ -27,6 +30,7 @@ import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
 import ec.barriomarket.order.ports.in.RejectOrderCommand;
 import ec.barriomarket.order.ports.in.RejectOrderUseCase;
+import ec.barriomarket.order.ports.out.UnknownCommitException;
 import ec.barriomarket.shared.web.AllowedGroups;
 import ec.barriomarket.shared.web.Group;
 import org.junit.jupiter.api.Test;
@@ -37,10 +41,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.PostMapping;
 
 import java.lang.reflect.Method;
@@ -55,6 +62,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -65,6 +73,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(OrderController.class)
+@Import(RequestDeadline.class)
 class OrderControllerTest {
 
     private static final String VALID_ORDER = """
@@ -288,6 +297,10 @@ class OrderControllerTest {
                 Arguments.of(new StoreNotFoundException(STORE), 404, "STORE_NOT_FOUND"),
                 Arguments.of(new StoreClosedException(STORE, null), 409, "STORE_CLOSED"),
                 Arguments.of(new ProductsUnavailableException(STORE, List.of("A"), List.of()), 409, "PRODUCTS_UNAVAILABLE"),
+                Arguments.of(new InsufficientStockException(STORE, List.of(new StockShortage("A", 5, 3))), 409,
+                        "INSUFFICIENT_STOCK"),
+                Arguments.of(new InventoryUnavailableException(new IllegalStateException("secret-host")), 503,
+                        "INVENTORY_UNAVAILABLE"),
                 Arguments.of(new IdempotencyKeyReusedException(UUID.fromString(KEY)), 422, "IDEMPOTENCY_KEY_REUSED"),
                 Arguments.of(new CatalogUnavailableException(new IllegalStateException("secret-host")), 503,
                         "CATALOG_UNAVAILABLE"));
@@ -304,6 +317,32 @@ class OrderControllerTest {
                 .andExpect(status == 503 ? header().string("Retry-After", "2") : header().doesNotExist("Retry-After"))
                 .andExpect(jsonPath("$.code").value(code))
                 .andExpect(content().string(not(containsString("secret-host"))));
+    }
+
+    @Test
+    void theShortagesSayWhatWasAskedAndWhatThereIs() throws Exception {
+        when(createOrder.create(any())).thenThrow(new InsufficientStockException(STORE,
+                List.of(new StockShortage("SKU-1", 5, 3))));
+        mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(jsonPath("$.shortages.length()").value(1))
+                .andExpect(jsonPath("$.shortages[0].productId").value("SKU-1"))
+                .andExpect(jsonPath("$.shortages[0].requested").value(5))
+                .andExpect(jsonPath("$.shortages[0].available").value(3));
+    }
+
+    /** Without a code, the applications know that the order may exist. */
+    @Test
+    void anUnknownResultIsA503WithoutACode() throws Exception {
+        for (RuntimeException unknown : List.of(new OrderNotConfirmedException("late"),
+                new UnknownCommitException(new IllegalStateException("secret-host")),
+                new CannotCreateTransactionException("secret-host"), new QueryTimeoutException("secret-host"))) {
+            doThrow(unknown).when(createOrder).create(any());
+            mvc.perform(as(post("/api/v1/orders"), "CUSTOMER").contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "2"))
+                    .andExpect(jsonPath("$.code").doesNotExist())
+                    .andExpect(content().string(not(containsString("secret-host"))));
+        }
     }
 
     /** RBAC matrix (BM-32): endpoint, body and the groups that may call it. */
