@@ -81,15 +81,26 @@ services:
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic tenant-events --partitions 3 --replication-factor 1 --config retention.ms=-1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic inventory-events --partitions 6 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic payment-events --partitions 6 --replication-factor 1
-        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events,tenant-events,inventory-events,payment-events
+        # Storage of Apicurio, which needs one partition and everything since the first record
+        for topic in kafkasql-journal kafkasql-snapshots registry-events; do
+          $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic $$topic --partitions 1 --replication-factor 1 --config cleanup.policy=delete --config retention.ms=-1
+        done
+        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events,tenant-events,inventory-events,payment-events,kafkasql-journal
     healthcheck:
       disable: true
 
   apicurio:
-    # In-memory storage, like the in-cluster registry (empty after every restart)
+    # Keeps the schemas in Kafka, like the in-cluster registry: after a restart it reads them again, with the same ids
     image: apicurio/apicurio-registry:3.3.6
     profiles: [infra]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+    # It ends when it cannot reach Kafka at its start
+    restart: on-failure
     ports: ["8085:8080"]
+    environment:
+      APICURIO_STORAGE_KIND: kafkasql
+      APICURIO_KAFKASQL_BOOTSTRAP_SERVERS: kafka:9092
     healthcheck:
       # Quarkus management interface
       test: ["CMD", "curl", "-fsS", "http://localhost:9000/health/ready"]

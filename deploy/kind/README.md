@@ -8,7 +8,7 @@ of the project: those are QA and PROD, on AWS Academy.
 
 - Docker with about 8 GiB free, and `kubectl`, `helm`, `node`, `k6` and `go`.
 - [kind](https://github.com/kubernetes-sigs/kind/releases) 0.33.0, in the `PATH` or in `~/.bm-academy/bin/kind`.
-- The images of the services: `npx nx run-many -t docker-build -p order-query-service order-command-service fleet-dispatch-engine tracking-service catalog-service catalog-cms web`
+- The images of the services: `npx nx run-many -t docker-build -p order-query-service order-command-service inventory-service payment-service fleet-dispatch-engine tracking-service catalog-service catalog-cms web`
 
 ## Use
 
@@ -34,7 +34,7 @@ that file: they neither read nor change yours. To look at the cluster, set `KUBE
 
 | In the cluster | In Docker Compose |
 |---|---|
-| Six services with the chart `bm-service`, and Strapi with its own, with the values of AWS Academy | PostgreSQL, Kafka, Apicurio, Redis and DynamoDB Local |
+| Eight services with the chart `bm-service`, and Strapi with its own, with the values of AWS Academy | PostgreSQL, Kafka, Apicurio, Redis and DynamoDB Local |
 | Kong with its Ingress Controller, and its plugins | The token issuer that plays Cognito |
 | metrics-server and Mosquitto | |
 

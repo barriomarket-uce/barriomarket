@@ -10,23 +10,28 @@ FROM --platform=$BUILDPLATFORM eclipse-temurin:21.0.13.1_2-jdk-alpine AS build
 ENV MAVEN_USER_HOME=/opt/maven
 WORKDIR /src
 
-# Parent POM only (-N), so the image keeps building when the root pom aggregates more modules
+# Two steps cannot pass files to each other through a cache mount: Docker may clean it, or give an empty one to the
+# next step, and Maven would not find the parent POM. So /root/.m2 has only what can be downloaded again, and the parent
+# POM (alone, -N) and the libraries of the project go in a layer, /opt/project. The tmpfs keeps them out of the cache,
+# which the builds of the other images use at the same time.
 COPY mvnw pom.xml ./
 COPY .mvn/ .mvn/
-RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -q -N install
-
-# Shared libraries (libs/java) installed in the local repository of the build stage
 COPY libs/java/ libs/java/
 RUN --mount=type=cache,target=/root/.m2 \
-    sh mvnw -B -q -f libs/java/outbox/pom.xml install -DskipTests \
- && sh mvnw -B -q -f libs/java/web-identity/pom.xml install -DskipTests
+    --mount=type=tmpfs,target=/root/.m2/repository/ec/barriomarket \
+    sh mvnw -B -q -N install \
+ && sh mvnw -B -q -f libs/java/outbox/pom.xml install -DskipTests \
+ && sh mvnw -B -q -f libs/java/web-identity/pom.xml install -DskipTests \
+ && cp -r /root/.m2/repository/ec/barriomarket /opt/project
 
-# Avro contracts used by avro-maven-plugin, then the service itself
+# Avro contracts used by the code generator, then the service itself
 COPY libs/contracts/avro/ libs/contracts/avro/
 COPY apps/auth-tenant-service/pom.xml apps/auth-tenant-service/
 COPY apps/auth-tenant-service/src/ apps/auth-tenant-service/src/
 RUN --mount=type=cache,target=/root/.m2 \
-    sh mvnw -B -q -f apps/auth-tenant-service/pom.xml package -DskipTests \
+    --mount=type=tmpfs,target=/root/.m2/repository/ec/barriomarket \
+    cp -r /opt/project/. /root/.m2/repository/ec/barriomarket/ \
+ && sh mvnw -B -q -f apps/auth-tenant-service/pom.xml package -DskipTests \
  && java -Djarmode=tools -jar apps/auth-tenant-service/target/auth-tenant-service-*.jar \
       extract --layers --launcher --destination /out
 

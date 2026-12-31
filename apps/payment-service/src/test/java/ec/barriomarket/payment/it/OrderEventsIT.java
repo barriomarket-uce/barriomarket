@@ -207,7 +207,7 @@ class OrderEventsIT extends AbstractIntegrationTest {
         first.pay(order, Instance.APPROVED);
         try (Connection ignored = lock(order)) {
             publish(order.tenant(), cancelled(order));
-            await().atMost(LIMIT).until(() -> output.getAll().contains("An order event failed: topic=order-events"));
+            await().atMost(LIMIT).until(() -> output.getAll().contains("An event failed: topic=order-events"));
             assertThat(stored(order)).startsWith("OPEN");
         }
         awaitStored(order, "CANCELLED " + order.total());

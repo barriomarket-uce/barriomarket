@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.kafka.listener.BackOffHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.kafka.listener.MessageListenerContainer;
@@ -22,6 +23,7 @@ import java.net.ConnectException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,8 +89,8 @@ class ConsumerErrorHandlersTest {
 
     static Stream<Arguments> neverDeserializable() {
         return Stream.of(
-                Arguments.of("schema unknown to the registry (404)", new SerializationException(
-                        "Error retrieving Avro value schema", new RestClientException("Schema not found", 404, 40403))),
+                Arguments.of("a request that the registry refuses (4xx)", new SerializationException(
+                        "Error retrieving Avro value schema", new RestClientException("Invalid schema", 422, 42201))),
                 Arguments.of("not Avro", new SerializationException("Unknown magic byte!")),
                 Arguments.of("truncated data", new SerializationException("Error deserializing Avro message",
                         new EOFException())),
@@ -100,6 +102,42 @@ class ConsumerErrorHandlersTest {
     @MethodSource("neverDeserializable")
     void aRecordThatCanNeverBeReadIsSkippedAtOnce(String name, Exception cause) {
         assertThat(handler.handleOne(deserializationFailure(cause), record, consumer, container)).isTrue();
+    }
+
+    private static final Exception UNKNOWN_SCHEMA = new SerializationException("Error retrieving Avro value schema",
+            new RestClientException("Schema not found", 404, 40403));
+    private static final Exception NO_REGISTRY = new SerializationException("Error retrieving Avro value schema",
+            new ConnectException("Connection refused"));
+
+    /** Attempts until the record is skipped, or the limit. The waits are not real: the handler gives them here. */
+    private int attemptsUntilSkipped(IntFunction<Exception> failure, int limit) {
+        BackOffHandler noWait = mock(BackOffHandler.class);
+        DefaultErrorHandler quick = ConsumerErrorHandlers.skipUndeserializableRetryForever("test event", noWait);
+        for (int attempt = 1; attempt <= limit; attempt++) {
+            if (quick.handleOne(deserializationFailure(failure.apply(attempt)), record, consumer, container)) {
+                return attempt;
+            }
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    /** Apicurio answers 404 for a moment while it reads the schemas that it keeps in Kafka. */
+    @Test
+    void anUnknownSchemaIsAskedForSomeSecondsBeforeItIsSkipped() {
+        assertThat(attemptsUntilSkipped(attempt -> UNKNOWN_SCHEMA, 100)).isEqualTo(11);
+    }
+
+    @Test
+    void aRegistryThatStopsAnsweringAfterA404KeepsTheRecord() {
+        assertThat(attemptsUntilSkipped(attempt -> attempt <= 3 ? UNKNOWN_SCHEMA : NO_REGISTRY, 100))
+                .isEqualTo(Integer.MAX_VALUE);
+    }
+
+    /** The restart of Apicurio: first it does not answer, and then it has not read every schema. */
+    @Test
+    void a404AfterAnOutageKeepsTheRecord() {
+        assertThat(attemptsUntilSkipped(attempt -> attempt <= 3 ? NO_REGISTRY : UNKNOWN_SCHEMA, 100))
+                .isEqualTo(Integer.MAX_VALUE);
     }
 
     @Test

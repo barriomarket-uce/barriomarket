@@ -31,13 +31,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
+import static java.util.Map.entry;
+
 /**
  * Singleton containers shared by every integration test (one start per JVM): PostGIS 16 with the real
  * infra/sql/bm-schemas.sql (the service connects as svc_inventory), Kafka 4.3.2 (same version as QA) and Apicurio
  * Registry 3.3.6 through its Confluent-compatible API.
  *
  * <p>Two instances of the service share the database: the one of the test and {@link #second}. The expiration job is
- * off, so that each test decides when a reservation is closed; ExpirationIT turns it on.
+ * off, so that each test decides when a reservation is closed; ExpirationIT turns it on. The consumer of order-events is
+ * off too, because every instance that is left from another class would take some of its partitions; OrderEventsIT starts
+ * the ones of its two instances.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local")
@@ -105,16 +109,18 @@ public abstract class AbstractIntegrationTest {
     }
 
     private static Map<String, Object> properties() {
-        return Map.of(
+        return Map.ofEntries(
                 // The limits of the service, with the address of the container
-                "DB_HOST", POSTGRES.getHost(),
-                "DB_PORT", POSTGRES.getMappedPort(5432),
-                "spring.kafka.bootstrap-servers", bootstrapServers(),
-                "spring.kafka.producer.properties.schema.registry.url", registryUrl(),
-                "outbox.relay.initial-delay-ms", 0,
-                "inventory.expiration.enabled", false,
-                "grpc.server.port", 0,
-                "DEMO_TENANT_ID", DEMO_TENANT_ID);
+                entry("DB_HOST", POSTGRES.getHost()),
+                entry("DB_PORT", POSTGRES.getMappedPort(5432)),
+                entry("spring.kafka.bootstrap-servers", bootstrapServers()),
+                entry("spring.kafka.producer.properties.schema.registry.url", registryUrl()),
+                entry("spring.kafka.consumer.properties.schema.registry.url", registryUrl()),
+                entry("outbox.relay.initial-delay-ms", 0),
+                entry("inventory.expiration.enabled", false),
+                entry("grpc.server.port", 0),
+                entry("spring.kafka.listener.auto-startup", false),
+                entry("DEMO_TENANT_ID", DEMO_TENANT_ID));
     }
 
     private static DriverManagerDataSource testDataSource() {
@@ -152,10 +158,11 @@ public abstract class AbstractIntegrationTest {
         }
     }
 
-    /** Same topic and partitions as infra/k8s/academy/kafka.yaml. */
+    /** Same topics and partitions as infra/k8s/academy/kafka.yaml. */
     private static void createTopics() {
         try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers()))) {
-            admin.createTopics(List.of(new NewTopic("inventory-events", 6, (short) 1))).all().get();
+            admin.createTopics(List.of(new NewTopic("inventory-events", 6, (short) 1),
+                    new NewTopic("order-events", 6, (short) 1))).all().get();
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());
         } catch (InterruptedException e) {

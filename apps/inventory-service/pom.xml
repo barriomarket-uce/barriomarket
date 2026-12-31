@@ -17,6 +17,7 @@
 
   <properties>
     <avro.schema.dir>${project.basedir}/../../libs/contracts/avro/inventory</avro.schema.dir>
+    <avro.order.schema.dir>${project.basedir}/../../libs/contracts/avro/order</avro.order.schema.dir>
     <proto.dir>${project.basedir}/../../libs/contracts/proto</proto.dir>
   </properties>
 
@@ -28,6 +29,10 @@
     <dependency>
       <groupId>ec.barriomarket</groupId>
       <artifactId>shared-web-identity</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>ec.barriomarket</groupId>
+      <artifactId>shared-kafka-consumer</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -144,6 +149,7 @@
         <groupId>org.apache.avro</groupId>
         <artifactId>avro-maven-plugin</artifactId>
         <executions>
+          <!-- Published on inventory-events -->
           <execution>
             <id>generate-inventory-events</id>
             <phase>generate-sources</phase>
@@ -152,6 +158,20 @@
             </goals>
             <configuration>
               <sourceDirectory>${avro.schema.dir}</sourceDirectory>
+              <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
+              <stringType>String</stringType>
+              <fieldVisibility>PRIVATE</fieldVisibility>
+            </configuration>
+          </execution>
+          <!-- Consumed from order-events (published by order-command-service) -->
+          <execution>
+            <id>generate-order-events</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>schema</goal>
+            </goals>
+            <configuration>
+              <sourceDirectory>${avro.order.schema.dir}</sourceDirectory>
               <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
               <stringType>String</stringType>
               <fieldVisibility>PRIVATE</fieldVisibility>

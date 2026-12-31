@@ -81,9 +81,26 @@ npx nx affected -t lint test build --base=origin/qa
 # Run a target of a specific project
 npx nx run <project>:<target>
 
-# Local environment (once deploy/compose/ exists)
-docker compose -f deploy/compose/docker-compose.yml up -d
+# Local environment (the profiles and the ports are at the start of the file)
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web up -d --build --wait
 ```
+
+### Kafka and the schema registry go together
+
+In Docker Compose, Apicurio keeps the Avro schemas in Kafka, and Kafka has no volume. Restarting either of them loses
+nothing: the schemas come back with the same ids. A **new Kafka container** starts without events and without schemas,
+and a service that was already running would go on using the old ids. So when Kafka or Apicurio changes in the Compose
+file, stop everything and start it again:
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web down   # without -v
+docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web up -d --build --wait
+```
+
+This is what to do once if your environment was running before Apicurio kept its schemas in Kafka (BM-62): its registry
+starts empty, and the events that were in Kafka could not be read with it. `down` without `-v` keeps the volumes, so the
+databases, the photos and the keys stay. Let the orders in progress finish first: events that no service has read yet
+are lost with the old Kafka.
 
 ## Workflow
 

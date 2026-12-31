@@ -23,7 +23,7 @@
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["production", "javaShared", "protoContracts", "{workspaceRoot}/libs/contracts/avro/inventory/**/*"],
+      "inputs": ["production", "javaShared", "protoContracts", "{workspaceRoot}/libs/contracts/avro/inventory/**/*", "{workspaceRoot}/libs/contracts/avro/order/**/*"],
       "outputs": ["{projectRoot}/target/inventory-service-*.jar"],
       "options": {
         "task": "package -B -DskipTests"
@@ -33,7 +33,7 @@
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": true,
       "dependsOn": ["build"],
-      "inputs": ["default", "javaShared", "protoContracts", "{workspaceRoot}/libs/contracts/avro/inventory/**/*"],
+      "inputs": ["default", "javaShared", "protoContracts", "{workspaceRoot}/libs/contracts/avro/inventory/**/*", "{workspaceRoot}/libs/contracts/avro/order/**/*"],
       "outputs": [
         "{projectRoot}/target/surefire-reports",
         "{projectRoot}/target/site/jacoco",
@@ -52,6 +52,7 @@
         "javaShared",
         "protoContracts",
         "{workspaceRoot}/libs/contracts/avro/inventory/**/*",
+        "{workspaceRoot}/libs/contracts/avro/order/**/*",
         "{workspaceRoot}/infra/sql/bm-schemas.sql",
         "{workspaceRoot}/apps/catalog-cms/src/seed/stores.json"
       ],

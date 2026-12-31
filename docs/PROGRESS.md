@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-61-payment-service` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-62-stock-release` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-61 (`payment-service`: cobro y reembolso), probada en Compose, sin AWS. Sigue BM-62 (flujo completo de compra). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59) y BM-60 (`inventory-service`, PR #60) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-62 (flujo completo de compra), en dos PR. La primera libera el stock de los pedidos cerrados y guarda los esquemas en Kafka; probada en Compose y en kind, sin AWS. La segunda une reserva, cobro y vencimiento. BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60) y BM-61 (`payment-service`, PR #61) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-30
 
@@ -1109,6 +1109,32 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Capacidad, para BM-64.** Reemplaza lo supuesto en BM-60. Medido en Compose: de 227 a 248 MiB en reposo y 269 MiB con carga (4.260 respuestas en 45 s), con límite de 512; de 2 a 3 conexiones en reposo y 5 como máximo. Con eso se mantienen los 384 MiB y las 5 conexiones por réplica, y valen los cálculos de la tabla de BM-60: PROD con 2 réplicas no cabe en 3 nodos (103 %), y con los HPA al máximo harían falta 95 conexiones.
   - **Construcción de imágenes:** la primera, con la caché de Docker vacía y las cinco de Java a la vez, falló porque Maven no encontró el POM del proyecto en su caché compartida. De una en una pasan.
   - **Sin probar:** AWS, y `up.sh` y `zap-scan.sh` completos (solo `helm template`, `bash -n` y sus partes en local).
+- 2026-12-30: **Flujo de compra, primera parte: liberar el stock de los pedidos cerrados** (`feat/BM-62-stock-release`, BM-62). BM-61 está en `qa` (PR #61, `99f0de7`). Probado en Compose y en kind, sin AWS. No se marca ningún REQ. La decisión y los límites, en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-62-primera-parte).
+  - **Qué hay:** `inventory-service` devuelve las unidades de un pedido cancelado o rechazado, también las ya vendidas, al leer `order-events`. Nadie reserva todavía al comprar: es la segunda parte.
+  - **Imágenes de Java, el fallo de BM-61:** dos pasos del Dockerfile se pasaban el POM y las librerías del proyecto por la caché compartida, y BuildKit no garantiza que los dos vean la misma. Ahora van en una capa y la caché solo tiene descargas.
+
+    | Construcción | Antes | Ahora |
+    |---|---|---|
+    | Se pierde la caché y cambia un archivo, tres a la vez | **Falla** con el mismo error | 115 s |
+    | Caché vacía, cinco a la vez | 152 s | 163 s |
+    | Cambia un servicio | 9 s | 16 s |
+  - **Apicurio guarda los esquemas en Kafka** (`kafkasql`). En memoria, tras un reinicio asignaba los mismos ids a otros esquemas. Mismos ids y contenido tras reiniciar Apicurio y Kafka, también con el Strimzi real y los manifiestos de academy en kind. Si Kafka tarda, Apicurio termina y vuelve a empezar hasta que responde.
+
+    | Se cierran pedidos mientras se reinician Apicurio, inventario y pagos | Stock liberado | Reembolsados | Eventos saltados |
+    |---|---|---|---|
+    | Registro en memoria | 16 de 16 | **6 de 8**, y los otros 2 nunca | Sí |
+    | Registro en Kafka | 90 de 90 | 45 de 45 | 0 |
+    | Registro en Kafka, en kind con dos réplicas y un pod de inventario borrado | 40 de 40 | 20 de 20 | 0 |
+  - **Memoria de Apicurio, con el límite de 384 MiB:** 354 MiB en memoria y 356 MiB con Kafka, tras unos 150 s de carga sin pausa con los 21 esquemas reales. Con 1.050 esquemas, 50 veces más, los dos la agotan: a los 268 s y a los 162 s. Un servicio pide cada esquema una vez y lo guarda.
+  - **Compose que ya estaba en marcha:** hay que detenerlo todo y levantarlo otra vez, sin borrar volúmenes ([README](../README.md#kafka-and-the-schema-registry-go-together)). Sin ese paso, los pagos no encuentran su pedido.
+  - **Pruebas:** 230 de integración en los cinco servicios de Java, 65 de ellas de inventario, y las de los dos de Go. La primera vez, dos de inventario fallaron en GitHub porque dependían del orden de las clases: una nueva y `ExpirationIT`, de BM-60. Reproducidas y corregidas.
+  - **En GitHub, sobre la rama** (`d320df1`, PR #62, las dos pasan al primer intento):
+
+    | | `qa` (`99f0de7`) | Rama |
+    |---|---|---|
+    | E2E Tests (runs 52806086962 y 52872913987) | 17 min 37 s; 30 casos de servicios y 165 de la web | 15 min; los mismos |
+    | Load Tests (runs 52806086911 y 52872918286) | 9 min 38 s; p99 de despacho de 0,137 s y p95 de la proyección de 89 ms | 11 min 3 s; 0,137 s y 91 ms |
+  - **Sin probar:** AWS.
 
 ---
 
@@ -1193,7 +1219,7 @@ Cada requerimiento lista dos checkpoints: **QA** y **PROD**, ambos medidos en AW
     - [ ] 3. `order-command-service` (Java 21) — `feat/BM-23-order-command-service` (en curso)
     - [ ] 4. `order-query-service` (Java 21) — `feat/order-query-service`
     - [ ] 5. `payment-service` (Java 21) — `feat/BM-61-payment-service` (H4, Sprint 4)
-    - [ ] 6. `inventory-service` (Java 21) — `feat/BM-60-inventory-service` (H4, Sprint 4)
+    - [ ] 6. `inventory-service` (Java 21) — `feat/BM-60-inventory-service` y `feat/BM-62-stock-release` (H4, Sprint 4)
     - [ ] 7. `catalog-service` (Node 22 / TS + Strapi) — BM-55 y BM-56 (H4, Sprint 4)
     - [ ] 8. `fleet-dispatch-engine` (Go 1.27) — `feat/BM-24-fleet-dispatch-engine` (en curso)
     - [ ] 9. `tracking-service` (Go 1.27) — `feat/BM-46-tracking-service`

@@ -21,7 +21,7 @@ ec.barriomarket.payment
 ├── application   One service per use case, without Spring
 └── adapters
     ├── in/rest            PaymentController, PaymentRequestReader (the only code that sees a card), RequestDeadline
-    ├── in/messaging       OrderEventsListener (order-events), SkippedEventsMeter
+    ├── in/messaging       OrderEventsListener (order-events)
     ├── in/scheduling      ResolvePaymentsJob
     ├── out/gateway        SimulatedPaymentGateway
     ├── out/persistence    JDBC repositories (JdbcClient; no JPA) and the clock of PostgreSQL

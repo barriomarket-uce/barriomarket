@@ -33,6 +33,18 @@ spring:
       accept-float-as-int: false
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    consumer:
+      # First deployment of the group: every order that Kafka still has
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+        spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
+        schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
+        specific.avro.reader: true
+        avro.use.logical.type.converters: true
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
@@ -48,7 +60,7 @@ spring:
         schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
         # inventory-events carries several record types
         value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
-        # Apicurio runs in memory and is empty after every cycle
+        # The registry is empty when a cluster, or a new Kafka, starts
         auto.register.schemas: true
         avro.use.logical.type.converters: true
   task:
@@ -79,6 +91,8 @@ inventory:
   reservation-time-to-live: 15m
   # Whole seconds. Cancels a statement that waits for a lock
   transaction-timeout: 2s
+  orders:
+    group-id: inventory-service-orders
   expiration:
     enabled: true
     fixed-delay-ms: 5000

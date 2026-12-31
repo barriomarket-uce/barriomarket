@@ -12,6 +12,7 @@ import ec.barriomarket.payment.domain.model.OrderState;
 import ec.barriomarket.payment.domain.model.PayableOrder;
 import ec.barriomarket.payment.domain.model.TenantId;
 import ec.barriomarket.payment.ports.in.TrackOrderUseCase;
+import ec.barriomarket.shared.kafka.SkippedEventsMeter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -35,8 +36,8 @@ class OrderEventsListenerTest {
 
     private final TrackOrderUseCase trackOrder = mock(TrackOrderUseCase.class);
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    private final OrderEventsListener listener =
-            new OrderEventsListener(trackOrder, new SkippedEventsMeter(registry));
+    private final OrderEventsListener listener = new OrderEventsListener(trackOrder,
+            new SkippedEventsMeter(registry, "payment.order.events.skipped", "skipped events"));
 
     private void receive(SpecificRecord event) {
         listener.onEvent(new ConsumerRecord<>("order-events", 3, 42, "store", event));

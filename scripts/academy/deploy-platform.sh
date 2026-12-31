@@ -3,16 +3,16 @@
 # every step can run again on a cluster where the platform already exists.
 #   1. Namespaces and the default gp3 StorageClass (EBS CSI).
 #   2. metrics-server (HPA).
-#   3. Kafka with Strimzi (KRaft, 1 node) and the topics order-ready-topic, order-events
-#      and billing-events.
+#   3. Kafka with Strimzi (KRaft, 1 node) and its topics.
 #   4. RabbitMQ Cluster Operator and one RabbitmqCluster.
-#   5. Mosquitto (MQTT) and Apicurio Registry.
+#   5. Mosquitto (MQTT).
 #   6. Redis (internal chart, official image).
 #   7. Kong DB-less (NLB, 2 replicas across zones and PDB only with --profile full) and
 #      kube-prometheus-stack.
 #   8. NetworkPolicy that blocks IMDS for pods without aws-access: "true" (ADR-013).
 #   9. Cluster Autoscaler for the managed node group (--profile full, or --with-autoscaler to
 #      test it in QA); needs the EKS cluster name (--cluster, default: current kubectl context).
+#  10. Apicurio Registry, once Kafka and the topics where it keeps the schemas are ready.
 # Chart and operator versions are pinned below; no Bitnami charts or images are used.
 # Called by up.sh; can also run on its own against the current kubectl context.
 # Usage: bash scripts/academy/deploy-platform.sh [--profile integration|full] [--cluster <name>]
@@ -157,7 +157,7 @@ kubectl -n rabbitmq-system rollout status deploy/rabbitmq-cluster-operator --tim
 kubectl wait --for=condition=Established --timeout=60s crd/rabbitmqclusters.rabbitmq.com >/dev/null
 kubectl apply -f "${K8S}/rabbitmq.yaml"
 
-# --- 5. MQTT and Schema Registry -------------------------------------------------
+# --- 5. MQTT ---------------------------------------------------------------------
 # The password is generated once and reused, so a re-run does not break connected clients.
 MQTT_USER="bm-platform"
 MQTT_PASSWORD="$(secret_value bm-messaging mosquitto-auth MQTT_PASSWORD)"
@@ -167,7 +167,6 @@ apply_secret bm-messaging mosquitto-auth \
 apply_secret bm-apps mqtt-client \
   --from-literal="MQTT_USER=${MQTT_USER}" --from-literal="MQTT_PASSWORD=${MQTT_PASSWORD}"
 kubectl apply -f "${K8S}/mosquitto.yaml"
-kubectl apply -f "${K8S}/apicurio.yaml"
 
 # --- 6. Redis (internal chart, official image) ------------------------------------
 helm upgrade --install redis "${ROOT}/infra/helm/redis-standalone" -n bm-data --wait --timeout 5m
@@ -207,10 +206,16 @@ if [[ "$WITH_AUTOSCALER" == true ]]; then
   log "Cluster Autoscaler ${CA_CHART_VERSION} watches the node groups of ${CLUSTER}."
 fi
 
+# --- 10. Schema Registry -----------------------------------------------------------
+# It ends when Kafka is not there, and it must not create its topics by itself
+kubectl -n bm-messaging wait kafka/bm-kafka --for=condition=Ready --timeout=600s
+kubectl -n bm-messaging wait kafkatopic/kafkasql-journal kafkatopic/kafkasql-snapshots kafkatopic/registry-events \
+  --for=condition=Ready --timeout=180s
+kubectl apply -f "${K8S}/apicurio.yaml"
+
 # --- Readiness ---------------------------------------------------------------------
 kubectl -n bm-messaging rollout status deploy/mosquitto --timeout=180s
 kubectl -n bm-messaging rollout status deploy/apicurio-registry --timeout=300s
-kubectl -n bm-messaging wait kafka/bm-kafka --for=condition=Ready --timeout=600s
 kubectl -n bm-messaging wait rabbitmqcluster/bm-rabbitmq --for=condition=AllReplicasReady --timeout=600s
 kubectl -n bm-messaging get kafkatopics
 

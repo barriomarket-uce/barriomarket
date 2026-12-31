@@ -3,6 +3,7 @@ package ec.barriomarket.inventory.it;
 import ec.barriomarket.inventory.it.StockFixture.Units;
 import ec.barriomarket.inventory.ports.in.ExpireReservationUseCase;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ConfigurableApplicationContext;
 
@@ -19,6 +20,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ExpirationIT extends AbstractIntegrationTest {
 
     /** Four threads in each instance, over products that the orders share: every reservation is closed once. */
+    /** Another class may leave some, and these tests count what is closed. */
+    @BeforeEach
+    void noReservationOutOfTime() {
+        ExpireReservationUseCase expire = first.bean(ExpireReservationUseCase.class);
+        while (expire.expireNext()) {
+            // Until there are none left
+        }
+    }
+
     @Test
     void severalInstancesNeverCloseAReservationTwice() throws Exception {
         StockFixture store = new StockFixture(db).with("SKU-A", 1000).with("SKU-B", 1000);
