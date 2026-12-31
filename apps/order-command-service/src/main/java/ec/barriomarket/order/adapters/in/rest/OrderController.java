@@ -3,7 +3,6 @@ package ec.barriomarket.order.adapters.in.rest;
 import ec.barriomarket.order.adapters.in.rest.dto.CancellationRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.CreateOrderResponse;
-import ec.barriomarket.order.adapters.in.rest.dto.PaymentConfirmationRequest;
 import ec.barriomarket.order.adapters.in.rest.dto.RejectionRequest;
 import ec.barriomarket.order.domain.model.Canceller;
 import ec.barriomarket.order.domain.model.DeliveryAddress;
@@ -15,8 +14,6 @@ import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
-import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
-import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
@@ -53,7 +50,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints.
+ * Commands on orders. Reads live in order-query-service (CQRS), so there are no GET endpoints. Nobody confirms a payment
+ * here: an order is PAID when payment-service charges it (PaymentEventsListener).
  * {@link AllowedGroups} on each endpoint is its RBAC rule (403); a merchant acts on the
  * orders of the tenant of their token and a customer on the ones they placed in any store, so any
  * other order is a 404. A cancellation carries who asks for it, because their rules differ.
@@ -72,18 +70,15 @@ public class OrderController {
 
     private final RequestDeadline deadline;
     private final CreateOrderUseCase createOrder;
-    private final ConfirmPaymentUseCase confirmPayment;
     private final AcceptOrderUseCase acceptOrder;
     private final RejectOrderUseCase rejectOrder;
     private final MarkOrderReadyUseCase markOrderReady;
     private final CancelOrderUseCase cancelOrder;
 
-    OrderController(RequestDeadline deadline, CreateOrderUseCase createOrder, ConfirmPaymentUseCase confirmPayment,
-                    AcceptOrderUseCase acceptOrder, RejectOrderUseCase rejectOrder,
-                    MarkOrderReadyUseCase markOrderReady, CancelOrderUseCase cancelOrder) {
+    OrderController(RequestDeadline deadline, CreateOrderUseCase createOrder, AcceptOrderUseCase acceptOrder,
+                    RejectOrderUseCase rejectOrder, MarkOrderReadyUseCase markOrderReady, CancelOrderUseCase cancelOrder) {
         this.deadline = deadline;
         this.createOrder = createOrder;
-        this.confirmPayment = confirmPayment;
         this.acceptOrder = acceptOrder;
         this.rejectOrder = rejectOrder;
         this.markOrderReady = markOrderReady;
@@ -143,25 +138,6 @@ public class OrderController {
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri().path("/{id}")
                 .buildAndExpand(id.value()).toUri();
         return ResponseEntity.created(location).body(new CreateOrderResponse(id.value(), OrderStatus.CREATED.name()));
-    }
-
-    @PostMapping("/{orderId}/payment-confirmation")
-    @Operation(operationId = "confirmPayment", summary = "Confirm the payment (interim)",
-            description = """
-                    Interim endpoint: moves the order from CREATED to PAID and records OrderPaid. It will be \
-                    replaced by a consumer of PaymentCaptured once payment-service publishes that event.""")
-    @AllowedGroups(Group.TENANT_OWNER)
-    @ApiResponse(responseCode = "204", description = "Order is PAID")
-    @ApiResponse(responseCode = "404", description = "No such order for the tenant",
-            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
-            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
-    public ResponseEntity<Void> confirmPayment(@Parameter(hidden = true) RequestContext context,
-                                               @PathVariable UUID orderId,
-                                               @Valid @RequestBody(required = false) PaymentConfirmationRequest request) {
-        confirmPayment.confirmPayment(new ConfirmPaymentCommand(new OrderId(orderId), context.tenantId(),
-                request == null ? null : request.paymentReference()));
-        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{orderId}/acceptance")

@@ -222,7 +222,8 @@ class TripCancellationIT extends AbstractIntegrationTest {
 
     private OrderId readyOrder() {
         OrderId order = createOrder();
-        for (String step : List.of("payment-confirmation", "acceptance", "ready")) {
+        pay(order.value(), TENANT);
+        for (String step : List.of("acceptance", "ready")) {
             assertThat(client("owner-1", "TENANT_OWNER").post().uri("/{id}/" + step, order.value())
                     .retrieve().toBodilessEntity().getStatusCode()).as(step).isEqualTo(HttpStatus.NO_CONTENT);
         }

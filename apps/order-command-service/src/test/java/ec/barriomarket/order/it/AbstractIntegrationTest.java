@@ -4,9 +4,14 @@ import ec.barriomarket.order.OrderCommandServiceApplication;
 import ec.barriomarket.order.adapters.out.grpc.FakeCatalogServer;
 import ec.barriomarket.order.adapters.out.grpc.FakeDispatchServer;
 import ec.barriomarket.order.adapters.out.grpc.FakeInventoryServer;
+import ec.barriomarket.order.domain.model.OrderId;
+import ec.barriomarket.order.ports.in.SettlePaymentCommand;
+import ec.barriomarket.order.ports.in.SettlePaymentUseCase;
+import ec.barriomarket.order.ports.in.SettlementResult;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -27,7 +32,10 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Singleton containers shared by every integration test (one start per JVM): PostGIS 16 with the
@@ -92,6 +100,15 @@ public abstract class AbstractIntegrationTest {
         registry.add("bm.payment-events.auto-startup", () -> "false");
         // Only the instances of ExpirationIT have the job
         registry.add("order.expiration.enabled", () -> "false");
+    }
+
+    @Autowired
+    private SettlePaymentUseCase settlePayment;
+
+    /** What PaymentEventsListener does with the PaymentCaptured of the order. */
+    protected void pay(UUID orderId, String tenant) {
+        assertThat(settlePayment.settle(new SettlePaymentCommand(new OrderId(orderId), tenant, "payment-" + orderId)))
+                .isEqualTo(SettlementResult.PAID);
     }
 
     /** Another process of the service. Its consumers and its relay are off, unless the test turns them on. */

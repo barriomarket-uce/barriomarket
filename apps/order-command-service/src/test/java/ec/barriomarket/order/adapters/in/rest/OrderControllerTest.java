@@ -22,8 +22,6 @@ import ec.barriomarket.order.domain.model.TripCancellation;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
-import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
-import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderCommand;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
@@ -101,8 +99,6 @@ class OrderControllerTest {
 
     @MockitoBean
     private CreateOrderUseCase createOrder;
-    @MockitoBean
-    private ConfirmPaymentUseCase confirmPayment;
     @MockitoBean
     private AcceptOrderUseCase acceptOrder;
     @MockitoBean
@@ -349,7 +345,6 @@ class OrderControllerTest {
     static Stream<Arguments> rbacMatrix() {
         return Stream.of(
                 Arguments.of("", VALID_ORDER, List.of("CUSTOMER")),
-                Arguments.of("/{id}/payment-confirmation", null, List.of("TENANT_OWNER")),
                 Arguments.of("/{id}/acceptance", null, List.of("TENANT_OWNER", "TENANT_STAFF")),
                 Arguments.of("/{id}/rejection", "{\"reason\": \"No stock\"}", List.of("TENANT_OWNER", "TENANT_STAFF")),
                 Arguments.of("/{id}/ready", null, List.of("TENANT_OWNER", "TENANT_STAFF")),
@@ -377,7 +372,7 @@ class OrderControllerTest {
                 .filter(m -> m.isAnnotationPresent(PostMapping.class))
                 .toArray(Method[]::new);
 
-        assertThat(endpoints).hasSize(6)
+        assertThat(endpoints).hasSize(5)
                 .allSatisfy(m -> assertThat(m.getAnnotation(AllowedGroups.class)).as(m.getName()).isNotNull());
     }
 
@@ -393,11 +388,13 @@ class OrderControllerTest {
         verifyNoInteractions(acceptOrder);
     }
 
+    /** Only payment-service confirms a payment. */
     @Test
-    void globalAdminCannotConfirmPayments() throws Exception {
-        mvc.perform(as(post("/api/v1/orders/{id}/payment-confirmation", UUID.randomUUID()), "GLOBAL_ADMIN"))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(confirmPayment);
+    void nobodyConfirmsAPaymentHere() throws Exception {
+        for (Group group : Group.values()) {
+            mvc.perform(as(post("/api/v1/orders/{id}/payment-confirmation", UUID.randomUUID()), group.name()))
+                    .andExpect(status().isNotFound());
+        }
     }
 
     @Test
@@ -430,14 +427,6 @@ class OrderControllerTest {
     @Test
     void transitionsReturn204AndPassTheTenant() throws Exception {
         UUID id = UUID.randomUUID();
-        mvc.perform(as(post("/api/v1/orders/{id}/payment-confirmation", id), "TENANT_OWNER")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"paymentReference\": \"PAY-1\"}"))
-                .andExpect(status().isNoContent());
-        verify(confirmPayment).confirmPayment(new ConfirmPaymentCommand(new OrderId(id), "tenant-1", "PAY-1"));
-
-        mvc.perform(as(post("/api/v1/orders/{id}/payment-confirmation", id), "TENANT_OWNER"))
-                .andExpect(status().isNoContent());
-
         mvc.perform(as(post("/api/v1/orders/{id}/ready", id), "TENANT_STAFF"))
                 .andExpect(status().isNoContent());
         verify(markOrderReady).markReady(new MarkOrderReadyCommand(new OrderId(id), "tenant-1"));

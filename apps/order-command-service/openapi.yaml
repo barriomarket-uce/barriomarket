@@ -316,87 +316,6 @@ paths:
       summary: Cancel the order
       tags:
       - orders
-  /api/v1/orders/{orderId}/payment-confirmation:
-    post:
-      description: "Interim endpoint: moves the order from CREATED to PAID and records\
-        \ OrderPaid. It will be replaced by a consumer of PaymentCaptured once payment-service\
-        \ publishes that event."
-      operationId: confirmPayment
-      parameters:
-      - in: path
-        name: orderId
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - description: "Tenant (merchant) of the caller, from the claim tenant_id. Required\
-          \ for TENANT_OWNER and TENANT_STAFF; ignored for a CUSTOMER, who belongs\
-          \ to no tenant. Set by Kong; any value sent by the client is replaced."
-        in: header
-        name: X-Tenant-Id
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-      - description: "Caller, from the claim sub; the customer of a new order. Set\
-          \ by Kong; any value sent by the client is replaced."
-        in: header
-        name: X-User-Id
-        required: true
-        schema:
-          type: string
-          maxLength: 64
-      - description: "Comma separated Cognito groups of the caller, from the claim\
-          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
-        in: header
-        name: X-User-Groups
-        required: true
-        schema:
-          type: string
-          maxLength: 512
-      - description: Correlation id propagated to the logs and the Kafka headers;
-          generated when absent.
-        in: header
-        name: X-Correlation-Id
-        required: false
-        schema:
-          type: string
-          maxLength: 128
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PaymentConfirmationRequest"
-      responses:
-        "204":
-          description: Order is PAID
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: "Invalid request, body or identity headers"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: The caller is in none of the groups TENANT_OWNER
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: No such order for the tenant
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-          description: Invalid transition or concurrent update
-      summary: Confirm the payment (interim)
-      tags:
-      - orders
   /api/v1/orders/{orderId}/ready:
     post:
       description: "Moves the order from ACCEPTED or PREPARING to READY_FOR_PICKUP\
@@ -650,15 +569,6 @@ components:
       required:
       - productId
       - quantity
-    PaymentConfirmationRequest:
-      type: object
-      properties:
-        paymentReference:
-          type: string
-          description: Optional reference of the captured payment
-          example: PAY-20261210-0001
-          maxLength: 128
-          minLength: 0
     ProblemDetail:
       type: object
       properties:

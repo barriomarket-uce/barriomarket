@@ -19,9 +19,9 @@ import ec.barriomarket.order.domain.model.TenantStatus;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.CancelOrderCommand;
-import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.RecordTenantStatusCommand;
+import ec.barriomarket.order.ports.in.SettlePaymentCommand;
 import ec.barriomarket.order.ports.in.RejectOrderCommand;
 import ec.barriomarket.order.ports.out.OrderCommandApplied;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +48,7 @@ class OrderApplicationServicesTest {
     private RecordingCommandLog commandLog;
     private InMemoryTenantStatus tenantStatus;
     private CreateOrderService create;
-    private ConfirmPaymentService pay;
+    private SettlePaymentService pay;
     private AcceptOrderService accept;
     private RejectOrderService reject;
     private MarkOrderReadyService ready;
@@ -64,7 +64,7 @@ class OrderApplicationServicesTest {
         create = new CreateOrderService(repository, publisher, commandLog, new OrderPricingPolicy(), tenantStatus,
                 (tenant, skus, limit) -> Optional.of(OrderFixtures.offer()), new RecordingStock(creation), creation,
                 new CreationTimes(Duration.ofSeconds(6), Duration.ofSeconds(9)), clock);
-        pay = new ConfirmPaymentService(repository, publisher, commandLog, clock);
+        pay = new SettlePaymentService(repository, publisher, commandLog, new RecordingStock(creation), creation, clock);
         accept = new AcceptOrderService(repository, publisher, commandLog, clock);
         reject = new RejectOrderService(repository, publisher, commandLog, clock);
         ready = new MarkOrderReadyService(repository, publisher, commandLog, clock);
@@ -108,7 +108,7 @@ class OrderApplicationServicesTest {
     @Test
     void fullFlowStoresEachStepAndPublishesEventsWithVersions() {
         OrderId id = createOrder();
-        pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        pay.settle(new SettlePaymentCommand(id, TENANT, "PAY-9"));
         accept.accept(new AcceptOrderCommand(id, TENANT));
         ready.markReady(new MarkOrderReadyCommand(id, TENANT));
 
@@ -219,7 +219,7 @@ class OrderApplicationServicesTest {
 
     private OrderId createPaidOrder() {
         OrderId id = createOrder();
-        pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        pay.settle(new SettlePaymentCommand(id, TENANT, "PAY-9"));
         return id;
     }
 
@@ -266,14 +266,14 @@ class OrderApplicationServicesTest {
 
     @Test
     void unknownOrderIsNotFound() {
-        assertThatThrownBy(() -> pay.confirmPayment(new ConfirmPaymentCommand(OrderId.newId(), TENANT, null)))
+        assertThatThrownBy(() -> accept.accept(new AcceptOrderCommand(OrderId.newId(), TENANT)))
                 .isInstanceOf(OrderNotFoundException.class);
     }
 
     @Test
     void logsEveryAppliedCommandWithTransitionAndNewVersion() {
         OrderId id = createOrder();
-        pay.confirmPayment(new ConfirmPaymentCommand(id, TENANT, "PAY-9"));
+        pay.settle(new SettlePaymentCommand(id, TENANT, "PAY-9"));
         accept.accept(new AcceptOrderCommand(id, TENANT));
         ready.markReady(new MarkOrderReadyCommand(id, TENANT));
 

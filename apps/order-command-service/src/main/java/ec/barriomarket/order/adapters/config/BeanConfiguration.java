@@ -3,7 +3,6 @@ package ec.barriomarket.order.adapters.config;
 import ec.barriomarket.order.adapters.out.logging.Slf4jOrderCommandLog;
 import ec.barriomarket.order.application.AcceptOrderService;
 import ec.barriomarket.order.application.CancelOrderService;
-import ec.barriomarket.order.application.ConfirmPaymentService;
 import ec.barriomarket.order.application.CreateOrderService;
 import ec.barriomarket.order.application.CreationTimes;
 import ec.barriomarket.order.application.ExpireOrdersService;
@@ -15,7 +14,6 @@ import ec.barriomarket.order.application.SettlePaymentService;
 import ec.barriomarket.order.domain.service.OrderPricingPolicy;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
 import ec.barriomarket.order.ports.in.CancelOrderUseCase;
-import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.ExpireOrdersUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
@@ -104,14 +102,6 @@ public class BeanConfiguration {
     @Bean
     RecordTenantStatusUseCase recordTenantStatusUseCase(TenantStatusStore store) {
         return new RecordTenantStatusService(store);
-    }
-
-    @Bean
-    ConfirmPaymentUseCase confirmPaymentUseCase(OrderRepository repository, DomainEventPublisher publisher,
-                                                OrderCommandLog commandLog, Clock clock,
-                                                TransactionTemplate useCaseTransaction) {
-        return new TransactionalConfirmPaymentUseCase(
-                new ConfirmPaymentService(repository, publisher, commandLog, clock), useCaseTransaction);
     }
 
     @Bean

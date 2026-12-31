@@ -6,8 +6,6 @@ import ec.barriomarket.order.domain.model.OrderId;
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
 import ec.barriomarket.order.ports.in.AcceptOrderCommand;
 import ec.barriomarket.order.ports.in.AcceptOrderUseCase;
-import ec.barriomarket.order.ports.in.ConfirmPaymentCommand;
-import ec.barriomarket.order.ports.in.ConfirmPaymentUseCase;
 import ec.barriomarket.order.ports.in.CreateOrderUseCase;
 import ec.barriomarket.order.ports.in.MarkOrderReadyCommand;
 import ec.barriomarket.order.ports.in.MarkOrderReadyUseCase;
@@ -29,8 +27,6 @@ class OutboxRelayIT extends AbstractIntegrationTest {
     @Autowired
     private CreateOrderUseCase createOrder;
     @Autowired
-    private ConfirmPaymentUseCase confirmPayment;
-    @Autowired
     private AcceptOrderUseCase acceptOrder;
     @Autowired
     private MarkOrderReadyUseCase markOrderReady;
@@ -44,7 +40,7 @@ class OutboxRelayIT extends AbstractIntegrationTest {
         MDC.put(Correlation.MDC_KEY, "corr-relay-it");
         try {
             id = createOrder.create(OrderFixtures.request(tenant, "customer-7"));
-            confirmPayment.confirmPayment(new ConfirmPaymentCommand(id, tenant, "PAY-7"));
+            pay(id.value(), tenant);
             acceptOrder.accept(new AcceptOrderCommand(id, tenant));
             markOrderReady.markReady(new MarkOrderReadyCommand(id, tenant));
         } finally {

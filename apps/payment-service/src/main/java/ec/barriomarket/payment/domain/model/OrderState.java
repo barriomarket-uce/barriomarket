@@ -3,7 +3,7 @@ package ec.barriomarket.payment.domain.model;
 /** What the payment needs to know about the state of an order. It only moves forward. */
 public enum OrderState {
     OPEN,
-    /** Paid by payment-confirmation, or by a payment of this service (BM-62). */
+    /** Its payment, which this service charged, reached the order. */
     PAID,
     CANCELLED,
     REJECTED;
