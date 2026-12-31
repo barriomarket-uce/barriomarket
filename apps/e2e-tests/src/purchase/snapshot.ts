@@ -1,0 +1,87 @@
+// Reads the three schemas of a purchase at one moment, in the PostgreSQL of Docker Compose, which the cluster of
+// deploy/kind uses too. Only for tests.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import kafkajs from 'kafkajs';
+import { pollUntil } from '../lib/order-query-client.js';
+import { pendingWork, type Snapshot } from './consistency.js';
+
+const run = promisify(execFile);
+/** The groups that move an order, its stock or its payment, with the topic of each one. */
+const GROUPS = [
+  ['payment-service-orders', 'order-events'],
+  ['inventory-service-orders', 'order-events'],
+  ['order-command-service-payments', 'payment-events'],
+] as const;
+
+const list = (columns: string, from: string) => `(SELECT coalesce(json_agg(t), '[]') FROM (SELECT ${columns} FROM ${from}) t)`;
+/** One statement, so every part is of the same moment. */
+const QUERY = `SELECT json_build_object(
+  'orders', ${list(`id, tenant_id AS tenant, status, payment_reference AS payment, (status = 'CREATED' AND payment_due_at <= clock_timestamp()) AS overdue`, 'order_write.orders')},
+  'reservations', ${list(
+    `r.order_id AS "order", r.tenant_id AS tenant, r.status, (r.status = 'RESERVED' AND r.expires_at <= clock_timestamp()) AS overdue,
+     (SELECT coalesce(json_agg(json_build_object('sku', l.sku, 'quantity', l.quantity)), '[]') FROM inventory.reservation_lines l WHERE l.order_id = r.order_id) AS lines`,
+    'inventory.reservations r',
+  )},
+  'stock', ${list('tenant_id AS tenant, sku, on_hand AS "onHand", reserved', 'inventory.stock')},
+  'payments', ${list('payment_id AS id, order_id AS "order", status', 'payment.payments')},
+  'charges', ${list(`idempotency_key AS payment, status = 'APPROVED' AS approved, refunded_at IS NOT NULL AS refunded`, 'payment.simulated_gateway_charges')},
+  'unpublished', json_build_object(
+    'order-command-service', (SELECT count(*) FROM order_write.outbox_events WHERE published_at IS NULL),
+    'inventory-service', (SELECT count(*) FROM inventory.outbox_events WHERE published_at IS NULL),
+    'payment-service', (SELECT count(*) FROM payment.outbox_events WHERE published_at IS NULL)))`;
+
+async function docker(...args: string[]): Promise<string> {
+  return (await run('docker', args, { maxBuffer: 512 * 1024 * 1024 })).stdout.trim();
+}
+
+/** The container of PostgreSQL: the one that has the port 5432 of this computer. */
+async function postgres(): Promise<string> {
+  const containers = (await docker('ps', '--quiet', '--filter', 'publish=5432')).split(/\s+/).filter(Boolean);
+  if (containers.length !== 1 || !containers[0]) throw new Error('PostgreSQL of Docker Compose is not running on the port 5432');
+  return containers[0];
+}
+
+export async function readSnapshot(): Promise<Snapshot> {
+  return JSON.parse(await docker('exec', await postgres(), 'psql', '-U', 'bm_admin', '-d', 'barriomarket', '-tAX', '-c', QUERY)) as Snapshot;
+}
+
+/** Events of Kafka that a group has not handled. */
+async function unread(brokers: string[]): Promise<string[]> {
+  const admin = new kafkajs.Kafka({ clientId: 'consistency', brokers, logLevel: kafkajs.logLevel.ERROR }).admin();
+  await admin.connect();
+  try {
+    const lags = await Promise.all(
+      GROUPS.map(async ([groupId, topic]) => {
+        const [ends, [committed]] = await Promise.all([admin.fetchTopicOffsets(topic), admin.fetchOffsets({ groupId, topics: [topic] })]);
+        // Without a committed offset, -1: everything that the partition has is to be read
+        const read = new Map(committed?.partitions.map(({ partition, offset }) => [partition, Number(offset)]));
+        const lag = ends.reduce((sum, { partition, high, low }) => sum + Number(high) - Math.max(read.get(partition) ?? 0, Number(low)), 0);
+        return lag > 0 ? [`${groupId} has ${lag} events to read`] : [];
+      }),
+    );
+    return lags.flat();
+  } finally {
+    await admin.disconnect();
+  }
+}
+
+/** The state once nothing is on its way, twice in a row. Fails if that does not happen in time. */
+export async function snapshotAtRest({ brokers, timeoutMs = 90_000 }: { brokers: string[]; timeoutMs?: number }): Promise<Snapshot> {
+  let calm = 0;
+  let last: Snapshot | undefined;
+  const pending = await pollUntil(
+    async () => {
+      // Kafka first: an event that is read after this has already changed the rows
+      const lag = await unread(brokers);
+      last = await readSnapshot();
+      const work = [...lag, ...pendingWork(last)];
+      calm = work.length === 0 ? calm + 1 : 0;
+      return work;
+    },
+    () => calm >= 2,
+    { timeoutMs, intervalMs: 1_000 },
+  );
+  if (calm < 2 || !last) throw new Error(`Not at rest after ${timeoutMs / 1000} s:\n${pending.slice(0, 20).join('\n')}`);
+  return last;
+}

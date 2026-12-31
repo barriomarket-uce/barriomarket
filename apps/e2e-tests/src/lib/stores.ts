@@ -25,12 +25,10 @@ export const EL_VECINO: Store = {
 };
 
 /** The stores that only exist with docker-compose.e2e.yml. */
-export const TEST_STORES: Store[] = testStores.map(({ slug, tenantId, location, categories }) => ({
-  slug,
-  tenantId,
-  location,
-  sku: categories[0]?.products[0]?.sku ?? '',
-}));
+export const TEST_STORES: (Store & { skus: string[] })[] = testStores.map(({ slug, tenantId, location, categories }) => {
+  const skus = categories.flatMap(({ products }) => products.map(({ sku }) => sku));
+  return { slug, tenantId, location, sku: skus[0] ?? '', skus };
+});
 
 function testStore(slug: string): Store {
   const store = TEST_STORES.find((candidate) => candidate.slug === slug);

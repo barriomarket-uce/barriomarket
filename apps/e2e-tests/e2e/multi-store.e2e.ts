@@ -5,6 +5,7 @@ import { randomPoint } from '../src/lib/geo.js';
 import { sendJson, type ApiResponse } from '../src/lib/http.js';
 import { idempotencyHeader, newOrderRequest } from '../src/lib/order-client.js';
 import { pollUntil, type OrderPage, type OrderView } from '../src/lib/order-query-client.js';
+import { payUntilPaid } from '../src/lib/payment-client.js';
 import { EL_VECINO, LA_ESPIGA, type Store } from '../src/lib/stores.js';
 import { TrackingClient } from '../src/lib/tracking-client.js';
 
@@ -105,7 +106,7 @@ describe('A customer in several stores', () => {
       expect(new Set(orders.map(({ tenantId }) => tenantId))).toEqual(new Set([store.tenantId]));
 
       await expectInvisible(owner, other);
-      for (const step of ['payment-confirmation', 'acceptance', 'ready']) {
+      for (const step of ['acceptance', 'ready']) {
         expect((await send(owner, 'POST', `${ORDERS}/${other}/${step}`)).status, `${owner}: ${step}`).toBe(404);
       }
       for (const step of ['rejection', 'cancellation']) {
@@ -127,7 +128,7 @@ describe('A customer in several stores', () => {
     expect(idsOf(await list('demo-customer', spoofed))).toEqual(expect.arrayContaining([inEspiga, inVecino]));
     expect(idsOf(await list('demo-owner', spoofed))).not.toContain(inVecino);
     expect((await send('demo-owner', 'GET', `${ORDERS}/${inVecino}`, undefined, spoofed)).status).toBe(404);
-    expect((await send('demo-owner', 'POST', `${ORDERS}/${inVecino}/payment-confirmation`, undefined, spoofed)).status).toBe(404);
+    expect((await send('demo-owner', 'POST', `${ORDERS}/${inVecino}/acceptance`, undefined, spoofed)).status).toBe(404);
 
     // The store of an order is the one of its body
     const orderId = await buy(espiga, spoofed);
@@ -137,7 +138,8 @@ describe('A customer in several stores', () => {
   });
 
   it('(r) El Vecino delivers its order, and the customer cancels the one of La Espiga', { timeout: 90_000 }, async () => {
-    for (const step of ['payment-confirmation', 'acceptance', 'ready']) {
+    await payUntilPaid({ payments: GATEWAY, orders: GATEWAY, headers: { Authorization: `Bearer ${tokens['demo-customer']}` } }, inVecino);
+    for (const step of ['acceptance', 'ready']) {
       expect((await send('demo-owner-vecino', 'POST', `${ORDERS}/${inVecino}/${step}`)).status, step).toBe(204);
     }
     const delivered = await readOnce('demo-customer', inVecino, ({ status }) => status === 'DELIVERED', DELIVERY_TIMEOUT_MS);

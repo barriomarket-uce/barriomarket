@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { required } from './gateway-session.js';
 import type { GeoPoint } from './geo.js';
 import { idempotencyHeader, newOrderRequest } from './order-client.js';
-import { pollUntil } from './order-query-client.js';
+import { payUntilPaid } from './payment-client.js';
 import { LA_ESPIGA } from './stores.js';
 
 const STORES = JSON.parse(readFileSync(new URL('../../../catalog-cms/src/seed/stores.json', import.meta.url), 'utf8')) as {
@@ -14,10 +14,6 @@ const STORES = JSON.parse(readFileSync(new URL('../../../catalog-cms/src/seed/st
 export const PRODUCTS = STORES.find(({ slug }) => slug === LA_ESPIGA.slug)?.categories.flatMap(({ products }) => products.map(({ sku }) => sku)) ?? [];
 /** The highest number of units that the API accepts for a product. */
 const MAX_UNITS = 9999;
-/** Approved. The others are in apps/payment-service/README.md */
-export const TEST_CARD = { number: '4242424242424242', cvc: '123', expiry: '12/40' };
-/** The order reaches payment-service, and its payment comes back, with events. */
-const EVENTS = { timeoutMs: 30_000, intervalMs: 500 };
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -68,20 +64,11 @@ export async function createdOrder(token: string, body: unknown): Promise<string
   return String((await call('/api/v1/orders', token, 201, body, idempotencyHeader()))['orderId']);
 }
 
-/** The customer pays a new order: 404 until its event arrives. It ends when the order is PAID. */
-export async function payOrder(customer: string, orderId: string): Promise<void> {
-  const pay = () => send('POST', '/api/v1/payments', customer, { orderId, card: TEST_CARD });
-  expectStatus('/api/v1/payments', await pollUntil(pay, ({ status }) => status !== 404, EVENTS), 201);
-  const path = `/api/v1/orders/${orderId}`;
-  const isPending = ({ status, body }: Answer) => status === 404 || (status === 200 && body['status'] === 'CREATED');
-  const order = expectStatus(path, await pollUntil(() => send('GET', path, customer), (answer) => !isPending(answer), EVENTS), 200);
-  if (order['status'] !== 'PAID') throw new Error(`The order ${orderId} is ${String(order['status'])} after its payment, expected PAID`);
-}
-
 /** Creates an order, pays it and accepts it: it only needs to be marked as ready. */
 export async function acceptedOrder(tokens: Tokens, body: unknown): Promise<string> {
   const id = await createdOrder(tokens.customer, body);
-  await payOrder(tokens.customer, id);
+  const baseUrl = required('BASE_URL');
+  await payUntilPaid({ payments: baseUrl, orders: baseUrl, headers: { Authorization: `Bearer ${tokens.customer}` } }, id);
   await call(`/api/v1/orders/${id}/acceptance`, tokens.owner, 204);
   return id;
 }

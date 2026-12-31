@@ -4,8 +4,9 @@ import { DISPATCH_AREA, loadConfig, REUSE_AREA, REUSE_COURIER_ID } from '../src/
 import { CourierStateReader } from '../src/lib/courier-state.js';
 import { EventCollector, type CollectedEvent } from '../src/lib/event-collector.js';
 import { randomPoint } from '../src/lib/geo.js';
-import { customer, newOrderRequest, OrderClient, owner, type OrderStep } from '../src/lib/order-client.js';
+import { customer, identityHeaders, newOrderRequest, OrderClient, owner, type OrderStep } from '../src/lib/order-client.js';
 import { OrderQueryClient, type OrderView } from '../src/lib/order-query-client.js';
+import { payUntilPaid } from '../src/lib/payment-client.js';
 import { LA_ESPIGA, REUSE_STORE, type Store } from '../src/lib/stores.js';
 
 // HU-01 end to end across order-command-service, Kafka + Apicurio, fleet-dispatch-engine and
@@ -63,6 +64,13 @@ async function advanceAs(store: OrderClient, orderId: string, ...steps: OrderSte
   }
 }
 
+/** The customer pays, and the order is PAID. */
+const pay = (orderId: string) =>
+  payUntilPaid(
+    { payments: config.paymentBaseUrl, orders: config.orderQueryBaseUrl, headers: identityHeaders(customer(), LA_ESPIGA.tenantId) },
+    orderId,
+  );
+
 async function waitForOrderEvent(orderId: string, topic: string, type: string): Promise<CollectedEvent> {
   return collector.waitFor(
     (event) => event.topic === topic && event.eventType === type && event.value['orderId'] === orderId,
@@ -74,7 +82,8 @@ async function waitForOrderEvent(orderId: string, topic: string, type: string): 
 /** Takes a new order from CREATED to DELIVERED and returns what the customer reads at the end. */
 async function deliverOrder(store: Store = LA_ESPIGA): Promise<OrderView> {
   const orderId = await createOrder(store);
-  await advanceAs(isReuse(store) ? reuseOrders : orders, orderId, 'payment-confirmation', 'acceptance', 'ready');
+  await pay(orderId);
+  await advanceAs(isReuse(store) ? reuseOrders : orders, orderId, 'acceptance', 'ready');
   const view = await reads.waitFor(orderId, customer(), (order) => order.status === 'DELIVERED', DELIVERY_TIMEOUT_MS);
   expect(view.status, 'GET /api/v1/orders/{id} as the customer').toBe(200);
   expect(view.body?.status).toBe('DELIVERED');
@@ -110,7 +119,8 @@ afterEach(async () => {
 describe('HU-01 order to courier assignment', () => {
   it('(a) assigns a courier in under 5 s and publishes the order events in order', async () => {
     const orderId = await createOrder();
-    await advance(orderId, 'payment-confirmation', 'acceptance', 'ready');
+    await pay(orderId);
+    await advance(orderId, 'acceptance', 'ready');
     const readyAt = Date.now();
 
     const assigned = await collector.waitFor(
@@ -188,7 +198,7 @@ describe('HU-01 order to courier assignment', () => {
 
   it('(c) rejects ready without acceptance with 409 and publishes no event', async () => {
     const orderId = await createOrder();
-    await advance(orderId, 'payment-confirmation');
+    await pay(orderId);
     // The events of the valid steps are already out before the invalid request.
     await waitForOrderEvent(orderId, ORDER_EVENTS, 'OrderPaid');
 
@@ -206,12 +216,12 @@ describe('HU-01 order to courier assignment', () => {
   it('(d) rejects a step outside the caller groups with 403 and keeps other tenants out with 404', async () => {
     const orderId = await createOrder();
 
-    const byCustomer = await orders.step(orderId, 'payment-confirmation', customer());
-    expect(byCustomer.status, 'CUSTOMER on payment-confirmation').toBe(403);
+    const byCustomer = await orders.step(orderId, 'acceptance', customer());
+    expect(byCustomer.status, 'CUSTOMER on acceptance').toBe(403);
     expect(byCustomer.contentType).toContain('application/problem+json');
 
     const otherTenant = new OrderClient(config.orderBaseUrl, randomUUID());
-    expect((await otherTenant.step(orderId, 'payment-confirmation')).status, 'owner of another tenant').toBe(404);
+    expect((await otherTenant.step(orderId, 'acceptance')).status, 'owner of another tenant').toBe(404);
 
     await new Promise((resolve) => setTimeout(resolve, QUIET_WINDOW_MS));
     expect(collector.eventsForOrder(orderId).map((event) => event.eventType)).toEqual(['OrderCreated']);
@@ -221,7 +231,7 @@ describe('HU-01 order to courier assignment', () => {
   it('(f) lets the staff reject a paid order and shows the reason to the customer', async () => {
     const reason = 'E2E: out of stock';
     const orderId = await createOrder();
-    await advance(orderId, 'payment-confirmation');
+    await pay(orderId);
     const rejection = await orders.reject(orderId, reason);
     expect(rejection.status, 'POST rejection as TENANT_STAFF').toBe(204);
 
@@ -304,7 +314,8 @@ describe('HU-01 order to courier assignment', () => {
     const couriers = await CourierStateReader.connect(config.redisUrl);
     try {
       const orderId = await createOrder(REUSE_STORE);
-      await advanceAs(reuseOrders, orderId, 'payment-confirmation', 'acceptance', 'ready');
+      await pay(orderId);
+      await advanceAs(reuseOrders, orderId, 'acceptance', 'ready');
       const assigned = await waitForOrderEvent(orderId, FLEET_EVENTS, 'CourierAssigned');
       expect(assigned.value['courierId']).toBe(REUSE_COURIER_ID);
 

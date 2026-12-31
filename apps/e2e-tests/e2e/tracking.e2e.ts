@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, TRACKING_AREA, TRACKING_COURIER_ID } from '../src/lib/config.js';
 import { randomPoint } from '../src/lib/geo.js';
-import { customer, newOrderRequest, OrderClient, staff } from '../src/lib/order-client.js';
+import { customer, identityHeaders, newOrderRequest, OrderClient, staff } from '../src/lib/order-client.js';
 import { OrderQueryClient, pollUntil } from '../src/lib/order-query-client.js';
+import { payUntilPaid } from '../src/lib/payment-client.js';
 import { TRACKING_STORE } from '../src/lib/stores.js';
 import { liveLatencies, TRACKING_SUBPROTOCOL, TrackingClient, type TrackingSession } from '../src/lib/tracking-client.js';
 
@@ -54,7 +55,8 @@ describe('HU-02 live tracking', () => {
     const early = await tracking.ticket(orderId, customer());
     // The read model may not have the order yet
     expect([404, 409], 'ticket before the pickup').toContain(early.status);
-    for (const step of ['payment-confirmation', 'acceptance', 'ready'] as const) {
+    await payUntilPaid({ payments: config.paymentBaseUrl, orders: config.orderQueryBaseUrl, headers: identityHeaders(customer(), tenantId) }, orderId);
+    for (const step of ['acceptance', 'ready'] as const) {
       expect((await orders.step(orderId, step)).status, `POST ${step}`).toBe(204);
     }
 

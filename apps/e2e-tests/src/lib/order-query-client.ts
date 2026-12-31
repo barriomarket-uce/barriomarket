@@ -19,6 +19,7 @@ export interface OrderView {
   tripId: string | null;
   rejectionReason: string | null;
   rejectedAt: string | null;
+  cancellationReason: string | null;
   createdAt: string | null;
   paidAt: string | null;
   acceptedAt: string | null;
