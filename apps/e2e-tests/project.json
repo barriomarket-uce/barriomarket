@@ -31,6 +31,14 @@
         "command": "tsx src/catalog/freshness.ts"
       }
     },
+    "e2e-expiry": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "vitest run --config vitest.expiry.config.ts"
+      }
+    },
     "load-verify": {
       "executor": "nx:run-commands",
       "cache": false,

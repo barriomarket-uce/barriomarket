@@ -3,7 +3,8 @@
 #   e2e   HU-01 and HU-02 end-to-end cases (nx run e2e-tests:e2e), 20 simulated couriers and
 #         two more, each alone in its own area: one for the second trip of the same courier and
 #         one for the live tracking. The catalog and multi-store cases go through Kong; the others call the services directly.
-#         Then the web app through Kong, with Chromium (nx run web:e2e)
+#         Then the web app through Kong, with Chromium (nx run web:e2e), and at the end the orders that nobody pays in
+#         time, with 20 s to pay, and the check that stock, money and orders agree (nx run e2e-tests:e2e-expiry)
 # "e2e" is a required check of the main branch protection.
 # Pushes to qa run the gate before the release PR is opened; workflow_dispatch runs it on any branch.
 name: E2E Tests
@@ -98,6 +99,13 @@ jobs:
 
       - name: Web tests through Kong
         run: npx nx run web:e2e
+
+      # The last one: from here on, an order has 20 s to be paid. Also after a failure, for its final check
+      - name: Orders that are not paid in time, and the final check
+        if: ${{ !cancelled() }}
+        run: |
+          $COMPOSE -f deploy/compose/docker-compose.expiry.yml up -d --no-deps --wait --wait-timeout 180 inventory-service
+          npx nx run e2e-tests:e2e-expiry
 
       - name: Collect logs
         if: always()
