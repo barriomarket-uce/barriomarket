@@ -1125,8 +1125,15 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | Registro en memoria | 16 de 16 | **6 de 8**, y los otros 2 nunca | Sí |
     | Registro en Kafka | 90 de 90 | 45 de 45 | 0 |
     | Registro en Kafka, en kind con dos réplicas y un pod de inventario borrado | 40 de 40 | 20 de 20 | 0 |
-  - **Memoria de Apicurio, con el límite de 384 MiB:** 354 MiB en memoria y 356 MiB con Kafka, tras 200 s de carga sin pausa con los 21 esquemas reales. Con 1.050 esquemas, 50 veces más, los dos la agotan: a los 268 s y a los 162 s. Un servicio pide cada esquema una vez y lo guarda.
+  - **Memoria de Apicurio, con el límite de 384 MiB:** 354 MiB en memoria y 356 MiB con Kafka, tras unos 150 s de carga sin pausa con los 21 esquemas reales. Con 1.050 esquemas, 50 veces más, los dos la agotan: a los 268 s y a los 162 s. Un servicio pide cada esquema una vez y lo guarda.
   - **Compose que ya estaba en marcha:** hay que detenerlo todo y levantarlo otra vez, sin borrar volúmenes ([README](../README.md#kafka-and-the-schema-registry-go-together)). Sin ese paso, los pagos no encuentran su pedido.
+  - **Pruebas:** 230 de integración en los cinco servicios de Java, 65 de ellas de inventario, y las de los dos de Go. La primera vez, dos de inventario fallaron en GitHub porque dependían del orden de las clases: una nueva y `ExpirationIT`, de BM-60. Reproducidas y corregidas.
+  - **En GitHub, sobre la rama** (`d320df1`, PR #62, las dos pasan al primer intento):
+
+    | | `qa` (`99f0de7`) | Rama |
+    |---|---|---|
+    | E2E Tests (runs 52806086962 y 52872913987) | 17 min 37 s; 30 casos de servicios y 165 de la web | 15 min; los mismos |
+    | Load Tests (runs 52806086911 y 52872918286) | 9 min 38 s; p99 de despacho de 0,137 s y p95 de la proyección de 89 ms | 11 min 3 s; 0,137 s y 91 ms |
   - **Sin probar:** AWS.
 
 ---
