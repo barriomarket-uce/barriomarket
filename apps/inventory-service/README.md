@@ -6,7 +6,8 @@ order until it is paid. Java 21, Spring Boot 3.5, hexagonal architecture, Postgr
 
 With many orders at once for the same product, it never sets aside more than there is.
 
-Nobody calls it to buy yet: `order-command-service` does from BM-62 on.
+When an order is cancelled or rejected, it gives its units back by itself, from the events of the order. Nobody reserves
+or confirms when buying yet: `order-command-service` does in the second part of BM-62.
 
 ## Architecture (hexagonal)
 
@@ -21,6 +22,7 @@ ec.barriomarket.inventory
 └── adapters
     ├── in/grpc            InventoryGrpcService, the server and its limits (CallLimits, CallObserver)
     ├── in/rest            InventoryController, TenantResolver, ProblemDetailsAdvice, OpenAPI
+    ├── in/messaging       OrderEventsListener (order-events)
     ├── in/scheduling      ExpirationJob
     ├── out/persistence    JDBC repositories (JdbcClient; no JPA) and the clock of PostgreSQL
     ├── out/messaging      Avro mapper and outbox publisher (libs/java/outbox)
@@ -113,7 +115,21 @@ Topic `inventory-events`, key `tenantId`, 6 partitions, 7 days. Avro in `libs/co
 | `StockConfirmed` | They leave the store | |
 | `StockReleased` | They are for sale again | `reason`: `RELEASED` or `EXPIRED` |
 
-Releasing an unknown order publishes nothing. Nobody consumes the topic yet (BM-62).
+Releasing an unknown order publishes nothing. Nobody consumes the topic.
+
+### Orders that are closed
+
+It consumes `order-events` with the group `inventory-service-orders`, from the beginning the first time.
+
+| Event | What it does |
+|---|---|
+| `OrderCancelled`, `OrderRejected` | The same as `ReleaseStock`: the units are for sale again, also if they were confirmed |
+| Any other | Nothing |
+
+- **A repeated or late event changes nothing.** One that arrives before the reservation leaves the order as released, and
+  the reservation is refused.
+- **PostgreSQL or Apicurio down:** the event is repeated until it works, and the ones after it wait.
+- An event that cannot be read is skipped, by the rules of [libs/java/kafka-consumer](../../libs/java/kafka-consumer).
 
 ## Metrics
 
@@ -124,7 +140,11 @@ Releasing an unknown order publishes nothing. Nobody consumes the topic yet (BM-
 | `inventory_operations_total{operation, result}` | gRPC calls by result (`reserved`, `insufficient_stock`, `unavailable`...) |
 | `inventory_operation_seconds{operation}` | Time until the answer |
 | `inventory_reservations_expired_total` | Reservations closed because their time was over |
+| `inventory_order_events_skipped_total{reason}` | Order events that were lost: `undeserializable` or `invalid` |
 | `outbox_*` | The ones of `libs/java/outbox` |
+
+**Any increase of `inventory_order_events_skipped_total` needs a person.** The `WARN` has the topic, the partition and the
+offset. If the event was a cancellation of a confirmed order, its units stay as sold: the owner can adjust the stock.
 
 Readiness includes the database and not Kafka: the outbox absorbs a broker outage.
 
