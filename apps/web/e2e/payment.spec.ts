@@ -25,9 +25,11 @@ test('a customer pays on the screen, and the order follows by itself', async ({ 
   const sent = charges(page);
   const id = await orderToPay(page);
   await expect(page.getByText('Pago simulado: solo valen tarjetas de prueba. No escribas una tarjeta real.')).toBeVisible();
-  // The button is at the bottom, where a phone has the navigation in the other screens
-  if (isPhone(page)) await expect(page.getByRole('navigation', { name: 'Principal' })).toBeHidden();
-  await expect(payButton(page)).toBeInViewport({ ratio: 1 });
+  if (isPhone(page)) {
+    // The button stays at the bottom, where the other screens have the navigation. On a desktop it is after the form
+    await expect(page.getByRole('navigation', { name: 'Principal' })).toBeHidden();
+    await expect(payButton(page)).toBeInViewport({ ratio: 1 });
+  }
   await expect(page.getByRole('timer')).toHaveText(/Te quedan 1[45]:\d\d para pagar\./);
   await writeCard(page, { number: APPROVED });
   expect(await written(page)).toEqual(['4242424242424242', '11', '2039', '739']);
