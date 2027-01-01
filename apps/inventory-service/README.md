@@ -21,7 +21,7 @@ ec.barriomarket.inventory
 ├── application   One service per use case, without Spring
 └── adapters
     ├── in/grpc            InventoryGrpcService, the server and its limits (CallLimits, CallObserver)
-    ├── in/rest            InventoryController, TenantResolver, ProblemDetailsAdvice, OpenAPI
+    ├── in/rest            InventoryController, RequestDeadline, TenantResolver, ProblemDetailsAdvice, OpenAPI
     ├── in/messaging       OrderEventsListener (order-events)
     ├── in/scheduling      ExpirationJob
     ├── out/persistence    JDBC repositories (JdbcClient; no JPA) and the clock of PostgreSQL
@@ -100,8 +100,18 @@ Through Kong, `/api/v1/inventory` ([openapi.yaml](openapi.yaml), also in `/docs/
 | `PUT /api/v1/inventory/{sku}` with `{"available": 0..9999}` | `TENANT_OWNER` |
 
 `PUT` sets the units for sale. The server adds the ones that are set aside, so it never breaks a reservation, and
-repeating it gives the same result. Any other group gets `403`. Errors are RFC 9457 problem details; a database that does
-not answer in time is `503` with `Retry-After` and `code: INVENTORY_UNAVAILABLE`.
+repeating it gives the same result. Any other group gets `403`. Errors are RFC 9457 problem details; a request
+without a result in time is `503` with `Retry-After` and `code: INVENTORY_UNAVAILABLE`.
+
+**Every request is answered in less than 3 seconds**, with the limits of a gRPC call: 2.5 s in all
+(`inventory.request.timeout`) and 100 in progress. The next ones get the same `503` at once.
+
+**A `503` to a `PUT` does not say if the change was stored.** Read the stock again before changing it.
+
+| When the time is over | What happens to the change |
+|---|---|
+| It was still waiting for a connection | It never starts, so it cannot overwrite what the owner saves later |
+| Its transaction had started | It goes on, and may be stored after the answer |
 
 Regenerate `openapi.yaml` with `./mvnw verify -pl :inventory-service -am -Dopenapi.regenerate=true`.
 

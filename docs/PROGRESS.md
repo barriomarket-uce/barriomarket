@@ -1170,10 +1170,28 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **CI:** el POM padre se instala una vez antes que las librerías de Java, y `npm ci` se repite solo si se corta una descarga. Los dos fallos de `qa` se reprodujeron antes de corregirlos.
   - **kind:** `deploy/kind` tiene su propio proyecto de Compose, `barriomarket-kind`, y `down.sh` se niega con cualquier otro. Probado sin levantar el clúster.
   - **Sin probar:** AWS, un ciclo completo de kind con el proyecto nuevo, y el pago en teléfonos reales, Firefox y Safari.
-- 2027-01-01: **Functional Tests falló tres veces en la misma PR, cada vez por una causa distinta** (`feat/BM-63-customer-payment`, BM-63). Las tres existían antes.
+- 2027-01-01: **Functional Tests falló cuatro veces en la misma PR, cada vez por una causa distinta** (`feat/BM-63-customer-payment`, BM-63). Las cuatro existían antes.
   - **El relay repetía eventos si el registro de esquemas no respondía.** Esperaba 61 s, su transacción vencía a los 30 s y el ciclo siguiente publicaba otra vez lo enviado. Ahora espera 5 s. Antes y después en [ADR-003](adr/ADR-003-cqrs-outbox-order-read.md#plazos-del-registro-de-esquemas-bm-63).
   - **`TimeLimitsIT` (pagos):** la solicitud original puede guardar el cobro después de responder 202, y la prueba exigía que lo hiciera el proceso periódico. Ahora prueba los dos órdenes, con un cobro y un evento en cada uno.
   - **`service.test.ts` (catálogo):** una petición que vio la caché vacía y siguió cuando la lectura de las demás ya había terminado hace otra. Es aceptable: devuelve y guarda lo mismo. La prueba espera ahora a que las 50 coincidan.
+  - **La API de inventario no tenía plazo total.** Falló después, al repetir el workflow: 3,13 s con el stock bloqueado, cuando la prueba exige menos de 3. Esperar la conexión (1 s) y el bloqueo (2 s) se sumaban; gRPC sí cortaba a los 2,5 s. Ahora GET y PUT también, con 100 solicitudes a la vez como máximo.
+
+    | Medido en local, siempre con 503 | Antes | Después |
+    |---|---|---|
+    | Conexión ocupada casi 1 s y después el stock bloqueado | 3.029 ms | 2.542 ms |
+    | Base de datos congelada | 10.020 ms (GET) | 2.515 ms (GET) y 1.018 ms (PUT) |
+
+    Un PUT que vence esperando la conexión ya no cambia el stock. Si su transacción había empezado, puede guardarse después del 503: hay que volver a leer.
+  - **Para BM-64: otras rutas REST de Java que suman esperas sin plazo total.** No se corrigieron. Leído en el código y la configuración, sin medir:
+
+    | Servicio | Rutas | Lo que se suma |
+    |---|---|---|
+    | `order-command-service` | Aceptar, rechazar y marcar listo | 1 s de conexión y 2 s de transacción; 10 s por lectura si la base no responde |
+    | `order-command-service` | Cancelar | Dos veces lo anterior, más la cancelación del viaje (dos intentos de 1 s). Si el pedido cambia mientras tanto, se repite |
+    | `order-query-service` | Las dos lecturas | 5 s de conexión por consulta. La consulta no tiene límite, tampoco si la base no responde |
+    | `auth-tenant-service` | Las de tiendas y usuarios | 5 s de conexión, 15 s de transacción y 5 s por cada llamada a Cognito. Sin límite si la base no responde |
+
+    Crear un pedido, pagar y leer un pago sí tienen plazo total. `GET /api/v1/config` no usa la base.
   - **Las pruebas no se solapan más que en `qa`:** como máximo tres de integración a la vez en ambos casos, y el registro se paró cuando la de pedidos corría sola.
 
 ---

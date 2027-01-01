@@ -81,9 +81,10 @@ paths:
       - inventory
   /api/v1/inventory/{sku}:
     put:
-      description: "Leaves that many units available, without touching the ones set\
-        \ aside for orders. Repeating the request gives the same result. The SKU is\
-        \ not compared with the catalog: a wrong one is stored and has no effect."
+      description: |-
+        Leaves that many units available, without touching the ones set aside for orders. Repeating the request gives the same result. The SKU is not compared with the catalog: a wrong one is stored and has no effect.
+
+        A 503 does not say if the change was stored. Read the stock again before changing it.
       operationId: setAvailableStock
       parameters:
       - description: Product of the catalog of the store

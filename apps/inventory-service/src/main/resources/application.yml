@@ -99,6 +99,11 @@ inventory:
   reservation-time-to-live: 15m
   # Whole seconds. Cancels a statement that waits for a lock
   transaction-timeout: 2s
+  # The REST API, with the limits of gRPC: every request is answered within this time, whatever the database does.
+  # A change out of time may have been stored or not
+  request:
+    timeout: 2500ms
+    max-concurrent: 100
   orders:
     group-id: inventory-service-orders
   expiration:

@@ -41,10 +41,12 @@ import org.springframework.web.bind.annotation.RestController;
         content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
 public class InventoryController {
 
+    private final RequestDeadline deadline;
     private final GetInventoryUseCase getInventory;
     private final AdjustStockUseCase adjustStock;
 
-    public InventoryController(GetInventoryUseCase getInventory, AdjustStockUseCase adjustStock) {
+    InventoryController(RequestDeadline deadline, GetInventoryUseCase getInventory, AdjustStockUseCase adjustStock) {
+        this.deadline = deadline;
         this.getInventory = getInventory;
         this.adjustStock = adjustStock;
     }
@@ -55,7 +57,7 @@ public class InventoryController {
     @AllowedGroups({Group.TENANT_OWNER, Group.TENANT_STAFF})
     @ApiResponse(responseCode = "200", description = "The stock, by SKU")
     public InventoryResponse get(@Parameter(hidden = true) TenantId tenantId) {
-        return InventoryResponse.of(getInventory.inventoryOf(tenantId));
+        return InventoryResponse.of(deadline.answer(permit -> getInventory.inventoryOf(tenantId, permit)));
     }
 
     @PutMapping(path = "/{sku}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -63,7 +65,9 @@ public class InventoryController {
             description = """
                     Leaves that many units available, without touching the ones set aside for orders. Repeating the \
                     request gives the same result. The SKU is not compared with the catalog: a wrong one is stored \
-                    and has no effect.""")
+                    and has no effect.
+
+                    A 503 does not say if the change was stored. Read the stock again before changing it.""")
     @AllowedGroups(Group.TENANT_OWNER)
     @ApiResponse(responseCode = "200", description = "The product with its new stock")
     public StockResponse setAvailable(@Parameter(hidden = true) TenantId tenantId,
@@ -72,6 +76,9 @@ public class InventoryController {
                                               schema = @Schema(minLength = 1, maxLength = Sku.MAX_LENGTH))
                                       @PathVariable String sku,
                                       @Valid @RequestBody AdjustStockRequest body) {
-        return StockResponse.of(adjustStock.setAvailable(tenantId, new Sku(sku), new AvailableUnits(body.available())));
+        Sku product = new Sku(sku);
+        AvailableUnits available = new AvailableUnits(body.available());
+        return StockResponse.of(deadline.answer(permit ->
+                adjustStock.setAvailable(tenantId, product, available, permit)));
     }
 }

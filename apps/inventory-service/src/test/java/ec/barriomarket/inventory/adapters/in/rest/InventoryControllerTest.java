@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,6 +25,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -33,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(InventoryController.class)
+@Import(RequestDeadline.class)
 class InventoryControllerTest {
 
     private static final TenantId TENANT = new TenantId(UUID.randomUUID());
@@ -58,7 +61,7 @@ class InventoryControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"TENANT_OWNER", "TENANT_STAFF"})
     void theMerchantReadsTheStockOfTheirStore(String group) throws Exception {
-        when(getInventory.inventoryOf(TENANT)).thenReturn(List.of(BREAD));
+        when(getInventory.inventoryOf(eq(TENANT), any())).thenReturn(List.of(BREAD));
 
         mvc.perform(as(group, get("/api/v1/inventory")))
                 .andExpect(status().isOk())
@@ -72,7 +75,7 @@ class InventoryControllerTest {
 
     @Test
     void theOwnerSetsTheAvailableUnits() throws Exception {
-        when(adjustStock.setAvailable(TENANT, new Sku("SKU-PAN"), new AvailableUnits(10))).thenReturn(BREAD);
+        when(adjustStock.setAvailable(eq(TENANT), eq(new Sku("SKU-PAN")), eq(new AvailableUnits(10)), any())).thenReturn(BREAD);
 
         mvc.perform(as("TENANT_OWNER", adjust("SKU-PAN", "{\"available\": 10}")))
                 .andExpect(status().isOk())
@@ -130,7 +133,7 @@ class InventoryControllerTest {
 
     @Test
     void withoutADatabaseItAsksToRetry() throws Exception {
-        when(getInventory.inventoryOf(any())).thenThrow(new CannotCreateTransactionException("no connection"));
+        when(getInventory.inventoryOf(any(), any())).thenThrow(new CannotCreateTransactionException("no connection"));
 
         mvc.perform(as("TENANT_OWNER", get("/api/v1/inventory")))
                 .andExpect(status().isServiceUnavailable())
@@ -140,7 +143,7 @@ class InventoryControllerTest {
 
     @Test
     void aBrokenConstraintIsNotATemporaryError() {
-        when(getInventory.inventoryOf(any())).thenThrow(new DataIntegrityViolationException("stock_reserved_within_on_hand"));
+        when(getInventory.inventoryOf(any(), any())).thenThrow(new DataIntegrityViolationException("stock_reserved_within_on_hand"));
 
         assertThatThrownBy(() -> mvc.perform(as("TENANT_OWNER", get("/api/v1/inventory"))))
                 .hasCauseInstanceOf(DataIntegrityViolationException.class);

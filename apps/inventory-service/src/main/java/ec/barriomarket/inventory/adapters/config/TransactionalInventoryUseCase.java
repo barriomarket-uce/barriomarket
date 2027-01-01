@@ -7,6 +7,7 @@ import ec.barriomarket.inventory.domain.model.StockLevel;
 import ec.barriomarket.inventory.domain.model.TenantId;
 import ec.barriomarket.inventory.ports.in.AdjustStockUseCase;
 import ec.barriomarket.inventory.ports.in.GetInventoryUseCase;
+import ec.barriomarket.inventory.ports.in.StartPermit;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
@@ -23,12 +24,12 @@ public final class TransactionalInventoryUseCase implements GetInventoryUseCase,
     }
 
     @Override
-    public List<StockLevel> inventoryOf(TenantId tenantId) {
-        return transaction.execute(status -> delegate.inventoryOf(tenantId));
+    public List<StockLevel> inventoryOf(TenantId tenantId, StartPermit permit) {
+        return transaction.execute(status -> delegate.inventoryOf(tenantId, permit));
     }
 
     @Override
-    public StockLevel setAvailable(TenantId tenantId, Sku sku, AvailableUnits available) {
-        return transaction.execute(status -> delegate.setAvailable(tenantId, sku, available));
+    public StockLevel setAvailable(TenantId tenantId, Sku sku, AvailableUnits available, StartPermit permit) {
+        return transaction.execute(status -> delegate.setAvailable(tenantId, sku, available, permit));
     }
 }

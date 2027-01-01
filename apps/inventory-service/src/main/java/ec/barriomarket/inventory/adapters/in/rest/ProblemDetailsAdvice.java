@@ -52,12 +52,23 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         return problem;
     }
 
+    /** Out of time, or too many requests at once. */
+    @ExceptionHandler(InventoryUnavailableException.class)
+    ResponseEntity<ProblemDetail> withoutResult(InventoryUnavailableException e) {
+        log.warn("The request has no result: {}", e.getMessage());
+        return unavailable();
+    }
+
     @ExceptionHandler({DataAccessException.class, TransactionException.class})
     ResponseEntity<ProblemDetail> databaseFailure(NestedRuntimeException e) {
         if (!DatabaseFailures.isTransient(e)) {
             throw e;
         }
         log.warn("The database did not finish the operation: {}", e.toString());
+        return unavailable();
+    }
+
+    private static ResponseEntity<ProblemDetail> unavailable() {
         ProblemDetail problem = problem(HttpStatus.SERVICE_UNAVAILABLE, "Inventory unavailable",
                 "The stock could not be read or changed in time. Retry the request.");
         problem.setProperty(CODE, "INVENTORY_UNAVAILABLE");
