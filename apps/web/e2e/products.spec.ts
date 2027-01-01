@@ -33,6 +33,8 @@ async function ask(user: string, method: string, path: string, body?: object): P
   return response.status === 204 ? undefined : response.json();
 }
 const stockOf = async (sku: string) => ((await ask(OWNER, 'GET', '/inventory')) as { items: Stock[] }).items.find((item) => item.sku === sku);
+/** The units of a closed order come back with its event. Without this wait, they would reach the next test. */
+const untilAvailable = (sku: string, units: number) => expect.poll(async () => (await stockOf(sku))?.available, NEXT_READ).toBe(units);
 const cancel = (orderId: string) => ask('demo-customer', 'POST', `/orders/${orderId}/cancellation`, { reason: 'E2E' });
 
 const rowOf = (page: Page, sku: string): Locator => page.locator(`[data-product="${sku}"]`);
@@ -80,7 +82,8 @@ test('the owner adjusts the units, and the customer buys up to what is left', as
   await expect(rowOf(owner, sku).getByText('3 disponibles')).toBeVisible();
 
   await openStore(customer, STORE);
-  await expect(customer.getByText('Quedan 3')).toBeVisible();
+  // The product of the other size can have the same units
+  await expect(customer.getByRole('listitem').filter({ hasText: name }).getByText('Quedan 3')).toBeVisible();
   const add = customer.getByRole('button', { name: `Agregar ${name}` });
   for (let taps = 0; taps < 4; taps++) await add.click();
   await expect(customer.getByText(`Solo quedan 3 de ${name}`)).toBeVisible();
@@ -161,6 +164,7 @@ test('an order takes units while the owner writes: they are not given back', asy
   expect(await stockOf(product.sku)).toMatchObject({ available: 20, reserved: (before?.reserved ?? 0) + 2 });
   await expect(rowOf(page, product.sku).getByText(/apartadas? en pedidos sin pagar/)).toBeVisible();
   await cancel(orderId);
+  await untilAvailable(product.sku, 22);
 });
 
 test('after a 503 it reads what happened, and repeats nothing by itself', async ({ page }, testInfo) => {
@@ -234,6 +238,7 @@ test('the order is not rejected and the product is marked: the store reads both'
   await page.unroute('**/rejection');
   await dialog.getByRole('button', { name: 'Rechazar pedido' }).click();
   await expectSoon(panel.getByText(`Pedido rechazado: Sin stock de ${name}`));
+  await untilAvailable(sku, 12);
 });
 
 test('a whole purchase while nobody can say what is left', async ({ page }, testInfo) => {

@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signInAt } from '../src/lib/gateway-session.js';
 import { sendJson, type ApiResponse, type ProblemDetail } from '../src/lib/http.js';
 import { idempotencyHeader, newOrderRequest } from '../src/lib/order-client.js';
+import { pollUntil } from '../src/lib/order-query-client.js';
 import { EL_VECINO, LA_ESPIGA, STOCK_STORE } from '../src/lib/stores.js';
 
 // The stock that a merchant sees and changes (BM-60, BM-63), and what its customers see, through Kong and with the tokens of the issuer of Compose. What the
@@ -154,6 +155,8 @@ describe('Sold out, and what is left for a customer', () => {
     const again = await order(1);
     expect(again.status).toBe(201);
     for (const { body } of [reserved, again]) expect((await call('POST', `/api/v1/orders/${body?.orderId}/cancellation`, 'demo-customer', { reason: 'E2E' })).status).toBe(204);
+    // Their units come back with the events, and would change the ones of the next case
+    expect((await pollUntil(now, (stock) => stock?.available === 6, { timeoutMs: 20_000, intervalMs: 250 }))?.available).toBe(6);
   });
 
   it('(am) of two changes over the same units, one is refused with the units that there are', async () => {
