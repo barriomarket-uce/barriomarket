@@ -22,6 +22,13 @@ import java.util.OptionalInt;
 @Component
 public class JdbcStockRepository implements StockRepository {
 
+    /**
+     * A change is always newer than the last one of its row, also if the clock of the server was set back: the web keeps
+     * the newest of two answers. It is read with the row locked, not before the wait.
+     */
+    private static final String NEXT_UPDATED_AT =
+            "greatest(clock_timestamp(), stock.updated_at + interval '1 microsecond')";
+
     private final JdbcClient jdbc;
 
     public JdbcStockRepository(JdbcClient jdbc) {
@@ -49,10 +56,10 @@ public class JdbcStockRepository implements StockRepository {
                         UPDATE stock
                         SET on_hand = on_hand + line.quantity * :onHand,
                             reserved = reserved + line.quantity * :reserved,
-                            updated_at = clock_timestamp()
+                            updated_at = %s
                         FROM unnest(:skus::text[], :quantities::int[]) AS line (sku, quantity)
                         WHERE stock.tenant_id = :tenantId AND stock.sku = line.sku
-                        """)
+                        """.formatted(NEXT_UPDATED_AT))
                 .param("onHand", movement.onHand())
                 .param("reserved", movement.reserved())
                 .param("skus", LineArrays.skus(content.lines()))
@@ -89,10 +96,7 @@ public class JdbcStockRepository implements StockRepository {
                 .optional();
     }
 
-    /**
-     * The time is read again in DO UPDATE, once the row is locked. The one of excluded is from before the wait, and
-     * could be older than the change that this one waited for.
-     */
+    /** DO UPDATE does not take the time of excluded, which is from before the wait for the lock. */
     @Override
     public Optional<StockLevel> setAvailable(TenantId tenantId, Sku sku, AvailableUnits available,
                                              OptionalInt expected) {
@@ -102,10 +106,10 @@ public class JdbcStockRepository implements StockRepository {
                         WHERE coalesce(:expected, 0) = 0
                            OR EXISTS (SELECT 1 FROM stock WHERE tenant_id = :tenantId AND sku = :sku)
                         ON CONFLICT (tenant_id, sku) DO UPDATE
-                        SET on_hand = stock.reserved + excluded.on_hand, updated_at = clock_timestamp()
+                        SET on_hand = stock.reserved + excluded.on_hand, updated_at = %s
                         WHERE :expected IS NULL OR stock.on_hand - stock.reserved = :expected
                         RETURNING sku, on_hand, reserved, sold_out, updated_at
-                        """)
+                        """.formatted(NEXT_UPDATED_AT))
                 .param("tenantId", tenantId.value())
                 .param("sku", sku.value())
                 .param("available", available.value())
@@ -117,10 +121,10 @@ public class JdbcStockRepository implements StockRepository {
     @Override
     public Optional<StockLevel> setSoldOut(TenantId tenantId, Sku sku, boolean soldOut) {
         return jdbc.sql("""
-                        UPDATE stock SET sold_out = :soldOut, updated_at = clock_timestamp()
+                        UPDATE stock SET sold_out = :soldOut, updated_at = %s
                         WHERE tenant_id = :tenantId AND sku = :sku
                         RETURNING sku, on_hand, reserved, sold_out, updated_at
-                        """)
+                        """.formatted(NEXT_UPDATED_AT))
                 .param("soldOut", soldOut)
                 .param("tenantId", tenantId.value())
                 .param("sku", sku.value())

@@ -92,7 +92,7 @@ of connections by age without losing a call, and a shutdown that waits for the c
   expired reservation cannot be confirmed, even before that.
 
 - The mark of a sold-out product is in the same row that a reservation locks, so an order sees it or comes before it.
-- `updated_at` is the moment of the write, with the lock held. The web keeps the newest of two answers by it.
+- `updated_at` is the moment of the write, with the lock held, and always later than the last one of its row, also if the clock of the server goes back. The web keeps the newest of two answers by it.
 
 `StockConcurrencyIT` fails without the `FOR UPDATE`.
 

@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -31,6 +32,13 @@ class InventoryApiIT extends AbstractIntegrationTest {
                 .header("X-Tenant-Id", tenant.toString()).header("X-User-Groups", "TENANT_OWNER")
                 .contentType(MediaType.APPLICATION_JSON).body(Map.of("available", available))
                 .retrieve().body(JsonNode.class);
+    }
+
+    private void mark(UUID tenant, String sku) {
+        RestClient.create("http://localhost:" + first.httpPort()).put().uri("/api/v1/inventory/{sku}/sold-out", sku)
+                .header("X-Tenant-Id", tenant.toString()).header("X-User-Groups", "TENANT_STAFF")
+                .contentType(MediaType.APPLICATION_JSON).body(Map.of("soldOut", true))
+                .retrieve().toBodilessEntity();
     }
 
     private static String units(JsonNode product) {
@@ -83,6 +91,28 @@ class InventoryApiIT extends AbstractIntegrationTest {
 
             assertThat(Instant.parse(waiting.join().get("updatedAt").asText())).isAfter(before);
         }
+    }
+
+    /** The clock of a server can be set back. The row is moved to the future instead. */
+    @Test
+    void aChangeIsNewerThanTheLastOneAlsoWhenTheClockGoesBack() {
+        StockFixture store = new StockFixture(db).with("SKU-A", 10);
+        Instant ahead = db.sql("UPDATE stock SET updated_at = clock_timestamp() + interval '1 hour' "
+                        + "WHERE tenant_id = ? RETURNING updated_at").param(store.tenantId)
+                .query(OffsetDateTime.class).single().toInstant();
+
+        adjust(store.tenantId, "SKU-A", 7);
+        Instant adjusted = updatedAt(store.tenantId);
+        first.reserve(UUID.randomUUID(), store.tenantId, Map.of("SKU-A", 1));
+        Instant reserved = updatedAt(store.tenantId);
+        mark(store.tenantId, "SKU-A");
+        Instant marked = updatedAt(store.tenantId);
+
+        assertThat(List.of(ahead, adjusted, reserved, marked)).isSorted().doesNotHaveDuplicates();
+    }
+
+    private Instant updatedAt(UUID tenant) {
+        return Instant.parse(read(tenant).get("items").get(0).get("updatedAt").asText());
     }
 
     private static Instant touch(Connection connection, UUID tenant) throws SQLException {

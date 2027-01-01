@@ -1186,7 +1186,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
 - 2027-01-01: **La tienda maneja sus productos y su stock en la web** (`feat/BM-63-store-products`, BM-63, segunda de dos PR). Probado en Compose, sin AWS. No se marca ningún REQ. Reglas, medición y límites en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-63-productos-y-stock-en-la-web).
   - **Qué hay:** la pantalla "Productos". El dueño y el personal ven las unidades y marcan agotado; solo el dueño ajusta. Al rechazar un pedido sin stock se pueden marcar sus productos. El cliente ve "Agotado" y "Quedan N" antes de comprar.
   - **Agotado es una marca en `inventory-service`** (migración V3) que conserva las unidades. Ajustar avisa si otro las cambió antes.
-  - **Corregido:** un cambio de stock que esperaba a otro guardaba una hora anterior a la del primero. La prueba falló antes del cambio.
+  - **Corregido:** un cambio de stock que esperaba a otro guardaba una hora anterior a la del primero. Y si el reloj del servidor retrocedía, la web no mostraba un cambio ya guardado: pasó en local, donde el reloj de Docker salta unos 3 s. Las dos pruebas fallaron antes del cambio.
   - **Medido:** 50 consultas/s de clientes no cambian el tiempo de crear pedidos (p95 de 13 a 16 ms, con y sin ellas).
   - **Pruebas en local:** 37 casos de servicios, 214 de la web y 2 de vencimiento, con la comprobación de stock, dinero y pedidos al final. La tienda `e2e-stock` es nueva.
   - **Compose:** `POSTGRES_PORT` cambia el puerto de PostgreSQL en el equipo, por si el 5432 está ocupado.

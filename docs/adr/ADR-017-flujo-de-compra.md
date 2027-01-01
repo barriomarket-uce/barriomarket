@@ -490,7 +490,7 @@ La tienda ve sus productos con su stock, los marca agotados y ajusta sus unidade
 
 **Un 503 no dice si se guardó.** La web bloquea el producto, espera 2 s, relee y dice lo que hay. Nunca repite el cambio. Si tampoco puede leer, deja solo "Revisar".
 
-**`updated_at` es el momento de la escritura,** con la fila ya bloqueada. Antes era el del inicio de la espera: un cambio que esperó a otro quedaba con una hora anterior, y la web habría mostrado el dato viejo.
+**`updated_at` es el momento de la escritura,** con la fila ya bloqueada. Antes era el del inicio de la espera: un cambio que esperó a otro quedaba con una hora anterior, y la web habría mostrado el dato viejo. Además es siempre posterior al anterior de su fila, aunque el reloj del servidor retroceda: si no, la web no mostraría un cambio ya guardado hasta recargar.
 
 | Dos cambios seguidos, el segundo esperando al primero | Hora guardada del primero | Hora guardada del segundo |
 |---|---|---|
