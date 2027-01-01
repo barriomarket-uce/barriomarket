@@ -14,6 +14,10 @@ import ec.barriomarket.order.events.v1.OrderPaid;
 import ec.barriomarket.order.events.v1.OrderReadyForPickup;
 import ec.barriomarket.order.events.v1.OrderRejected;
 
+import org.apache.avro.Schema;
+import org.apache.avro.generic.GenericData;
+import org.apache.avro.generic.GenericRecord;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -32,7 +36,21 @@ public final class AvroEvents {
                         .setUnitPrice("4.50").setQuantity(2).build()))
                 .setDeliveryFee("1.50").setDiscount("0.00").setTotal("10.50")
                 .setPickupLat(-0.1807).setPickupLon(-78.4678).setDropoffLat(-0.19).setDropoffLon(-78.48)
+                .setPaymentDueAt(at.plusSeconds(900))
                 .build();
+    }
+
+    /** The same event with the schema from before BM-63, which has no paymentDueAt. */
+    public static GenericRecord createdBeforeTheTimeLimit(String orderId, String tenantId, String customerId, Instant at) {
+        Schema current = OrderCreated.getClassSchema();
+        Schema before = Schema.createRecord(current.getName(), current.getDoc(), current.getNamespace(), false,
+                current.getFields().stream().filter(field -> !field.name().equals("paymentDueAt"))
+                        .map(field -> new Schema.Field(field, field.schema())).toList());
+        OrderCreated event = created(orderId, tenantId, customerId, at);
+        GenericRecord record = new GenericData.Record(before);
+        before.getFields().forEach(field -> record.put(field.name(), event.get(field.name())));
+        record.put("occurredAt", at.toEpochMilli());
+        return record;
     }
 
     public static OrderPaid paid(String orderId, String tenantId, Instant at) {

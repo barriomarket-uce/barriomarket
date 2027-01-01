@@ -46,7 +46,7 @@ final class ProjectionEventMapper {
                     e.getLines().stream().map(ProjectionEventMapper::line).toList(),
                     e.getDeliveryFee(), e.getDiscount(), e.getTotal(),
                     new GeoPoint(e.getPickupLat(), e.getPickupLon()),
-                    new GeoPoint(e.getDropoffLat(), e.getDropoffLon())));
+                    new GeoPoint(e.getDropoffLat(), e.getDropoffLon()), e.getPaymentDueAt()));
             case OrderPaid e -> new ProjectionCommand(e.getOrderId(), e.getTenantId(),
                     new OrderPaidFact(e.getOrderVersion(), e.getOccurredAt()));
             case OrderAccepted e -> new ProjectionCommand(e.getOrderId(), e.getTenantId(),

@@ -15,9 +15,10 @@ public sealed interface OrderFact extends ProjectionFact {
 
     long orderVersion();
 
+    /** @param paymentDueAt until when it can be paid; null in the events from before BM-63 */
     record OrderCreatedFact(long orderVersion, Instant occurredAt, String customerId, String currency,
                             List<OrderLineView> lines, String deliveryFee, String discount, String total,
-                            GeoPoint pickup, GeoPoint dropoff) implements OrderFact {
+                            GeoPoint pickup, GeoPoint dropoff, Instant paymentDueAt) implements OrderFact {
         public OrderCreatedFact {
             Objects.requireNonNull(occurredAt, "occurredAt");
             Objects.requireNonNull(customerId, "customerId");

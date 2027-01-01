@@ -42,6 +42,7 @@ class ProjectionEventMapperTest {
         assertThat(fact.total()).isEqualTo("10.50");
         assertThat(fact.pickup()).isEqualTo(new GeoPoint(-0.1807, -78.4678));
         assertThat(fact.dropoff()).isEqualTo(new GeoPoint(-0.19, -78.48));
+        assertThat(fact.paymentDueAt()).isEqualTo(AT.plusSeconds(900));
         assertThat(ProjectionEventMapper.occurredAt(command)).isEqualTo(AT);
     }
 

@@ -313,6 +313,20 @@ components:
         paidAt:
           type: string
           format: date-time
+        paymentDueAt:
+          type: string
+          format: date-time
+          description: Until when the order can be paid; then it is cancelled. Null
+            for the orders from before the service knew it
+        paymentTimeLeftSeconds:
+          type: integer
+          format: int64
+          description: "Whole seconds left to pay when this answer was written, so\
+            \ a client does not need its own clock to count them. Zero does not mean\
+            \ that the order is cancelled yet: its status says it. Null unless the\
+            \ order waits for its payment and paymentDueAt is known"
+          example: 840
+          minimum: 0
         pickup:
           $ref: "#/components/schemas/GeoPointResponse"
         readyAt:

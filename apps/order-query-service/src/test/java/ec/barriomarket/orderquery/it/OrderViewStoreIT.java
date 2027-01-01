@@ -39,6 +39,7 @@ class OrderViewStoreIT extends AbstractIntegrationTest {
         assertThat(instant(snapshot, "rejected_at")).isEqualTo(Snapshots.REJECTED_AT);
         assertThat(instant(snapshot, "in_transit_at")).isEqualTo(Snapshots.IN_TRANSIT_AT);
         assertThat(instant(snapshot, "delivered_at")).isEqualTo(Snapshots.DELIVERED_AT);
+        assertThat(instant(snapshot, "payment_due_at")).isEqualTo(Snapshots.PAYMENT_DUE_AT);
     }
 
     private String text(OrderView.Snapshot row, String column) {

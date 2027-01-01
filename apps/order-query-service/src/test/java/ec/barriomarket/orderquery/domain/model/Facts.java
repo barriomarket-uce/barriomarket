@@ -23,6 +23,7 @@ public final class Facts {
     public static final String TRIP = "trip-1";
     public static final String COURIER = "courier-9";
     public static final Instant T0 = Instant.parse("2026-12-10T12:00:00Z");
+    public static final Instant PAYMENT_DUE = T0.plusSeconds(900);
     public static final GeoPoint PICKUP = new GeoPoint(-0.1807, -78.4678);
     public static final GeoPoint DROPOFF = new GeoPoint(-0.1900, -78.4800);
 
@@ -32,7 +33,14 @@ public final class Facts {
     public static OrderCreatedFact created() {
         return new OrderCreatedFact(0, T0, CUSTOMER, "USD",
                 List.of(new OrderLineView("SKU-1", "Seco de pollo", "4.50", 2)),
-                "1.50", "0.00", "10.50", PICKUP, DROPOFF);
+                "1.50", "0.00", "10.50", PICKUP, DROPOFF, PAYMENT_DUE);
+    }
+
+    /** As the events from before BM-63, which do not say until when the order can be paid. */
+    public static OrderCreatedFact createdBeforeTheTimeLimit() {
+        OrderCreatedFact fact = created();
+        return new OrderCreatedFact(0, T0, CUSTOMER, "USD", fact.lines(), fact.deliveryFee(), fact.discount(),
+                fact.total(), PICKUP, DROPOFF, null);
     }
 
     public static OrderPaidFact paid() {
