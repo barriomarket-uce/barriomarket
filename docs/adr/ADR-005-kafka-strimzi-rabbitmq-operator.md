@@ -15,7 +15,7 @@ El Learner Lab no ofrece Amazon MSK ni Amazon MQ, y el proyecto no usa charts ni
 
 ## Decisión
 
-> **Alcance (2026-12-28):** sin facturación ([ADR-016](ADR-016-recorte-13-servicios.md)). El tópico `billing-events` se retira en BM-64; hoy existen además `fleet-events` y `tenant-events`.
+> **Alcance (2026-12-28):** sin facturación ([ADR-016](ADR-016-recorte-13-servicios.md)). El tópico `billing-events` se retira en BM-64 (hecho el 2027-01-01); hoy existen además `fleet-events` y `tenant-events`.
 
 - **Kafka con Strimzi (KRaft)** instalado con el chart oficial `oci://quay.io/strimzi-helm/strimzi-kafka-operator` y los CR `Kafka` y `KafkaNodePool` (`infra/k8s/academy/kafka.yaml`): 1 nodo con rol controller + broker, `replication.factor=1`, PVC gp3 de 5 GiB y heap de 512 MiB.
   - Tópicos: `order-ready-topic` (particionado por `tenant_id`), `order-events` y `billing-events`.

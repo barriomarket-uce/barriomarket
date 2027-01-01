@@ -76,7 +76,6 @@ services:
         bin=/opt/kafka/bin/kafka-topics.sh
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-ready-topic --partitions 6 --replication-factor 1 --config retention.ms=86400000
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic order-events --partitions 6 --replication-factor 1
-        $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic billing-events --partitions 3 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic fleet-events --partitions 6 --replication-factor 1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic tenant-events --partitions 3 --replication-factor 1 --config retention.ms=-1
         $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic inventory-events --partitions 6 --replication-factor 1
@@ -85,7 +84,7 @@ services:
         for topic in kafkasql-journal kafkasql-snapshots registry-events; do
           $$bin --bootstrap-server kafka:9092 --create --if-not-exists --topic $$topic --partitions 1 --replication-factor 1 --config cleanup.policy=delete --config retention.ms=-1
         done
-        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,billing-events,fleet-events,tenant-events,inventory-events,payment-events,kafkasql-journal
+        $$bin --bootstrap-server kafka:9092 --describe --topic order-ready-topic,order-events,fleet-events,tenant-events,inventory-events,payment-events,kafkasql-journal
     healthcheck:
       disable: true
 

@@ -87,17 +87,6 @@ spec:
   partitions: 6
   replicas: 1
 ---
-apiVersion: kafka.strimzi.io/v1
-kind: KafkaTopic
-metadata:
-  name: billing-events
-  namespace: bm-messaging
-  labels:
-    strimzi.io/cluster: bm-kafka
-spec:
-  partitions: 3
-  replicas: 1
----
 # CourierAssigned and DispatchFailed from fleet-dispatch-engine (key tenantId)
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic

@@ -1,4 +1,4 @@
--- BarrioMarket: 13 logical schemas in a single PostgreSQL 16 database, one login role per service.
+-- BarrioMarket: 11 logical schemas in a single PostgreSQL 16 database, one login role per service.
 -- Identical for Docker Compose and RDS. Run with psql, passing one password per role:
 --   psql -v ON_ERROR_STOP=1 -v pw_auth=... -v pw_order_cmd=... ... -v pw_backup=... -f bm-schemas.sql
 -- Idempotent: re-running it rotates the passwords and keeps existing schemas.
@@ -45,11 +45,9 @@ SELECT public.bm_create_service_schema('payment',      'svc_payment',      :'pw_
 SELECT public.bm_create_service_schema('inventory',    'svc_inventory',    :'pw_inventory');
 SELECT public.bm_create_service_schema('catalog',      'svc_catalog',      :'pw_catalog');
 SELECT public.bm_create_service_schema('fleet',        'svc_fleet',        :'pw_fleet');
-SELECT public.bm_create_service_schema('billing',      'svc_billing',      :'pw_billing');
 SELECT public.bm_create_service_schema('notification', 'svc_notification', :'pw_notification');
 SELECT public.bm_create_service_schema('reporting',    'svc_reporting',    :'pw_reporting');
 SELECT public.bm_create_service_schema('ai_audit',     'svc_ai',           :'pw_ai');
-SELECT public.bm_create_service_schema('merchant',     'svc_merchant',     :'pw_merchant');
 SELECT public.bm_create_service_schema('n8n',          'svc_n8n',          :'pw_n8n');
 
 -- Read-only role for the backup CronJob (pg_dump)
@@ -64,7 +62,7 @@ ALTER ROLE svc_backup WITH PASSWORD :'pw_backup';
 GRANT CONNECT ON DATABASE barriomarket TO svc_backup;
 GRANT pg_read_all_data TO svc_backup;
 
--- Isolation check: must return 13 rows, one per schema and its owner
+-- Isolation check: must return 11 rows, one per schema and its owner
 SELECT n.nspname AS schema, r.rolname AS owner
 FROM pg_namespace n
 JOIN pg_roles r ON r.oid = n.nspowner

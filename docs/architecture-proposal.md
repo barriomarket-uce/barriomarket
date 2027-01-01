@@ -10,7 +10,7 @@ Oficina de Arquitectura Empresarial — CTO Office
 >
 > - Cada sección que describe algo retirado lleva un aviso al empezar. Su contenido no se reescribió: los Capítulos 1 a 12 son diseño de referencia.
 > - El flujo de compra vigente es [ADR-017](adr/ADR-017-flujo-de-compra.md): pedido calculado por el servidor, stock reservado 15 minutos y pasarela simulada, sin efectivo por ahora.
-> - El Anexo C copia los scripts actuales, que aún nombran lo retirado. Esos restos los quita BM-64.
+> - BM-64 quitó los restos de lo retirado de los scripts y de sus copias en el Anexo C (2027-01-01).
 > - Si este documento contradice a CLAUDE.md, a un ADR, al plan del sprint activo o a docs/requirements.md, valen ellos.
 
 Tabla de Contenidos
@@ -160,7 +160,7 @@ R = Responsable, A = Aprobador, C = Consultado, I = Informado.
 | --- | --- | --- |
 | Restricción | Todo el código reside en un único monorepo Nx | Límites de módulo con @nx/enforce-module-boundaries y tags por dominio |
 | Restricción | QA y PROD viven solo en AWS Academy Learner Lab: us-east-1, solo LabRole, instancias hasta medium, sin servicios gestionados de mensajería ni búsqueda | Decisiones ADR-007, ADR-008, ADR-010 y ADR-013; plataforma in-cluster (Capítulo 13) |
-| Restricción | Base de datos por microservicio con una sola instancia RDS | 13 esquemas aislados por rol (infra/sql/bm-schemas.sql) + DynamoDB + Redis |
+| Restricción | Base de datos por microservicio con una sola instancia RDS | 11 esquemas aislados por rol (infra/sql/bm-schemas.sql) + DynamoDB + Redis |
 | Supuesto | Los tenants poseen RUC activo y certificado .p12 vigente | Validación en onboarding y alerta 30 días antes de vencimiento |
 | Riesgo alto | Indisponibilidad del SRI en horas pico tributarias | ACL con estado PENDING\_AUTHORIZATION y reintentos delegados al proveedor |
 | Riesgo alto | Olvidar destruir el clúster al cerrar la sesión del laboratorio | down.sh obligatorio y cost-meter.sh con corte en USD 18 (§13.11) |
@@ -192,7 +192,7 @@ La siguiente matriz correlaciona cada requerimiento con el componente técnico r
 | **REQ-08** | Testing | JUnit 5 + Testcontainers, go test -race, Jest, Pytest, k6, JMeter | Pirámide de pruebas + pruebas de carga | Detectar regresiones de rendimiento antes de PROD | Cobertura ≥ 80% en domain; k6 smoke | k6 ≈ 50 RPS contra el NLB, errores < 0,1% |
 | **REQ-09** | Contenedores | Dockerfiles multi-stage por app; Amazon ECR en la pila persistente | Multi-stage, distroless/alpine, BuildKit --mount=type=cache, multi-arquitectura | Imágenes delgadas, builds rápidos, menor superficie de ataque | Go < 25 MB, Java < 220 MB, Trivy sin críticos | Escaneo ECR on-push; retención 5 imágenes |
 | **REQ-10** | Principios de Diseño | Todo el código | SOLID, DRY, KISS, YAGNI, Encapsulación, GRASP (§5.3) | Mantenibilidad y evolución independiente de cada servicio | Reglas de arquitectura en cada PR | main sin violaciones |
-| **REQ-11** | Bases de Datos | 1 RDS PostgreSQL 16 db.t4g.micro con 13 esquemas aislados por rol (infra/sql/bm-schemas.sql) + DynamoDB bm-tracking-history + Redis in-cluster (Capítulo 7) | Database per Service como frontera lógica (esquema + rol) | Elimina acoplamiento por datos compartidos dentro del presupuesto del laboratorio | Verificación devuelve 13 esquemas; aislamiento entre roles | 16 servicios con credencial propia; respaldos activos |
+| **REQ-11** | Bases de Datos | 1 RDS PostgreSQL 16 db.t4g.micro con 11 esquemas aislados por rol (infra/sql/bm-schemas.sql) + DynamoDB bm-tracking-history + Redis in-cluster (Capítulo 7) | Database per Service como frontera lógica (esquema + rol) | Elimina acoplamiento por datos compartidos dentro del presupuesto del laboratorio | Verificación devuelve 13 esquemas; aislamiento entre roles | 16 servicios con credencial propia; respaldos activos |
 | **REQ-12** | Servicios AWS Core | EKS, RDS, DynamoDB, Lambda, Athena, ECR y S3 con LabRole; secretos como Kubernetes Secrets | Servicios gestionados disponibles en el laboratorio | Reducir carga operativa sin crear roles IAM (ADR-013) | terraform plan sin drift; EKS, RDS, DynamoDB operativos | Además Lambda y consulta Athena operativas |
 | **REQ-13** | IaC | infra/terraform/envs/academy-persistent y academy-ephemeral; scripts bootstrap.sh, up.sh, down.sh, cost-meter.sh | Terraform modular con backend S3 y bloqueo nativo (use\_lockfile) | Reproducibilidad, revisión por PR y ciclo apply/destroy por sesión | validate/tflint/checkov; apply < 45 min; destroy sin huérfanos | Apply con NAT y NLB; destroy sin huérfanos |
 | **REQ-14** | API Gateway | Kong Gateway DB-less (Ingress en EKS) detrás de 1 NLB en PROD; port-forward en QA | Gateway perimetral con plugins jwt, rate-limiting, CORS y correlation-id | Punto único de entrada y políticas transversales | 401/403 vía port-forward | 401/403 vía NLB; latencia añadida p95 < 10 ms |
@@ -1062,9 +1062,9 @@ message RespondToOfferResponse {
 
 ## 7.1 Database per Service (REQ-11)
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los servicios de los esquemas billing y merchant, y el XML y RIDE en S3. Los 13 esquemas existen hasta BM-64; después quedan 11.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los servicios de los esquemas billing y merchant, y el XML y RIDE en S3. Los esquemas son 11 desde BM-64.
 
-Cada microservicio posee de forma exclusiva su almacén. Ningún servicio lee ni escribe el esquema de otro; la integración ocurre por eventos o contratos. En AWS Academy la frontera es lógica: **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** (20 GiB gp3) aloja **13 esquemas aislados**, cada uno con un rol de base de datos propio creado por infra/sql/bm-schemas.sql (Anexo C.4). Las credenciales de cada rol se entregan al pod como **Kubernetes Secrets** generados por up.sh a partir de las salidas de Terraform (ADR-013); no se usan IAM Database Authentication ni roles por servicio, que el laboratorio no permite crear.
+Cada microservicio posee de forma exclusiva su almacén. Ningún servicio lee ni escribe el esquema de otro; la integración ocurre por eventos o contratos. En AWS Academy la frontera es lógica: **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** (20 GiB gp3) aloja **11 esquemas aislados**, cada uno con un rol de base de datos propio creado por infra/sql/bm-schemas.sql (Anexo C.4). Las credenciales de cada rol se entregan al pod como **Kubernetes Secrets** generados por up.sh a partir de las salidas de Terraform (ADR-013); no se usan IAM Database Authentication ni roles por servicio, que el laboratorio no permite crear.
 
 | **#** | **Esquema** | **Servicio propietario** | **Rol de base de datos** | **Tipo de datos** | **Justificación** |
 | --- | --- | --- | --- | --- | --- |
@@ -1075,12 +1075,10 @@ Cada microservicio posee de forma exclusiva su almacén. Ningún servicio lee ni
 | 5 | inventory | inventory-service | svc\_inventory | Stock y reservas | Bloqueo pesimista SELECT … FOR UPDATE en reservas |
 | 6 | catalog | catalog-service (Strapi) | svc\_catalog | Productos, medios | Requisito de Strapi |
 | 7 | fleet | fleet-dispatch-engine | svc\_fleet | Repartidores, viajes, zonas | Consultas geoespaciales con PostGIS |
-| 8 | billing | billing-sri-acl | svc\_billing | Comprobantes, estados SRI | Trazabilidad tributaria |
-| 9 | notification | notification-service | svc\_notification | Intentos de entrega | Registro simple de envíos |
-| 10 | reporting | reporting-service | svc\_reporting | Agregados diarios | SQL analítico |
-| 11 | ai\_audit | ai-vision-service | svc\_ai | Resultados de OCR/VLM | Auditoría de inferencias |
-| 12 | merchant | merchant-ops-service | svc\_merchant | Horarios, impresoras, cobertura | Relacional simple |
-| 13 | n8n | n8n-orchestrator | svc\_n8n | Workflows y ejecuciones | Requisito de n8n |
+| 8 | notification | notification-service | svc\_notification | Intentos de entrega | Registro simple de envíos |
+| 9 | reporting | reporting-service | svc\_reporting | Agregados diarios | SQL analítico |
+| 10 | ai\_audit | ai-vision-service | svc\_ai | Resultados de OCR/VLM | Auditoría de inferencias |
+| 11 | n8n | n8n-orchestrator | svc\_n8n | Workflows y ejecuciones | Requisito de n8n |
 
 Fuera de la RDS:
 
@@ -1090,7 +1088,7 @@ Fuera de la RDS:
 | Redis | Redis 7 standalone in-cluster (imagen oficial, chart interno infra/helm/redis-standalone) | Fleet, Tracking, Catalog, Order Query | Índice geoespacial, Pub/Sub, caché de catálogo y estado actual del pedido; sin persistencia (datos reconstruibles) |
 | S3 (bm-academy-artifacts-\*) | Amazon S3 | billing-sri-acl, CronJob pg-backup, Athena | XML y RIDE, dumps de respaldo, datos para consultas Athena |
 
-Cada rol recibe USAGE y CREATE solo sobre su esquema, con search\_path fijado y CREATE revocado sobre public; la verificación de QA comprueba que existen 13 esquemas y que un rol no puede leer el esquema de otro. Las alternativas de instancias dedicadas por servicio, RDS Multi-AZ, Amazon OpenSearch para la lectura CQRS y ElastiCache quedan **descartadas** por disponibilidad y presupuesto (ADR-003, ADR-013).
+Cada rol recibe USAGE y CREATE solo sobre su esquema, con search\_path fijado y CREATE revocado sobre public; la verificación de QA comprueba que existen 11 esquemas y que un rol no puede leer el esquema de otro. Las alternativas de instancias dedicadas por servicio, RDS Multi-AZ, Amazon OpenSearch para la lectura CQRS y ElastiCache quedan **descartadas** por disponibilidad y presupuesto (ADR-003, ADR-013).
 
 ## 7.2 Modelo de Particionamiento y Claves
 
@@ -1104,11 +1102,11 @@ Cada rol recibe USAGE y CREATE solo sobre su esquema, con search\_path fijado y 
 
 ## 7.3 Estrategia de Backups Automáticos (REQ-24)
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el XML y el RIDE en S3. Los 13 esquemas pasan a 11 en BM-64.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el XML y el RIDE en S3.
 
 | **Capa** | **Mecanismo** | **Frecuencia** | **Retención** | **Verificación** |
 | --- | --- | --- | --- | --- |
-| RDS (13 esquemas) | Respaldos automáticos de RDS | Diario | 1 día | Respaldo activo (QA) |
+| RDS (11 esquemas) | Respaldos automáticos de RDS | Diario | 1 día | Respaldo activo (QA) |
 | RDS (copia lógica) | CronJob pg-backup con pg\_dump -Fc hacia s3://bm-academy-artifacts-\*/backups/ | Diario y antes de cada destroy (down.sh) | Según el ciclo de vida del bucket | Restauración en Docker Compose con conteo de filas por esquema (PROD) |
 | DynamoDB | PITR | Continuo | 35 días | PITR habilitado (QA) |
 | S3 (XML, RIDE y dumps) | Versionado del bucket | Continuo | Según el ciclo de vida del bucket | — |
@@ -1221,7 +1219,7 @@ Quedan **fuera de alcance** en AWS Academy: Secrets Manager con rotación autom�
 | **Servicio** | **Uso concreto** |
 | --- | --- |
 | EKS | Plataforma de ejecución de los 16 microservicios y de la plataforma in-cluster (Kafka, RabbitMQ, Mosquitto, Redis, Apicurio, Kong, n8n, Strapi, observabilidad) |
-| RDS PostgreSQL | 1 instancia db.t4g.micro con 13 esquemas (Capítulo 7) |
+| RDS PostgreSQL | 1 instancia db.t4g.micro con 11 esquemas (Capítulo 7) |
 | DynamoDB | Tabla bm-tracking-history (tracking) |
 | Lambda | Procesamiento de imágenes de entrega (miniaturas), exportaciones programadas a S3 y conciliación diaria de facturación |
 | Athena | Consultas analíticas sobre históricos de tracking y eventos exportados a S3 |
@@ -1889,7 +1887,7 @@ export default function () {
 
 ### 12.4.4 Criterios de Verificación QA vs. PROD
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la fila SRI. Son 13 servicios, no 16, y los 13 esquemas pasan a 11 en BM-64.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): la fila SRI. Son 13 servicios, no 16.
 
 Ambos entornos son efímeros (apply → validar → grabar evidencia → destroy), comparten la misma cuenta del Learner Lab y nunca están encendidos a la vez.
 
@@ -1903,7 +1901,7 @@ Ambos entornos son efímeros (apply → validar → grabar evidencia → destroy
 | Exposición | Sin balanceador; acceso por kubectl port-forward | NLB público delante de Kong (ELB + autoescalado) |
 | Servicios desplegados | Subconjunto del hito + sus dependencias | Los 16 microservicios + plataforma completa |
 | Autoescalado | HPA configurado (sin demostración de carga) | HPA bajo k6 + escalado del node group 3→4 |
-| Datos | 1 RDS db.t4g.micro (13 esquemas), DynamoDB, Redis in-cluster; datos sintéticos | Igual que QA, con datos semilla de demostración |
+| Datos | 1 RDS db.t4g.micro (11 esquemas), DynamoDB, Redis in-cluster; datos sintéticos | Igual que QA, con datos semilla de demostración |
 | SRI | Ambiente de pruebas del proveedor (tipo ambiente = 1) | Ambiente de pruebas del proveedor (tipo ambiente = 1) |
 | Pruebas de carga | k6 smoke | k6 carga reducida (≈ 50 RPS) |
 | Observabilidad | Prometheus (retención 6 h) + Grafana | Prometheus + Grafana + Sentry + Site24x7 contra el NLB |
@@ -2031,7 +2029,7 @@ En QA no se despliega todo: solo el subconjunto del hito más sus dependencias (
 | Registro de esquemas | **Apicurio Registry**, con los esquemas en Kafka | Manifiesto infra/k8s/academy/apicurio.yaml | API compatible con Confluent (/apis/ccompat/v7) | AWS Glue / Confluent Schema Registry |
 | Caché, Geo y Pub/Sub | **Redis standalone** | Chart Helm interno infra/helm/redis-standalone con imagen oficial redis:7.4-alpine | 1 réplica, maxmemory 256mb, allkeys-lru, sin persistencia | Amazon ElastiCache |
 | Colas de trabajo | **RabbitMQ** | RabbitMQ Cluster Operator oficial + CR RabbitmqCluster | 1 réplica, 512 MiB | Amazon MQ (ADR-005) |
-| Bases relacionales | **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** | Terraform | 20 GiB gp3, **13 esquemas lógicos** con un rol por servicio, respaldos automáticos 1 día | Instancias dedicadas por servicio y RDS Multi-AZ |
+| Bases relacionales | **1 instancia RDS PostgreSQL 16 db.t4g.micro Single-AZ** | Terraform | 20 GiB gp3, **11 esquemas lógicos** con un rol por servicio, respaldos automáticos 1 día | Instancias dedicadas por servicio y RDS Multi-AZ |
 | Lectura CQRS | Esquema order\_read en la misma RDS + Redis | Adaptador PostgresOrderReadModelAdapter (perfil Spring academy) | Índices GIN para búsqueda por texto | Amazon OpenSearch / Elasticsearch (ADR-003) |
 | Broker MQTT | **Eclipse Mosquitto 2** | Manifiesto infra/k8s/academy/mosquitto.yaml (≈ 10 MiB de memoria) | MQTT 5, suscripciones compartidas $share/..., autenticación por contraseña | EMQX (ADR-006) |
 | Borde | Kong (JWT + rate limiting) detrás de 1 NLB en PROD; acceso a datos por kubectl port-forward | Helm kong/kong DB-less | Plugins jwt, rate-limiting (política local) | Cloudflare WAF obligatorio y bastion EC2 (Cloudflare queda opcional; ADR-010) |
@@ -2041,9 +2039,9 @@ En QA no se despliega todo: solo el subconjunto del hito más sus dependencias (
 
 **Advertencia sobre Bitnami.** Desde el 28 de agosto de 2025 la mayoría de imágenes versionadas de docker.io/bitnami pasaron al repositorio docker.io/bitnamilegacy, que ya no recibe actualizaciones ni parches de seguridad. Por ello la plataforma **no utiliza charts de Bitnami**: emplea operadores y charts oficiales de cada proyecto (Strimzi, RabbitMQ Cluster Operator, Kong, prometheus-community) e imágenes oficiales (redis, eclipse-mosquitto, n8nio/n8n).
 
-### 13.5.1 Distribución de los 13 Esquemas Lógicos en la RDS Única
+### 13.5.1 Distribución de los 11 Esquemas Lógicos en la RDS Única
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los servicios de los esquemas billing y merchant. Los 13 esquemas existen hasta BM-64; después quedan 11.
+> Actualizado en BM-64 (2027-01-01) según [ADR-016](adr/ADR-016-recorte-13-servicios.md): sin los esquemas billing y merchant.
 
 | **#** | **Esquema** | **Servicio propietario** | **Rol de base de datos** |
 | --- | --- | --- | --- |
@@ -2054,14 +2052,12 @@ En QA no se despliega todo: solo el subconjunto del hito más sus dependencias (
 | 5 | inventory | inventory-service | svc\_inventory |
 | 6 | catalog | catalog-service (Strapi) | svc\_catalog |
 | 7 | fleet | fleet-dispatch-engine (PostGIS) | svc\_fleet |
-| 8 | billing | billing-sri-acl | svc\_billing |
-| 9 | notification | notification-service | svc\_notification |
-| 10 | reporting | reporting-service | svc\_reporting |
-| 11 | ai\_audit | ai-vision-service | svc\_ai |
-| 12 | merchant | merchant-ops-service | svc\_merchant |
-| 13 | n8n | n8n-orchestrator | svc\_n8n |
+| 8 | notification | notification-service | svc\_notification |
+| 9 | reporting | reporting-service | svc\_reporting |
+| 10 | ai\_audit | ai-vision-service | svc\_ai |
+| 11 | n8n | n8n-orchestrator | svc\_n8n |
 
-Cada rol recibe USAGE y CREATE únicamente sobre su esquema, su search\_path queda fijado a ese esquema y se revoca CREATE sobre public. Ningún rol puede leer el esquema de otro servicio, de modo que el principio *Database per Service* (REQ-11) se conserva como frontera lógica aunque físicamente exista una sola instancia. Con DynamoDB (bm-tracking-history) y Redis, la plataforma mantiene 14 almacenes de datos más caché.
+Cada rol recibe USAGE y CREATE únicamente sobre su esquema, su search\_path queda fijado a ese esquema y se revoca CREATE sobre public. Ningún rol puede leer el esquema de otro servicio, de modo que el principio *Database per Service* (REQ-11) se conserva como frontera lógica aunque físicamente exista una sola instancia. Con DynamoDB (bm-tracking-history) y Redis, la plataforma mantiene 12 almacenes de datos más caché.
 
 ## 13.6 Reducción de Red: 1 VPC, Costo Fijo < USD 0,15/hora
 
@@ -2245,14 +2241,14 @@ barriomarket/
 │ │ ├── bm-service/ # chart genérico de microservicio
 │ │ ├── redis-standalone/ # chart interno de Redis (imagen oficial)
 │ │ └── values/academy/ # valores Academy por componente
-│ └── sql/bm-schemas.sql # 13 esquemas y roles (local y RDS)
+│ └── sql/bm-schemas.sql # 11 esquemas y roles (local y RDS)
 ├── deploy/compose/ # entorno local completo con Docker Compose
 ├── scripts/academy/ # bootstrap.sh, up.sh, down.sh, deploy-platform.sh, cost-meter.sh
 └── docs/evidence/EVIDENCE.md # índice de videos de evidencia
 
 ## C.2 Pila Persistente (infra/terraform/envs/academy-persistent)
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los repositorios de merchant-ops-service, billing-sri-acl y bff-graphql. Los quita BM-64.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los repositorios de merchant-ops-service, billing-sri-acl y bff-graphql, quitados en BM-64.
 
 Se aplica una única vez por cuenta del laboratorio con scripts/academy/bootstrap.sh. Su costo en reposo es de centavos al mes (almacenamiento de imágenes y objetos).
 
@@ -2291,8 +2287,8 @@ variable "services" {
  type = list(string)
  default = [
  "auth-tenant-service", "order-command-service", "order-query-service", "payment-service",
- "inventory-service", "merchant-ops-service", "fleet-dispatch-engine", "tracking-service",
- "catalog-service", "billing-sri-acl", "bff-graphql", "notification-service",
+ "inventory-service", "fleet-dispatch-engine", "tracking-service", "catalog-service",
+ "notification-service",
  "reporting-service", "ai-vision-service",
  ]
 }
@@ -2734,7 +2730,7 @@ output "rds\_admin\_password" {
 
 ## C.4 Esquemas Lógicos y Roles (infra/sql/bm-schemas.sql)
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los esquemas billing y merchant y sus roles. Los quita BM-64; hasta entonces siguen siendo 13.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los esquemas billing y merchant y sus roles, quitados en BM-64.
 
 Se ejecuta con psql pasando una contraseña por servicio como variable (-v pw\_auth=...). Es idéntico para Docker Compose y para RDS.
 
@@ -2779,11 +2775,9 @@ SELECT public.bm\_create\_service\_schema('payment', 'svc\_payment', :'pw\_payme
 SELECT public.bm\_create\_service\_schema('inventory', 'svc\_inventory', :'pw\_inventory');
 SELECT public.bm\_create\_service\_schema('catalog', 'svc\_catalog', :'pw\_catalog');
 SELECT public.bm\_create\_service\_schema('fleet', 'svc\_fleet', :'pw\_fleet');
-SELECT public.bm\_create\_service\_schema('billing', 'svc\_billing', :'pw\_billing');
 SELECT public.bm\_create\_service\_schema('notification', 'svc\_notification', :'pw\_notification');
 SELECT public.bm\_create\_service\_schema('reporting', 'svc\_reporting', :'pw\_reporting');
 SELECT public.bm\_create\_service\_schema('ai\_audit', 'svc\_ai', :'pw\_ai');
-SELECT public.bm\_create\_service\_schema('merchant', 'svc\_merchant', :'pw\_merchant');
 SELECT public.bm\_create\_service\_schema('n8n', 'svc\_n8n', :'pw\_n8n');
 
 -- Rol de solo lectura para el CronJob de respaldo (pg\_dump)
@@ -2798,7 +2792,7 @@ ALTER ROLE svc\_backup WITH PASSWORD :'pw\_backup';
 GRANT CONNECT ON DATABASE barriomarket TO svc\_backup;
 GRANT pg\_read\_all\_data TO svc\_backup;
 
--- Verificación de aislamiento: debe devolver 13 filas, una por esquema y su propietario
+-- Verificación de aislamiento: debe devolver 11 filas, una por esquema y su propietario
 SELECT n.nspname AS schema, r.rolname AS owner
 FROM pg\_namespace n
 JOIN pg\_roles r ON r.oid = n.nspowner
@@ -2811,7 +2805,7 @@ ORDER BY n.nspname;
 
 ### C.5.1 Kafka con Strimzi (infra/k8s/academy/kafka.yaml)
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el tópico billing-events. Lo quita BM-64.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): el tópico billing-events, quitado en BM-64.
 
 apiVersion: kafka.strimzi.io/v1beta2
 kind: KafkaNodePool
@@ -2889,17 +2883,6 @@ metadata:
  strimzi.io/cluster: bm-kafka
 spec:
  partitions: 6
- replicas: 1
----
-apiVersion: kafka.strimzi.io/v1beta2
-kind: KafkaTopic
-metadata:
- name: billing-events
- namespace: bm-messaging
- labels:
- strimzi.io/cluster: bm-kafka
-spec:
- partitions: 3
  replicas: 1
 
 ### C.5.2 RabbitMQ, Mosquitto y Apicurio
@@ -3406,12 +3389,12 @@ pdb:
 
 ## C.7 Entorno Local con Docker Compose (deploy/compose/)
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): merchant-ops-service, billing-sri-acl, bff-graphql, la ruta /graphql hacia el BFF y billing-events. Los restos los quita BM-64.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): merchant-ops-service, billing-sri-acl, bff-graphql, la ruta /graphql hacia el BFF y billing-events, quitados en BM-64.
 
 **Implementación (BM-23).** Los archivos del repositorio (`deploy/compose/docker-compose.yml` e `init/01-schemas.sh`) son la referencia vigente. El Compose es mínimo y crece con cada servicio:
 - **Perfil `infra`:**
   - `postgis/postgis:16-3.5-alpine`: `bm-schemas.sql` crea la extensión `postgis`, que la imagen `postgres:16-alpine` no trae. Su healthcheck espera a que exista el rol `svc_order_cmd`.
-  - `apache/kafka:4.3.2` en KRaft con `auto.create.topics.enable=false`, más el servicio de un solo uso `kafka-init`, que crea `order-ready-topic` (6 particiones, retención de 1 día), `order-events` (6) y `billing-events` (3), igual que `infra/k8s/academy/kafka.yaml`.
+  - `apache/kafka:4.3.2` en KRaft con `auto.create.topics.enable=false`, más el servicio de un solo uso `kafka-init`, que crea `order-ready-topic` (6 particiones, retención de 1 día), `order-events` (6) y los demás de la lista, igual que `infra/k8s/academy/kafka.yaml`.
   - `apicurio/apicurio-registry:3.3.6`, con salud en el puerto de administración 9000.
   - `redis:7.4-alpine`.
   - Healthchecks en todos los servicios.
@@ -3610,11 +3593,6 @@ services:
  build: { context: ../.., dockerfile: apps/inventory-service/Dockerfile }
  environment: { <<: \*common-env, SPRING\_PROFILES\_ACTIVE: local, DB\_USER: svc\_inventory, DB\_PASSWORD: dev\_inventory }
 
- merchant-ops-service:
- <<: \*app
- build: { context: ../.., dockerfile: apps/merchant-ops-service/Dockerfile }
- environment: { <<: \*common-env, SPRING\_PROFILES\_ACTIVE: local, DB\_USER: svc\_merchant, DB\_PASSWORD: dev\_merchant }
-
  fleet-dispatch-engine:
  <<: \*app
  build: { context: ../.., dockerfile: apps/fleet-dispatch-engine/Dockerfile }
@@ -3629,16 +3607,6 @@ services:
  <<: \*app
  build: { context: ../.., dockerfile: apps/catalog-service/Dockerfile }
  environment: { <<: \*common-env, DB\_USER: svc\_catalog, DB\_PASSWORD: dev\_catalog }
-
- billing-sri-acl:
- <<: \*app
- build: { context: ../.., dockerfile: apps/billing-sri-acl/Dockerfile }
- environment: { <<: \*common-env, DB\_USER: svc\_billing, DB\_PASSWORD: dev\_billing, SRI\_ENVIRONMENT: "1", BILLING\_PROVIDER: factuplan-sandbox }
-
- bff-graphql:
- <<: \*app
- build: { context: ../.., dockerfile: apps/bff-graphql/Dockerfile }
- environment: { <<: \*common-env }
 
  notification-service:
  <<: \*app
@@ -3665,8 +3633,8 @@ set -e
 psql -v ON\_ERROR\_STOP=1 -U "$POSTGRES\_USER" -d "$POSTGRES\_DB" \
  -v pw\_auth=dev\_auth -v pw\_order\_cmd=dev\_order\_cmd -v pw\_order\_qry=dev\_order\_qry \
  -v pw\_payment=dev\_payment -v pw\_inventory=dev\_inventory -v pw\_catalog=dev\_catalog \
- -v pw\_fleet=dev\_fleet -v pw\_billing=dev\_billing -v pw\_notification=dev\_notification \
- -v pw\_reporting=dev\_reporting -v pw\_ai=dev\_ai -v pw\_merchant=dev\_merchant \
+ -v pw\_fleet=dev\_fleet -v pw\_notification=dev\_notification \
+ -v pw\_reporting=dev\_reporting -v pw\_ai=dev\_ai \
  -v pw\_n8n=dev\_n8n -v pw\_backup=dev\_backup \
  -f /schemas/bm-schemas.sql
 
@@ -3685,10 +3653,6 @@ services:
  url: http://order-command-service:8080
  routes:
  - { name: orders-route, paths: ["/v1/orders"], strip\_path: false }
- - name: bff
- url: http://bff-graphql:3000
- routes:
- - { name: graphql-route, paths: ["/graphql"], strip\_path: false }
  - name: tracking
  url: http://tracking-service:8080
  routes:
@@ -3711,7 +3675,7 @@ scrape\_configs:
  metrics\_path: /actuator/prometheus
  static\_configs:
  - targets: [order-command-service:8080, order-query-service:8080, payment-service:8080,
- inventory-service:8080, merchant-ops-service:8080, auth-tenant-service:8080]
+ inventory-service:8080, auth-tenant-service:8080]
  - job\_name: go-services
  static\_configs:
  - targets: [fleet-dispatch-engine:8080, tracking-service:8080]
@@ -3747,7 +3711,7 @@ docker compose --profile infra --profile apps --profile edge --profile observabi
 
 ## C.8 Scripts del Ciclo Efímero (scripts/academy/)
 
-> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los nombres de merchant-ops-service, billing-sri-acl y bff-graphql en up.sh. Los quita BM-64.
+> Retirado por [ADR-016](adr/ADR-016-recorte-13-servicios.md): los nombres de merchant-ops-service, billing-sri-acl y bff-graphql en up.sh, quitados en BM-64. Desde entonces cada servicio conserva la contraseña de su Secret (`lib/database.sh`), y esta copia no lo muestra.
 
 ### C.8.1 bootstrap.sh (una vez por cuenta del laboratorio)
 
@@ -3788,7 +3752,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PROFILE="integration"
 TAG="$(git -C "$ROOT" rev-parse --short HEAD)"
-ALL\_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,n8n-orchestrator"
+ALL\_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,fleet-dispatch-engine,tracking-service,catalog-service,notification-service,reporting-service,ai-vision-service,n8n-orchestrator"
 APPS="$ALL\_APPS"
 
 while [[ $# -gt 0 ]]; do
@@ -3843,9 +3807,9 @@ declare -A ROLE\_OF=(
  [auth-tenant-service]=svc\_auth:pw\_auth [order-command-service]=svc\_order\_cmd:pw\_order\_cmd
  [order-query-service]=svc\_order\_qry:pw\_order\_qry [payment-service]=svc\_payment:pw\_payment
  [inventory-service]=svc\_inventory:pw\_inventory [catalog-service]=svc\_catalog:pw\_catalog
- [fleet-dispatch-engine]=svc\_fleet:pw\_fleet [billing-sri-acl]=svc\_billing:pw\_billing
+ [fleet-dispatch-engine]=svc\_fleet:pw\_fleet
  [notification-service]=svc\_notification:pw\_notification [reporting-service]=svc\_reporting:pw\_reporting
- [ai-vision-service]=svc\_ai:pw\_ai [merchant-ops-service]=svc\_merchant:pw\_merchant
+ [ai-vision-service]=svc\_ai:pw\_ai
  [n8n-orchestrator]=svc\_n8n:pw\_n8n [backup]=svc\_backup:pw\_backup
 )
 PSQL\_VARS=()

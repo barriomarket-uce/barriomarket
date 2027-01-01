@@ -84,7 +84,7 @@ public abstract class AbstractIntegrationTest {
         List<String> command = new java.util.ArrayList<>(List.of(
                 "psql", "-v", "ON_ERROR_STOP=1", "-U", "bm_admin", "-d", "barriomarket"));
         for (String role : List.of("auth", "order_cmd", "order_qry", "payment", "inventory", "catalog", "fleet",
-                "billing", "notification", "reporting", "ai", "merchant", "n8n", "backup")) {
+                "notification", "reporting", "ai", "n8n", "backup")) {
             command.addAll(List.of("-v", "pw_" + role + "=dev_" + role));
         }
         command.addAll(List.of("-f", "/schemas/bm-schemas.sql"));

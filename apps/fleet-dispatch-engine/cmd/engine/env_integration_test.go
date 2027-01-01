@@ -267,7 +267,7 @@ func (e *itEnv) startPostgres(ctx context.Context, track func(testcontainers.Con
 	// Runs the shared SQL exactly as Compose and up.sh do (one dev password per role).
 	cmd := []string{"psql", "-v", "ON_ERROR_STOP=1", "-U", "bm_admin", "-d", "barriomarket"}
 	for _, role := range []string{"auth", "order_cmd", "order_qry", "payment", "inventory", "catalog", "fleet",
-		"billing", "notification", "reporting", "ai", "merchant", "n8n", "backup"} {
+		"notification", "reporting", "ai", "n8n", "backup"} {
 		cmd = append(cmd, "-v", "pw_"+role+"=dev_"+role)
 	}
 	cmd = append(cmd, "-f", "/schemas/bm-schemas.sql")

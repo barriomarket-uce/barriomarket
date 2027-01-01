@@ -49,6 +49,8 @@ No se construyen, aunque otro documento, el diseño de pantallas o un script los
 
 **4. Los restos se retiran en BM-64, no ahora**
 
+> **Hecho en BM-64 (2027-01-01):** quedan 11 esquemas, sin `billing-events` ni los nombres de los tres servicios. Lo que sigue es el texto de la decisión.
+
 - **Hoy siguen siendo 13 esquemas.** `infra/sql/bm-schemas.sql` crea también `billing` y `merchant`, y su comprobación espera 13 filas. Cuando BM-64 los retire quedarán 11, uno por cada servicio con base relacional.
 - También siguen el tópico `billing-events` y los nombres de los tres servicios en `up.sh`, Terraform y `eslint.config.mjs`.
 

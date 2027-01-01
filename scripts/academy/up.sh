@@ -5,7 +5,7 @@
 #   3. Applies infra/terraform/envs/academy-ephemeral (VPC, EKS with LabRole, RDS).
 #   4. Configures kubectl and waits for the nodes to be Ready.
 #   5. Creates one Kubernetes Secret per service with its database credentials and runs
-#      infra/sql/bm-schemas.sql inside the cluster (13 schemas, one role per service).
+#      infra/sql/bm-schemas.sql inside the cluster (11 schemas, one role per service).
 #   6. Unless --infra-only: deploys the platform (deploy-platform.sh), the backup CronJob,
 #      the gateway identity (Kong jwt credential with the Cognito access-token key, shared
 #      KongPlugins and the bm-apps ingress NetworkPolicy, ADR-014; pool, clients and demo tenant
@@ -15,7 +15,8 @@
 # Always finish the cycle with scripts/academy/down.sh.
 # Usage: bash scripts/academy/up.sh [--profile integration|full] [--infra-only]
 #                                   [--apps "svc1,svc2"] [--tag <image-tag>]
-set -euo pipefail
+# -E: the warning of on_error also shows when a function fails.
+set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPTS="${ROOT}/scripts/academy"
@@ -30,12 +31,16 @@ DB_NAME="barriomarket"
 source "${SCRIPTS}/lib/seed-credentials.sh"
 # shellcheck source=scripts/academy/lib/persistent-outputs.sh
 source "${SCRIPTS}/lib/persistent-outputs.sh"
+# shellcheck source=scripts/academy/lib/secrets.sh
+source "${SCRIPTS}/lib/secrets.sh"
+# shellcheck source=scripts/academy/lib/database.sh
+source "${SCRIPTS}/lib/database.sh"
 DB_ADMIN="bm_admin"
 
 PROFILE="integration"
 INFRA_ONLY=false
 TAG=""
-ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,merchant-ops-service,fleet-dispatch-engine,tracking-service,catalog-service,catalog-cms,billing-sri-acl,bff-graphql,notification-service,reporting-service,ai-vision-service,web,n8n-orchestrator"
+ALL_APPS="auth-tenant-service,order-command-service,order-query-service,payment-service,inventory-service,fleet-dispatch-engine,tracking-service,catalog-service,catalog-cms,notification-service,reporting-service,ai-vision-service,web,n8n-orchestrator"
 APPS="$ALL_APPS"
 # Set to 1 when auth-tenant-service is deployed: the smoke test then checks the tenant API
 SMOKE_TENANTS=0
@@ -61,9 +66,9 @@ phase_start() {
 phase_end() { log "--- ${PHASE_NAME} done in $(((SECONDS - PHASE_T0) / 60))m$(((SECONDS - PHASE_T0) % 60))s"; }
 
 on_error() {
-  printf '[up] ERROR: failed at line %s. Resources may be running: run bash scripts/academy/down.sh\n' "$1" >&2
+  printf '[up] ERROR: failed at %s. Resources may be running: run bash scripts/academy/down.sh\n' "$1" >&2
 }
-trap 'on_error $LINENO' ERR
+trap 'on_error "${BASH_SOURCE[0]##*/} line ${LINENO}"' ERR
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -194,151 +199,7 @@ phase_end
 phase_start "Database schemas and Secrets"
 kubectl create namespace "$APP_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
-# service -> "<role>:<psql variable>"
-declare -A ROLE_OF=(
-  [auth-tenant-service]=svc_auth:pw_auth
-  [order-command-service]=svc_order_cmd:pw_order_cmd
-  [order-query-service]=svc_order_qry:pw_order_qry
-  [payment-service]=svc_payment:pw_payment
-  [inventory-service]=svc_inventory:pw_inventory
-  [catalog-service]=svc_catalog:pw_catalog
-  [fleet-dispatch-engine]=svc_fleet:pw_fleet
-  [billing-sri-acl]=svc_billing:pw_billing
-  [notification-service]=svc_notification:pw_notification
-  [reporting-service]=svc_reporting:pw_reporting
-  [ai-vision-service]=svc_ai:pw_ai
-  [merchant-ops-service]=svc_merchant:pw_merchant
-  [n8n-orchestrator]=svc_n8n:pw_n8n
-  [backup]=svc_backup:pw_backup
-)
-
-# Applies a Secret built from --from-literal pairs (idempotent).
-apply_secret() {
-  local name="$1"
-  shift
-  kubectl -n "$APP_NAMESPACE" create secret generic "$name" "$@" --dry-run=client -o yaml |
-    kubectl apply -f - >/dev/null
-}
-
-# Value of a key of a Secret, empty when it does not exist yet.
-secret_value() {
-  local name="$1" key="$2" encoded
-  encoded="$(kubectl -n "$APP_NAMESPACE" get secret "$name" -o "jsonpath={.data.${key}}" 2>/dev/null || true)"
-  [[ -n "$encoded" ]] && printf '%s' "$encoded" | base64 -d
-  return 0
-}
-
-INIT_LITERALS=(--from-literal="PGHOST=${RDS_HOST}" --from-literal="PGPASSWORD=${RDS_ADMIN_PW}")
-PSQL_VAR_ARGS=""
-for svc in "${!ROLE_OF[@]}"; do
-  role="${ROLE_OF[$svc]%%:*}"
-  var="${ROLE_OF[$svc]##*:}"
-  env_name="$(printf '%s' "$var" | tr '[:lower:]' '[:upper:]')"
-  pw="$(openssl rand -hex 16)"
-  if [[ "$svc" == "catalog-service" ]]; then
-    # Strapi keeps running when another run does not deploy it (--apps), so its password must not change
-    current_pw="$(secret_value "db-${svc}" DB_PASSWORD)"
-    pw="${current_pw:-$pw}"
-  fi
-  INIT_LITERALS+=(--from-literal="${env_name}=${pw}")
-  PSQL_VAR_ARGS+=" -v ${var}=\"\$${env_name}\""
-
-  case "$svc" in
-    n8n-orchestrator)
-      apply_secret db-n8n-orchestrator \
-        --from-literal=DB_TYPE=postgresdb \
-        --from-literal="DB_POSTGRESDB_HOST=${RDS_HOST}" \
-        --from-literal="DB_POSTGRESDB_DATABASE=${DB_NAME}" \
-        --from-literal=DB_POSTGRESDB_SCHEMA=n8n \
-        --from-literal="DB_POSTGRESDB_USER=${role}" \
-        --from-literal="DB_POSTGRESDB_PASSWORD=${pw}" \
-        --from-literal=DB_POSTGRESDB_SSL_ENABLED=true \
-        --from-literal=DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED=false
-      ;;
-    backup)
-      apply_secret db-backup \
-        --from-literal="PGHOST=${RDS_HOST}" \
-        --from-literal="PGUSER=${role}" \
-        --from-literal="PGPASSWORD=${pw}" \
-        --from-literal="PGDATABASE=${DB_NAME}" \
-        --from-literal="BUCKET=${ARTIFACTS_BUCKET}" \
-        --from-literal="ENVIRONMENT=${ENVIRONMENT}"
-      ;;
-    *)
-      apply_secret "db-${svc}" \
-        --from-literal="DB_HOST=${RDS_HOST}" \
-        --from-literal="DB_NAME=${DB_NAME}" \
-        --from-literal="DB_USER=${role}" \
-        --from-literal="DB_PASSWORD=${pw}"
-      ;;
-  esac
-done
-log "Created $((${#ROLE_OF[@]})) database Secrets in namespace ${APP_NAMESPACE}."
-
-# The SQL runs in a Job (not 'kubectl run -i'), so it does not depend on stdin attach
-# and the passwords stay in a Secret instead of the pod arguments.
-apply_secret bm-db-init "${INIT_LITERALS[@]}"
-(cd "$SQL_DIR" && kubectl -n "$APP_NAMESPACE" create configmap bm-db-init-sql \
-  --from-file=bm-schemas.sql=bm-schemas.sql --dry-run=client -o yaml | kubectl apply -f - >/dev/null)
-kubectl -n "$APP_NAMESPACE" delete job bm-db-init --ignore-not-found >/dev/null
-kubectl apply -f - >/dev/null <<EOF
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: bm-db-init
-  namespace: ${APP_NAMESPACE}
-spec:
-  backoffLimit: 2
-  ttlSecondsAfterFinished: 600
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: psql
-          image: postgres:16-alpine
-          envFrom:
-            - secretRef:
-                name: bm-db-init
-          command: ["sh", "-c"]
-          args:
-            # Single line on purpose: a folded scalar would keep line breaks before
-            # more-indented lines and split the command.
-            - |
-              psql -h "\$PGHOST" -U ${DB_ADMIN} -d ${DB_NAME} -v ON_ERROR_STOP=1${PSQL_VAR_ARGS} -f /sql/bm-schemas.sql
-          volumeMounts:
-            - name: sql
-              mountPath: /sql
-      volumes:
-        - name: sql
-          configMap:
-            name: bm-db-init-sql
-EOF
-
-JOB_STATUS="timeout"
-for _ in $(seq 1 60); do
-  succeeded="$(kubectl -n "$APP_NAMESPACE" get job bm-db-init -o jsonpath='{.status.succeeded}' 2>/dev/null || true)"
-  failed="$(kubectl -n "$APP_NAMESPACE" get job bm-db-init -o jsonpath='{.status.failed}' 2>/dev/null || true)"
-  if [[ "${succeeded:-0}" -ge 1 ]]; then
-    JOB_STATUS="succeeded"
-    break
-  fi
-  if [[ "${failed:-0}" -gt 2 ]]; then
-    JOB_STATUS="failed"
-    break
-  fi
-  sleep 5
-done
-DB_INIT_LOG="$(kubectl -n "$APP_NAMESPACE" logs job/bm-db-init 2>&1 || true)"
-printf '%s\n' "$DB_INIT_LOG" | sed -n '/ schema /,$p'
-kubectl -n "$APP_NAMESPACE" delete secret bm-db-init --ignore-not-found >/dev/null
-kubectl -n "$APP_NAMESPACE" delete configmap bm-db-init-sql --ignore-not-found >/dev/null
-[[ "$JOB_STATUS" == "succeeded" ]] || {
-  printf '%s\n' "$DB_INIT_LOG" >&2
-  fail "bm-schemas.sql job ${JOB_STATUS}."
-}
-grep -q '(13 rows)' <<<"$DB_INIT_LOG" || fail "Verification query did not return 13 schemas."
-kubectl -n "$APP_NAMESPACE" delete job bm-db-init --ignore-not-found >/dev/null
-log "Verification query returned 13 schemas."
+init_database
 phase_end
 
 if [[ "$INFRA_ONLY" == true ]]; then
@@ -400,13 +261,12 @@ phase_start "Microservices"
 # MQTT credentials of the services that use the broker, copied from the Secret that
 # deploy-platform.sh owns (keys renamed to the variables the services read). Idempotent.
 MQTT_APPS=(fleet-dispatch-engine tracking-service)
-if mqtt_user_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpath='{.data.MQTT_USER}' 2>/dev/null)" &&
-  mqtt_pw_b64="$(kubectl -n bm-messaging get secret mosquitto-auth -o jsonpath='{.data.MQTT_PASSWORD}' 2>/dev/null)" &&
-  [[ -n "$mqtt_user_b64" && -n "$mqtt_pw_b64" ]]; then
+mqtt_user="$(secret_value bm-messaging mosquitto-auth MQTT_USER)"
+mqtt_password="$(secret_value bm-messaging mosquitto-auth MQTT_PASSWORD)"
+if [[ -n "$mqtt_user" && -n "$mqtt_password" ]]; then
   for app in "${MQTT_APPS[@]}"; do
-    apply_secret "mqtt-${app}" \
-      --from-literal="MQTT_USERNAME=$(printf '%s' "$mqtt_user_b64" | base64 -d)" \
-      --from-literal="MQTT_PASSWORD=$(printf '%s' "$mqtt_pw_b64" | base64 -d)"
+    apply_secret "$APP_NAMESPACE" "mqtt-${app}" \
+      --from-literal="MQTT_USERNAME=${mqtt_user}" --from-literal="MQTT_PASSWORD=${mqtt_password}"
     log "Secret mqtt-${app} applied in namespace ${APP_NAMESPACE}."
   done
 else
@@ -416,10 +276,10 @@ fi
 # Created once and never printed. Another run keeps the values, also with --apps, so the running pods stay valid.
 link_literals=()
 for key in CATALOG_READ_TOKEN CATALOG_NOTICE_KEY; do
-  value="$(secret_value catalog-link "$key")"
+  value="$(secret_value "$APP_NAMESPACE" catalog-link "$key")"
   link_literals+=(--from-literal="${key}=${value:-$(openssl rand -hex 32)}")
 done
-apply_secret catalog-link "${link_literals[@]}"
+apply_secret "$APP_NAMESPACE" catalog-link "${link_literals[@]}"
 log "Secret catalog-link applied in namespace ${APP_NAMESPACE}."
 # Strapi, the editor of catalog-service: its own chart, always one replica. The keys and the password of the first
 # administrator are created once and never printed (apps/catalog-cms/README.md tells how to read them).
@@ -427,12 +287,12 @@ deploy_catalog_cms() {
   local key value
   local literals=(--from-literal=ADMIN_EMAIL=admin@barriomarket.example)
   for key in APP_KEYS API_TOKEN_SALT ADMIN_JWT_SECRET TRANSFER_TOKEN_SALT ENCRYPTION_KEY ADMIN_PASSWORD; do
-    value="$(secret_value catalog-cms "$key")"
+    value="$(secret_value "$APP_NAMESPACE" catalog-cms "$key")"
     # Strapi wants upper case, lower case and digits in a password
     [[ -n "$value" ]] || value="Bm1-$(openssl rand -hex 24)"
     literals+=(--from-literal="${key}=${value}")
   done
-  apply_secret catalog-cms "${literals[@]}"
+  apply_secret "$APP_NAMESPACE" catalog-cms "${literals[@]}"
   (cd "$ROOT" && helm upgrade --install catalog-cms infra/helm/catalog-cms -n "$APP_NAMESPACE" \
     --set image.repository="${REGISTRY}/barriomarket/catalog-cms" \
     --set-string image.tag="$TAG" \

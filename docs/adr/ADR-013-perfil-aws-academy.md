@@ -19,7 +19,7 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 
 ## Decisión
 
-> **Alcance (2026-12-28):** `billing-sri-acl` no se construye ([ADR-016](ADR-016-recorte-13-servicios.md)). Los 13 esquemas pasan a 11 en BM-64.
+> **Alcance (2026-12-28):** `billing-sri-acl` no se construye ([ADR-016](ADR-016-recorte-13-servicios.md)). Los 13 esquemas pasan a 11 en BM-64. Hecho en BM-64 (2027-01-01).
 
 **1. Identidad y permisos (§13.3)**
 

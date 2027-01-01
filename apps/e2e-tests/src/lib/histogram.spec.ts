@@ -55,7 +55,7 @@ describe('parseHistogram', () => {
       { le: 0.5, count: 1 },
       { le: Number.POSITIVE_INFINITY, count: 1 },
     ]);
-    expect(parseHistogram(text, 'p', { topic: 'billing-events' })).toBeUndefined();
+    expect(parseHistogram(text, 'p', { topic: 'other-events' })).toBeUndefined();
   });
 
   it('returns undefined when the metric is absent', () => {
