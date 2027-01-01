@@ -5,7 +5,7 @@ import type { Menu, Store } from './catalog';
 import { type Catalog, findStore, FRESH_MS, menuIn, type Reading, type StoreLookup } from './catalog-reader';
 
 /** When the screen opens, or its subject changes, and when the user comes back to the tab. */
-function useReads(subject: string | undefined, onOpen: () => void, onReturn: () => void = onOpen): void {
+export function useReads(subject: string | undefined, onOpen: () => void, onReturn: () => void = onOpen): void {
   const opened = useEffectEvent(onOpen);
   const returned = useEffectEvent(onReturn);
   useEffect(() => {

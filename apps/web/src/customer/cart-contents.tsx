@@ -17,6 +17,7 @@ import { useCustomer } from './customer';
 import { CHECKOUT_PATH, STORES_PATH } from './paths';
 import { ProductSheet } from './product-sheet';
 import { Totals } from './totals';
+import { shortageText, unitsLeftText } from './units-left';
 import type { CartView } from './use-cart-view';
 
 const PROBLEMS = { 'sold-out': 'Agotado', gone: 'La tienda ya no lo vende' } as const;
@@ -28,7 +29,7 @@ export function CartContents({ view }: { view: CartView }) {
   const { status, store, items, subtotal, lines, retry } = view;
   const [editingId, setEditing] = useState<string>();
   const region = useRef<HTMLDivElement>(null);
-  const editing = items.find(({ productId, problem }) => productId === editingId && !problem)?.product;
+  const editing = items.find(({ productId, problem }) => productId === editingId && !problem);
 
   function change({ productId, name }: CartItem, quantity: number) {
     if (quantity > 0) return cart.setQuantity(productId, quantity);
@@ -70,7 +71,7 @@ export function CartContents({ view }: { view: CartView }) {
       </div>
       <ul className={styles.lines}>
         {items.map((item) => {
-          const { productId, name = UNKNOWN_PRODUCT, quantity, amount, problem } = item;
+          const { productId, name = UNKNOWN_PRODUCT, quantity, amount, problem, unitsLeft = MAX_QUANTITY } = item;
           if (problem) {
             return (
               <li key={productId} className={styles.line}>
@@ -89,22 +90,34 @@ export function CartContents({ view }: { view: CartView }) {
               <button type="button" className={styles.product} aria-haspopup="dialog" onClick={() => setEditing(productId)}>
                 <span className={styles.name}>{name}</span>
                 <span className={styles.amount}>{formatMoney(amount)}</span>
+                {unitsLeft < quantity && <span className={styles.problem}>{unitsLeftText(unitsLeft, 'Solo ')}</span>}
               </button>
-              <Stepper name={name} value={quantity} max={MAX_QUANTITY} removable onChange={(value) => change(item, value)} />
+              <Stepper name={name} value={quantity} max={Math.min(MAX_QUANTITY, Math.max(unitsLeft, quantity))} removable onChange={(value) => change(item, value)} />
             </li>
           );
         })}
       </ul>
       {items.length > 0 && <Totals subtotal={subtotal} deliveryFee={store.deliveryFee} />}
-      {editing && <ProductSheet store={store} product={editing} mode="edit" onClose={() => setEditing(undefined)} />}
+      {editing?.product && (
+        <ProductSheet store={store} product={editing.product} unitsLeft={editing.unitsLeft} mode="edit" onClose={() => setEditing(undefined)} />
+      )}
     </div>
   );
 }
 
-/** Why the cart cannot be paid now, or why its prices may be old. */
-export function CartWarnings({ view: { store, stale, blocked, items, retry } }: { view: CartView }) {
+interface CartWarningsProps {
+  view: CartView;
+  /** Something else on the screen already says it, or it may be about the units of an order that did arrive */
+  withoutUnits?: boolean;
+}
+
+/** Why the cart cannot be paid now, or why its prices may be old. What is left only warns: the server decides. */
+export function CartWarnings({ view: { store, stale, blocked, items, retry }, withoutUnits = false }: CartWarningsProps) {
   const now = useNow();
   if (!store) return null;
+  const shortages = items.flatMap(({ name = UNKNOWN_PRODUCT, quantity, unitsLeft }) =>
+    !withoutUnits && unitsLeft !== undefined && unitsLeft < quantity ? shortageText(name, quantity, unitsLeft) : [],
+  );
   const names = items.flatMap(({ problem, name = UNKNOWN_PRODUCT }) => (problem ? name : []));
   return (
     <>
@@ -127,6 +140,11 @@ export function CartWarnings({ view: { store, stale, blocked, items, retry } }: 
       {names.length > 0 && (
         <Banner tone="warning" role="status">
           La tienda no tiene ahora: {names.join(', ')}. Para hacer un pedido nuevo, quítalo del carrito.
+        </Banner>
+      )}
+      {shortages.length > 0 && (
+        <Banner tone="warning" role="status">
+          {shortages.join(' ')} Cambia tu carrito o intenta el pedido: la tienda lo confirma en ese momento.
         </Banner>
       )}
     </>
