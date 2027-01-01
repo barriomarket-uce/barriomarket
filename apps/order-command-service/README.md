@@ -317,7 +317,7 @@ per tenant with its status and `tenantVersion`):
   first deployment reads every tenant event already published (`tenant-events` keeps them forever).
 - **Errors** (both consumers): `ErrorHandlingDeserializer` wraps the Avro deserializer. A record that
   cannot be deserialized, or whose schema the registry does not know, is logged at WARN and skipped. Any
-  other error (database down, registry unavailable, timeouts) is retried
+  other error (database down, a registry that does not answer in 5 s, timeouts) is retried
   with exponential backoff (0.5 s doubling up to 30 s) without limit, and the record is never
   skipped: losing a `TenantSuspended` would silently break the rule. The partition waits meanwhile.
   The handler is shared with `order-query-service` through

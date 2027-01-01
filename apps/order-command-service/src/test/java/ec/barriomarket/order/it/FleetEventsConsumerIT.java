@@ -249,4 +249,32 @@ class FleetEventsConsumerIT extends AbstractIntegrationTest {
             factory.updateConfigs(Map.of("schema.registry.url", registryUrl()));
         }
     }
+
+    /** The registry accepts the connection and does not answer. */
+    @Test
+    void noEventIsSkippedWhileTheRegistryDoesNotAnswer() {
+        container().stop();
+        DefaultKafkaConsumerFactory<?, ?> factory = (DefaultKafkaConsumerFactory<?, ?>) consumerFactory;
+        OrderId id = readyOrder();
+        fleet.assigned(tenant, id.toString(), "corr");
+        fleet.started(tenant, id.toString(), "corr");
+        try (RegistryProxy proxy = new RegistryProxy(registryUrl()).open()) {
+            proxy.staySilent();
+            factory.updateConfigs(Map.of("schema.registry.url", proxy.url()));
+            container().start();
+            Instant deadline = Instant.now().plus(WAIT);
+            while (proxy.unansweredRequests() < 2 && Instant.now().isBefore(deadline)) {
+                sleep(100);
+            }
+            assertThat(proxy.unansweredRequests()).as("it asks again").isGreaterThanOrEqualTo(2);
+            assertThat(state(id)).isEqualTo("READY_FOR_PICKUP v3");
+
+            proxy.forward();
+            awaitState(id, "IN_TRANSIT v5");
+            assertThat(outbox(id)).endsWith("OrderReadyForPickup", "OrderInTransit");
+        } finally {
+            container().stop();
+            factory.updateConfigs(Map.of("schema.registry.url", registryUrl()));
+        }
+    }
 }

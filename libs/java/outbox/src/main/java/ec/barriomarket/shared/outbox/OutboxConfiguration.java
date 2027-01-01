@@ -54,13 +54,13 @@ public class OutboxConfiguration {
                             OutboxProperties properties) {
         OutboxProperties.Relay relay = properties.relay();
         Map<String, Object> producerConfig = producerFactory.getConfigurationProperties();
-        RelayTimeouts.check(producerConfig, relay.transactionTimeout());
+        Duration sendFor = RelayTimeouts.sendFor(producerConfig, relay.transactionTimeout());
 
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transaction.setTimeout((int) relay.transactionTimeout().toSeconds());
         return new OutboxRelay(store, codec, outboxProducer, transaction, metrics, clock, identity,
-                relay.batchSize(), RelayTimeouts.deliveryTimeout(producerConfig));
+                relay.batchSize(), RelayTimeouts.deliveryTimeout(producerConfig), sendFor);
     }
 
     @Bean
@@ -68,11 +68,19 @@ public class OutboxConfiguration {
         return new OutboxCleanup(store, clock, properties.cleanup().retention(), properties.cleanup().batchSize());
     }
 
-    /** Keeps a relay cycle (worst case max.block.ms + delivery.timeout.ms) inside its transaction timeout. */
+    /**
+     * Keeps a relay cycle inside its transaction timeout. A cycle that outlives it is rolled back after sending its
+     * events, and the next one sends them again. Its worst case is a last event that waits max.block.ms for Kafka and
+     * then for the schema registry, and the delivery of all of them.
+     */
     public static final class RelayTimeouts {
 
         private static final Duration KAFKA_DEFAULT_DELIVERY_TIMEOUT = Duration.ofMinutes(2);
         private static final Duration KAFKA_DEFAULT_MAX_BLOCK = Duration.ofMinutes(1);
+        /** Defaults of the client of Confluent. */
+        private static final Duration REGISTRY_DEFAULT_TIMEOUT = Duration.ofMinutes(1);
+        private static final Duration REGISTRY_DEFAULT_MAX_RETRY_WAIT = Duration.ofSeconds(20);
+        private static final int REGISTRY_DEFAULT_RETRIES = 3;
 
         private RelayTimeouts() {
         }
@@ -81,13 +89,24 @@ public class OutboxConfiguration {
             return millis(config, ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, KAFKA_DEFAULT_DELIVERY_TIMEOUT);
         }
 
-        public static void check(Map<String, Object> config, Duration transactionTimeout) {
+        /** For how long a cycle can start to send events: half of what its worst case leaves free. */
+        public static Duration sendFor(Map<String, Object> config, Duration transactionTimeout) {
             Duration worstCase = deliveryTimeout(config)
-                    .plus(millis(config, ProducerConfig.MAX_BLOCK_MS_CONFIG, KAFKA_DEFAULT_MAX_BLOCK));
+                    .plus(millis(config, ProducerConfig.MAX_BLOCK_MS_CONFIG, KAFKA_DEFAULT_MAX_BLOCK))
+                    .plus(registryTimeout(config));
             if (worstCase.compareTo(transactionTimeout) >= 0) {
                 throw new IllegalStateException("outbox.relay.transaction-timeout (" + transactionTimeout
-                        + ") must exceed delivery.timeout.ms + max.block.ms (" + worstCase + ")");
+                        + ") must exceed delivery.timeout.ms + max.block.ms + the schema registry (" + worstCase + ")");
             }
+            return transactionTimeout.minus(worstCase).dividedBy(2);
+        }
+
+        private static Duration registryTimeout(Map<String, Object> config) {
+            Object configured = config.get("max.retries");
+            int retries = configured == null ? REGISTRY_DEFAULT_RETRIES : Integer.parseInt(configured.toString());
+            return millis(config, "http.connect.timeout.ms", REGISTRY_DEFAULT_TIMEOUT)
+                    .plus(millis(config, "http.read.timeout.ms", REGISTRY_DEFAULT_TIMEOUT)).multipliedBy(retries + 1L)
+                    .plus(millis(config, "retries.max.wait.ms", REGISTRY_DEFAULT_MAX_RETRY_WAIT).multipliedBy(retries));
         }
 
         private static Duration millis(Map<String, Object> config, String key, Duration fallback) {
