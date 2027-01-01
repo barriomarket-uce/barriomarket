@@ -14,11 +14,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-63-customer-payment` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-63-store-products` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-63, en dos PR. La primera es el pago del cliente en la web; la segunda, los productos y el stock del comercio. BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61) y BM-62 (flujo completo de compra, PR #62 y #63) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-63, segunda de dos PR: los productos y el stock del comercio en la web. La primera, el pago del cliente (PR #64), está en `qa`. BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61) y BM-62 (flujo completo de compra, PR #62 y #63) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2026-12-31
+- **Última Actualización:** 2027-01-01
 
 ### Decisiones pendientes
 
@@ -1183,6 +1183,14 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
 
     Un PUT que vence esperando la conexión ya no cambia el stock. Si su transacción había empezado, puede guardarse después del 503: hay que volver a leer.
   - **Las pruebas de tiempo medían también el arranque.** La prueba nueva de la API de inventario falló en GitHub con 3,11 s: era la primera petición del proceso, que ejecuta código por primera vez antes de que empiece a contar su plazo. `TimeLimitsIT` de inventario y de pagos y `CreationTimeLimitsIT` de pedidos hacen ahora antes peticiones normales. Ningún límite ni plazo cambia.
+- 2027-01-01: **La tienda maneja sus productos y su stock en la web** (`feat/BM-63-store-products`, BM-63, segunda de dos PR). Probado en Compose, sin AWS. No se marca ningún REQ. Reglas, medición y límites en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-63-productos-y-stock-en-la-web).
+  - **Qué hay:** la pantalla "Productos". El dueño y el personal ven las unidades y marcan agotado; solo el dueño ajusta. Al rechazar un pedido sin stock se pueden marcar sus productos. El cliente ve "Agotado" y "Quedan N" antes de comprar.
+  - **Agotado es una marca en `inventory-service`** (migración V3) que conserva las unidades. Ajustar avisa si otro las cambió antes.
+  - **Corregido:** un cambio de stock que esperaba a otro guardaba una hora anterior a la del primero. La prueba falló antes del cambio.
+  - **Medido:** 50 consultas/s de clientes no cambian el tiempo de crear pedidos (p95 de 13 a 16 ms, con y sin ellas).
+  - **Pruebas en local:** 37 casos de servicios, 214 de la web y 2 de vencimiento, con la comprobación de stock, dinero y pedidos al final. La tienda `e2e-stock` es nueva.
+  - **Compose:** `POSTGRES_PORT` cambia el puerto de PostgreSQL en el equipo, por si el 5432 está ocupado.
+  - **Sin probar:** AWS, y las pantallas en teléfonos reales, Firefox y Safari.
 
     Medido en frío en local: cada prueba sola, en un proceso nuevo, con 4 procesadores compartidos con 8 procesos de carga. Así, la prueba que falló en GitHub tarda 3,14 s. Una ejecución de cada una, y hasta cuatro de las de menos margen. Se da el peor tiempo.
 

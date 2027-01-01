@@ -55,7 +55,7 @@ says so.
 ### Test stores
 
 The server takes the pickup of an order from its store, so a case that needs one courier to itself, or none, needs a
-store in that place. `deploy/compose/docker-compose.e2e.yml` adds these four to the catalog, with the owner
+store in that place. `deploy/compose/docker-compose.e2e.yml` adds these five to the catalog, with the owner
 `owner-<slug>` and the staff `staff-<slug>`. They exist only there: not in the image of Strapi, in AWS or in the normal
 Compose. No test buys in La Cuchara, which has a timetable.
 
@@ -67,6 +67,7 @@ The suite gives each of them 1000 units of every product before the first case.
 | `e2e-tracking` | Case (j) and the live map of the web, at the center of `tracking-area.json` |
 | `e2e-no-couriers` | Orders without a courier, in the E2E of the web |
 | `e2e-closed` | A store that is closed at any time |
+| `e2e-stock` | Cases (ak) to (am) and the products of the web: its owner changes the units by hand, so the final check does not compare them with the ones of the start. It does with the rest |
 
 ### Cases
 
@@ -127,6 +128,9 @@ The suite gives each of them 1000 units of every product before the first case.
 - **(w) (x) (y) Stock of a store** (`e2e/inventory.e2e.ts`, BM-60): through Kong, with a token. The owner and the staff read
   the stock of their store, and a customer, a courier and no token do not. Only the owner adjusts it, from 0 to 9999, and
   only in their store, whatever `X-Tenant-Id` the request brings. It leaves the units as they were. It needs the `web` profile.
+- **(ak) (al) (am) Sold out, and what is left** (the same file, BM-63): each route answers only to its groups. A marked product
+  cannot be ordered, keeps its units and sells them again without the mark. Of two changes over the same units, one gets
+  `409` with the units that there are. In `e2e-stock`.
 - **(z) to (ad) Payment** (`e2e/payment.e2e.ts`, BM-61): through Kong, with a token. `demo-customer` pays the total of an order,
   and four more requests at once give the same payment. After a decline another card can be tried, and a real number is refused. The
   order of another customer looks like one that does not exist, and the other groups get `403`. A cancelled order and a
@@ -234,6 +238,7 @@ test, [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/).
 #    Stop the normal stack first: the ports are the same
 $files = '-f', 'deploy/compose/docker-compose.yml', '-f', 'deploy/compose/docker-compose.e2e.yml'
 docker compose @files --profile infra --profile apps --profile web up -d --build --wait
+#    If this computer already uses the port 5432: $env:POSTGRES_PORT = '55432', here and in the consoles of the tests
 
 # 2. Courier simulator in a second console, placed in the shared dispatch area (20 couriers for E2E;
 #    200 for the load test, at least one per order, so no order waits for a delivery). Legs of 3 s keep

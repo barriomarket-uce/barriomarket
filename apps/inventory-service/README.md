@@ -16,7 +16,8 @@ ec.barriomarket.inventory
 ├── domain        Reservation (the table of states), StockLines, StockLevel, StockMovement, AvailableUnits;
 │                 events and exceptions. No framework imports (ArchUnit)
 ├── ports
-│   ├── in        ReserveStock, ConfirmStock, ReleaseStock, ExpireReservation, GetInventory, AdjustStock
+│   ├── in        ReserveStock, ConfirmStock, ReleaseStock, ExpireReservation, GetInventory, AdjustStock,
+│   │             MarkSoldOut
 │   └── out       ReservationRepository, StockRepository, ServerClock, StockEventPublisher
 ├── application   One service per use case, without Spring
 └── adapters
@@ -33,7 +34,7 @@ ec.barriomarket.inventory
 ## Stock
 
 Each row is a product (SKU) of a store: `on_hand` units, of which `reserved` are set aside. The available ones are the
-difference. A product without a row has none. Two `CHECK` constraints refuse a negative reserve and one above the units
+difference, or none while the store has the product marked as sold out (`sold_out`). A product without a row has none. Two `CHECK` constraints refuse a negative reserve and one above the units
 on hand.
 
 Flyway seeds 1000 units of every product of the three demonstration stores. `FlywayMigrationIT` compares them with
@@ -90,26 +91,42 @@ of connections by age without losing a call, and a shutdown that waits for the c
 - Every replica looks for expired reservations every 5 s, with `FOR UPDATE SKIP LOCKED` and one transaction for each. An
   expired reservation cannot be confirmed, even before that.
 
+- The mark of a sold-out product is in the same row that a reservation locks, so an order sees it or comes before it.
+- `updated_at` is the moment of the write, with the lock held. The web keeps the newest of two answers by it.
+
 `StockConcurrencyIT` fails without the `FOR UPDATE`.
 
-## API of the merchant
+## API
 
-Through Kong, `/api/v1/inventory` ([openapi.yaml](openapi.yaml), also in `/docs/api`). The store comes from the token.
+Through Kong, `/api/v1/inventory` ([openapi.yaml](openapi.yaml), also in `/docs/api`). The store of a merchant comes from
+the token.
 
 | Request | Who |
 |---|---|
 | `GET /api/v1/inventory` | `TENANT_OWNER`, `TENANT_STAFF` |
-| `PUT /api/v1/inventory/{sku}` with `{"available": 0..9999}` | `TENANT_OWNER` |
+| `PUT /api/v1/inventory/{sku}` with `{"available": 0..9999, "expectedAvailable": n}` | `TENANT_OWNER` |
+| `PUT /api/v1/inventory/{sku}/sold-out` with `{"soldOut": true}` | `TENANT_OWNER`, `TENANT_STAFF` |
+| `GET /api/v1/inventory/stores/{storeId}/availability` | `CUSTOMER` |
 
 `PUT` sets the units for sale. The server adds the ones that are set aside, so it never breaks a reservation, and
-repeating it gives the same result. Any other group gets `403`. Errors are RFC 9457 problem details; a request
+repeating it gives the same result. `expectedAvailable` is optional: if the units are not those any more, nothing changes
+and the answer is `409`, `code: STOCK_CHANGED`, with `available`. Any other group gets `403`. Errors are RFC 9457 problem details; a request
 without a result in time is `503` with `Retry-After` and `code: INVENTORY_UNAVAILABLE`.
+
+**Sold out.** The mark stops new reservations and keeps the units: taking it away sells them again. Orders that are
+reserved or paid go on. `PUT` of the units does not change it. A product without stock registered cannot be marked: `404`,
+`code: STOCK_NOT_REGISTERED`.
+
+**What a customer reads.** For each product of the store, `unitsLeft`: 0 is sold out, 1 to 5 are the ones that are left, and
+without the field there are more. A product that is not in the list cannot be bought. It does not say why something is sold
+out. It is read from the database each time; the order decides.
 
 A request has 2.5 s (`inventory.request.timeout`), counted from when it reaches the controller. **Its answer takes less than
 3 seconds, except perhaps the first one after a pod starts**, which can take somewhat longer on a slow machine. There are
 100 in progress at most; the next ones get the same `503` at once.
 
-**A `503` to a `PUT` does not say if the change was stored.** Read the stock again before changing it.
+**A `503` to a `PUT` does not say if the change was stored.** Wait for `Retry-After`, and read the stock again before changing
+it.
 
 | When the time is over | What happens to the change |
 |---|---|

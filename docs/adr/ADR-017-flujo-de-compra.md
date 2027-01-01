@@ -373,16 +373,12 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 - **Sin `inventory-service` no se crean pedidos.** No entra en el readiness de `order-command-service`: aceptar, rechazar y cancelar siguen funcionando.
 - **Los pagos de una tienda van uno por uno,** porque comparten partición. Un pago que espera a inventario frena a los siguientes.
 
-### Para la segunda PR de BM-63
-
-- El checkout ya explica la falta de stock al confirmar. Falta mostrarlo antes, en el menú.
-
 ### Para BM-65
 
 - Confirmar en AWS que el HPA escala con `hpa-load.sh` a 60 escrituras/s: ahora son 40 solicitudes y 20 cobros por evento.
 - Ver qué pasa al crear pedidos mientras se reinicia la única réplica de `inventory-service` en QA. `pod-recovery.sh` no la reinicia. Una t3.medium arranca un servicio de Java bastante más lento que kind: si tarda más de los 10 s que sigue el pod viejo, habrá 503.
 - Mirar si RDS tiene paradas de más de 1 s al confirmar: darían 503 en pedidos y pagos.
-- Ejecutar el escaneo completo de ZAP: en local solo se prueba la preparación de su pedido.
+- Ejecutar el escaneo completo de ZAP: en local solo se prueba la preparación de su pedido. Usa el token del dueño, así que la consulta de stock del cliente le responderá 403.
 
 ### Caídas probadas en Compose
 
@@ -478,6 +474,56 @@ QA y PROD se crean de cero en cada ciclo, así que hoy no ocurre.
 - **Calcular la cuenta con `paymentDueAt` y la hora del teléfono:** un reloj mal puesto mostraría otro plazo.
 - **Decir "cancelado" al llegar a cero:** el pago pudo entrar en el último segundo.
 - **`Idempotency-Key` en el pago:** el pedido ya identifica lo que se cobra (BM-61).
+
+## Implementación (BM-63, productos y stock en la web)
+
+La tienda ve sus productos con su stock, los marca agotados y ajusta sus unidades. El cliente ve lo que queda antes de comprar. El servidor sigue decidiendo al crear el pedido.
+
+**Agotado es una marca en `inventory-service`,** en la misma fila que bloquea una reserva.
+
+- Con la marca, ningún pedido nuevo reserva ese producto. Los ya reservados o pagados siguen.
+- Las unidades no cambian: al quitarla se venden otra vez. También vuelven ahí las de un pedido vencido, cancelado o rechazado, sin ponerse a la venta.
+- La ponen y la quitan el dueño y el personal. Ajustar las unidades no la quita, y la pantalla lo dice antes y después de guardar.
+- Un producto agotado en Strapi sigue agotado: se cambia allí.
+
+**Ajustar sin pisar a otro.** La web envía en `expectedAvailable` las unidades que el dueño vio. Si ya son otras, por otra sesión o por un pedido, no cambia nada y responde 409 `STOCK_CHANGED` con las que hay. La pantalla las muestra y conserva lo escrito.
+
+**Un 503 no dice si se guardó.** La web bloquea el producto, espera 2 s, relee y dice lo que hay. Nunca repite el cambio. Si tampoco puede leer, deja solo "Revisar".
+
+**`updated_at` es el momento de la escritura,** con la fila ya bloqueada. Antes era el del inicio de la espera: un cambio que esperó a otro quedaba con una hora anterior, y la web habría mostrado el dato viejo.
+
+| Dos cambios seguidos, el segundo esperando al primero | Hora guardada del primero | Hora guardada del segundo |
+|---|---|---|
+| Antes | 12:03:57,160179 | 12:03:57,155229 |
+| Después | Anterior a la del segundo | Posterior a la del primero |
+
+Entre dos respuestas, la web se queda con la hora más reciente, comparada como texto con todos sus dígitos. Si es la misma, con la de la última solicitud.
+
+**Lo que ve el cliente** (`GET /inventory/stores/{id}/availability`): agotado, cuántas quedan si son 5 o menos, o nada si hay más. No dice si es por la marca o por falta de unidades. Si no responde, la tienda funciona como antes y no bloquea ninguna compra.
+
+**Rechazar y marcar a la vez.** En MER-04 salen juntas las dos solicitudes, cada una a su servicio, para que inventario caído no frene un rechazo. No hay transacción entre las dos: la pantalla dice si el pedido se rechazó y qué productos quedaron agotados, y al reintentar solo marca los que faltan.
+
+**La consulta del cliente no frena las reservas.** El servicio tiene 5 conexiones a la base y la consulta no usa caché. Medido en local por Kong, dos veces de un minuto cada una, con 3 pedidos por segundo que se pagan, como en Load Tests. Límites fijados antes: ninguna reserva fallida y p95 de crear el pedido por debajo de 500 ms.
+
+| Crear un pedido | p95 | p99 | Fallos |
+|---|---|---|---|
+| Sin lecturas | 16,0 y 12,5 ms | 26,6 y 24,2 ms | 0 de 362 |
+| Con 50 lecturas/s | 14,1 y 12,8 ms | 15,6 y 24,9 ms | 0 de 361 |
+
+Las lecturas: p95 de 2,6 ms, p99 de 3,1 ms y ningún fallo en 6.002. Falta medirlo en una t3.medium.
+
+**Descartado**
+
+- **Poner 0 unidades para marcar agotado:** se pierde la cuenta, el personal no puede, y no dura: un pedido que vence devuelve sus unidades a la venta.
+- **Escribir `available` en Strapi:** `catalog-service` tendría que poder escribir, y hoy su token solo lee.
+- **Caché de la consulta del cliente:** la medición de arriba no la necesita.
+- **Bloquear el pago por lo que dice la pantalla:** puede ser un dato de hace un momento.
+
+**Límites conocidos**
+
+- El cliente no ve el cambio en vivo, sino al abrir la pantalla o volver a la pestaña.
+- El código del producto que se ajusta no se compara con el catálogo. La web solo ofrece los del menú.
+- Con un producto sin respuesta y la pantalla cerrada, el aviso se pierde al recargar. El siguiente ajuste choca con `expectedAvailable` si el anterior se guardó.
 
 ## Consecuencias
 

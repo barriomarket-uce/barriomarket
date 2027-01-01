@@ -21,6 +21,7 @@ live map of the delivery (BM-48); and the zone of the store (BM-43).
 | `/cliente/pedido?id=<uuid>&vista=detalle` | `CUSTOMER` | CUS-15, also while there is a map |
 | `/comercio` | `TENANT_OWNER`, `TENANT_STAFF` | MER-02, the board. `?id=<uuid>` opens MER-03, the panel of an order, with MER-04 over it |
 | `/comercio/historial?rango=&estado=` | `TENANT_OWNER`, `TENANT_STAFF` | MER-07, with the same panel |
+| `/comercio/productos` | `TENANT_OWNER`, `TENANT_STAFF` | MER-08 and MER-11, the products and their stock, in one screen |
 | `/acceso-denegado` | any session | SHR-08. The only screen of `COURIER` and `GLOBAL_ADMIN` |
 | `/docs/api` | everyone | Swagger UI with the APIs of the services. Not a screen of the app: see below |
 
@@ -34,14 +35,15 @@ route of a zone that the role may enter (`destinationAfterSignIn` in `src/sessio
 src/config    GET /api/v1/config and the address of the server
 src/session   Cognito client, session, roles and zones
 src/api       the only HTTP client of the API
-src/shop      stores and menus of the catalog, money in cents, cart, checkout and demonstration addresses
+src/inventory the stock, as inventory-service answers it
+src/shop      stores and menus of the catalog, what is left of each product, money in cents, cart, checkout and demonstration addresses
 src/orders    order, status map with the rules of the store, reads, actions and lists, for both zones
 src/payment   the payment of an order, its refund and the test cards
 src/state     state outside React, and the periodic reads
 src/tracking  live position of the courier (WebSocket) and the saved route, without React
 src/map       the map of an order, with Leaflet, and where its images come from
 src/customer  screens of the customer
-src/merchant  board, alert, actions, history and screens of the store
+src/merchant  board, alert, actions, history, products, stock and screens of the store
 src/ui        shared screens and components; texts in Spanish
 src/app       routes
 api-docs      page of Swagger UI, outside Next.js
@@ -77,6 +79,11 @@ e2e           Playwright
   takes out only what was ordered.
   - What is sold out or gone is marked and stops the payment until the user takes it out. A closed store stops it too.
   - Something of another store, or repeating an order, asks before emptying it.
+- **What is left** (`src/shop/availability.ts`): from inventory-service, apart from the menu, which does not wait for it. It is
+  read on opening the store, the cart and the checkout, and on coming back to the tab.
+  - "Agotado", or "Quedan N" with five or fewer. Nothing above that can be added to the cart.
+  - It only warns in the cart and the checkout: the order can be tried, and the server decides.
+  - Without an answer, the last one is forgotten and the store works as if nothing were known. Old units stop nobody.
 - The name of a store in an order, or in the zone of the store, comes from its tenant. Without it there is a neutral text.
 - **Photos** (`src/ui/product-photo.tsx`): lazy, in a box of a fixed size, with one drawing for the products without a photo
   and for the photos that fail.
@@ -104,6 +111,16 @@ e2e           Playwright
   open, its reason is asked or its action is on its way; if it is still paid after that, it rings again. The list is
   worked out from the board each time (`ordersToAttend`): nothing remembers what was seen. The sound is Web Audio, without a file, and the browser may block it until the first
   click; the screen says so. A hidden tab may ring late: Chrome can slow its timers to one per minute.
+- **Products.** The screen shows the menu of the catalog with the stock of each SKU, so only what is in the menu can be
+  changed. The staff sees the units and marks a product as sold out; only the owner sees the controls of the units.
+- **Stock** (`store-stock.ts`): read every 15 s while the screen is open. Between two answers, the one with the newest
+  `updatedAt` wins, compared as text with all its digits: a `Date` loses the microseconds. With the same one, the last request.
+  - One change at a time for each product, and never repeated by itself. It carries the units that the owner saw, and a
+    409 says the ones of now and keeps what was written.
+  - After a 5xx, a timeout or no answer, nobody knows if it was saved: the product is blocked, 2 s later the stock is read,
+    and the screen says what there is. If it cannot be read, "Revisar" is the only way on.
+- **MER-04 with the mark** (`stock-marks.ts`): the order is rejected and its products marked at the same time, each one to
+  its service. Either can fail alone: the screen says whether the order was rejected and which products were marked.
 - **Without a courier**, the order stays in "Listos" until the owner cancels it: `fleet-dispatch-engine` does not
   search again.
 - The board and the alert live in the layout of the zone, so they keep working in the history.
@@ -282,7 +299,8 @@ go -C apps/fleet-dispatch-engine run ./cmd/courier-sim -couriers 20 -mode accept
 ```
 
 The tests share the stores: each one looks for its own order by id, and the ones that must not get a courier are
-of `e2e-no-couriers`, far from all of them.
+of `e2e-no-couriers`, far from all of them. `e2e/products.spec.ts` changes the stock of `e2e-stock`, with one product for each
+size of the screen.
 
 ## Image and deployment
 

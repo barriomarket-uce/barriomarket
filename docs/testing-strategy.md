@@ -79,6 +79,9 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - **(w)** el dueño y el personal leen el stock de su tienda; cliente y repartidor, 403; sin token, 401 (BM-60).
 - **(x)** cada dueño ve y ajusta solo su tienda, aunque envíe otro `X-Tenant-Id`.
 - **(y)** el dueño fija lo disponible de 0 a 9999; repetirlo no cambia nada y fuera de rango es 400.
+- **(ak)** marcar agotado y ver lo que queda responden solo a sus grupos, y una tienda no marca productos de otra (BM-63).
+- **(al)** un producto marcado no se puede pedir, conserva sus unidades y las vende otra vez al quitar la marca.
+- **(am)** de dos ajustes sobre las mismas unidades, uno recibe 409 con las que hay.
 - **(z)** el cliente paga el total de su pedido una vez, aunque lo pida cuatro más (BM-61).
 - **(aa)** tras un rechazo se puede intentar con otra tarjeta, y solo valen las de prueba.
 - **(ab)** el pedido de otro cliente se ve igual que uno que no existe; dueño, personal y repartidor, 403.
@@ -102,7 +105,7 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 - un pedido pagado tiene su reserva `CONFIRMED` y un único pago `CAPTURED`, el que guarda como referencia;
 - uno cancelado o rechazado, su reserva cerrada y ningún cobro sin reembolsar;
 - uno `CREATED`, su reserva `RESERVED`;
-- las unidades apartadas suman lo mismo que las reservas abiertas, y las físicas son las iniciales menos las vendidas.
+- las unidades apartadas suman lo mismo que las reservas abiertas, y las físicas son las iniciales menos las vendidas. Esto último no se compara en los productos cuyo stock cambia una prueba a mano: los dos de `e2e-stock`, `SKU-E2E-REUSE-TORTA` y `SKU-APLANCHADO`. Una prueba unitaria fija esa lista.
 
 `check.ts prove` altera un dato de cada tipo en una copia en memoria y falla si alguno no se detecta. `outages.ts` mata cada servicio con pedidos en curso y ejecuta la misma comprobación al volver.
 
@@ -114,6 +117,7 @@ Proyecto `apps/e2e-tests` (tags `scope:shared`, `type:e2e`, `lang:ts`). Precondi
 | `e2e-tracking` | Caso (j) y el mapa en vivo de la web |
 | `e2e-no-couriers` | Pedidos sin repartidor, en la web |
 | `e2e-closed` | Tienda cerrada a cualquier hora |
+| `e2e-stock` | Casos (ak) a (am) y productos del comercio en la web: su dueño cambia el stock a mano |
 
 Cada caso sigue sus pedidos por `orderId` y los consumidores leen desde el offset que tenía cada partición al empezar el caso. Antes del primero, la suite espera hasta 120 s a que el catálogo tenga las tiendas. Detalle en `apps/e2e-tests/README.md`.
 
@@ -137,12 +141,19 @@ Cada caso sigue sus pedidos por `orderId` y los consumidores leen desde el offse
   - El número, el vencimiento y el CVC se buscan en el almacenamiento, la dirección, el historial, los atributos, la consola y las demás solicitudes.
   - Un número que no es de prueba se borra al pegarlo, también con espacios o guiones, y no se envía.
   - El pago vencido con un cobro en curso está en las unitarias (`src/customer/payment.test.tsx`), porque necesita el plazo corto de la fase de vencimiento.
+- **Productos y stock (BM-63, `products.spec.ts`):** en `e2e-stock`, con un producto por tamaño de pantalla, porque los dos corren a la vez.
+  - El dueño ajusta y el cliente compra hasta lo que queda; el personal marca agotado, el cliente lo ve y las unidades siguen.
+  - Dos sesiones del dueño sobre el mismo producto, y un pedido real que aparta unidades con el diálogo abierto: 409 con lo que hay, sin perder lo escrito.
+  - Un 503 que sí guardó y otro que no: la pantalla relee y dice lo que hay, sin repetir el cambio.
+  - Rechazo con la marca, y la marca hecha con el rechazo fallido.
+  - Compra completa con inventario sin responder a la consulta.
+  - Los relojes iguales, las respuestas viejas y los fallos parciales están en las unitarias (`store-stock.test.ts`, `products.test.tsx` y `screens.test.tsx`).
 - **OpenStreetMap:** ninguna prueba lo llama. Los fixtures responden las imágenes y, además, Chromium no puede resolver ese dominio.
 - **Roles:** el cliente ve `/cliente` y recibe "Acceso denegado" en `/comercio`; dueño y personal, al revés; el repartidor solo ve la explicación.
 - **Sesión:** recargar la mantiene, salir la termina y revoca el refresh token, y tras el login se vuelve a la ruta pedida solo si es interna y del rol.
 - **Origen sin HTTPS:** login desde `http://barriomarket.test` con `isSecureContext` en `false`, como con el NLB.
 - **Gateway:** `GET /api/v1/orders` da 200 con el token y 401 sin él; las rutas de API desconocidas dan 404 en JSON. Desde los orígenes de desarrollo (`localhost:3000` y `localhost:5173`) el CORS sigue funcionando con las cabeceras de seguridad, y sin CORS el navegador bloquea la respuesta (BM-50).
-- **Accesibilidad:** axe sin problemas graves ni críticos en las pantallas, también las del pago, en claro y oscuro; login y pago solo con teclado.
+- **Accesibilidad:** axe sin problemas graves ni críticos en las pantallas, también las del pago y los productos, en claro y oscuro; login y pago solo con teclado.
 
 ## 5. Carga (release gate)
 
