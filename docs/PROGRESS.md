@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `feat/BM-62-purchase-flow` (PR hacia `qa`)
+- **Rama activa:** `feat/BM-63-customer-payment` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-62 (flujo completo de compra), en dos PR. La primera, en `qa` (PR #62, `d9eb1f2`), libera el stock de los pedidos cerrados y guarda los esquemas en Kafka. La segunda une reserva, cobro y vencimiento, y retira `payment-confirmation`; probada sin AWS. BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60) y BM-61 (`payment-service`, PR #61) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-63, en dos PR. La primera es el pago del cliente en la web; la segunda, los productos y el stock del comercio. BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61) y BM-62 (flujo completo de compra, PR #62 y #63) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2026-12-31
 
@@ -1162,6 +1162,14 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
 
     E2E Tests falló la primera vez: dos pruebas de la web, anteriores a esta tarea, suponían que el 31 de diciembre siempre es otro día. Corregidas.
   - **Sin probar:** AWS, el escaneo completo de ZAP con el pedido nuevo y `payment-service` caído los 15 minutos completos.
+- 2026-12-31: **El cliente paga en la web** (`feat/BM-63-customer-payment`, BM-63, primera de dos PR). Probado en Compose, sin AWS. No se marca ningún REQ. Reglas, límites y mediciones en [ADR-017](adr/ADR-017-flujo-de-compra.md#implementación-bm-63-pago-en-la-web).
+  - **Qué hay:** tras hacer el pedido, la web lleva a pagarlo con una tarjeta de prueba, sigue el cobro hasta saber su resultado y muestra la devolución de un pedido cancelado. `OrderCreated` y la lectura del pedido llevan el plazo para pagar, opcional.
+  - **Un cobro por pedido:** cada clic envía una solicitud, y ante una respuesta perdida la web consulta antes de dejar pagar otra vez.
+  - **Datos de la tarjeta:** la web no los guarda. En Linux, sin cuenta, Chrome no recordó ninguno; Edge recordó el mes y el año, no el número ni el CVC.
+  - **Outbox:** el códec no leía una fila escrita antes de un campo opcional nuevo, y el relay se habría detenido. Corregido.
+  - **CI:** el POM padre se instala una vez antes que las librerías de Java, y `npm ci` se repite solo si se corta una descarga. Los dos fallos de `qa` se reprodujeron antes de corregirlos.
+  - **kind:** `deploy/kind` tiene su propio proyecto de Compose, `barriomarket-kind`, y `down.sh` se niega con cualquier otro. Probado sin levantar el clúster.
+  - **Sin probar:** AWS, un ciclo completo de kind con el proyecto nuevo, y el pago en teléfonos reales, Firefox y Safari.
 
 ---
 
