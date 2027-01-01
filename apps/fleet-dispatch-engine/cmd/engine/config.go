@@ -113,7 +113,7 @@ func loadConfig() (config, error) {
 		DBUser:     r.required("DB_USER"),
 		DBPassword: r.required("DB_PASSWORD"),
 		DBSSLMode:  r.str("DB_SSLMODE", "require"),
-		DBMaxConns: r.integer("DB_MAX_CONNS", 5),
+		DBMaxConns: r.integer("DB_MAX_CONNS", 3),
 
 		KafkaBrokers:      strings.Split(r.required("KAFKA_BOOTSTRAP_SERVERS"), ","),
 		SchemaRegistryURL: r.required("SCHEMA_REGISTRY_URL"),

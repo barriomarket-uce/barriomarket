@@ -1,4 +1,4 @@
-# Commit message lint and Terraform checks. The Nx targets run in their own workflows (BM-36):
+# Commit message lint, cluster capacity and Terraform checks. The Nx targets run in their own workflows (BM-36):
 # lint-build.yml, unit-tests.yml and functional-tests.yml.
 name: ci
 
@@ -37,6 +37,27 @@ jobs:
           --from ${{ github.event.pull_request.base.sha }}
           --to ${{ github.event.pull_request.head.sha }}
           --verbose
+
+  # What up.sh deploys fits in the nodes, in the connections of the database and in the limits of the lab (BM-64).
+  # It downloads five charts: exit code 3 is a failed download, and 1 is something that does not fit.
+  capacity:
+    name: capacity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      - run: node tools/npm/npm-ci.mjs
+
+      - run: node scripts/academy/capacity.mjs
 
   # Always runs so the "terraform" check exists on every PR; the Terraform steps only run
   # when infra/terraform, the Lambda code or the lint configuration change.

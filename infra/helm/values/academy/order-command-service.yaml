@@ -43,7 +43,7 @@ probes:
     periodSeconds: 10
     timeoutSeconds: 2
     failureThreshold: 3
-  # Up to 5 + 36 x 5 s (about 3 min) for the JVM to start on a busy t3.medium
+  # Up to 5 + 60 x 5 s (about 5 min). With only the CPU it requests, it takes up to 105 s (BM-64)
   startup:
     enabled: true
     type: http
@@ -51,7 +51,7 @@ probes:
     initialDelaySeconds: 5
     periodSeconds: 5
     timeoutSeconds: 2
-    failureThreshold: 36
+    failureThreshold: 60
 
 metrics:
   enabled: true

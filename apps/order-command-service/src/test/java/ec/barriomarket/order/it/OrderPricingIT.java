@@ -43,8 +43,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SuppressWarnings({"rawtypes", "unchecked"})
 class OrderPricingIT extends AbstractIntegrationTest {
 
-    /** spring.datasource.hikari.maximum-pool-size */
-    private static final int POOL_SIZE = 5;
     private static final String LINES = "[{\"productId\": \"SKU-1\", \"quantity\": 2}, {\"productId\": \"SKU-2\", \"quantity\": 1}]";
 
     @Value("${local.server.port}")
@@ -243,8 +241,7 @@ class OrderPricingIT extends AbstractIntegrationTest {
     /** More requests waiting for the catalog than connections in the pool: the time is bounded, the pool is free. */
     @Test
     void aHungCatalogIsBoundedAndHoldsNoDatabaseConnection() {
-        assertThat(poolSize).isEqualTo(POOL_SIZE);
-        int requests = POOL_SIZE + 3;
+        int requests = poolSize + 3;
         CountDownLatch release = new CountDownLatch(1);
         CATALOG.answer(tenant, r -> {
             await(release);

@@ -1,0 +1,8 @@
+{
+  "nodes": {
+    "integration": { "min": 3, "desired": 3, "max": 3 },
+    "full": { "min": 6, "desired": 6, "max": 7 }
+  },
+  "lab": { "instances": 9, "vcpus": 32 },
+  "database": { "maxConnections": 79, "reservedConnections": 9 }
+}

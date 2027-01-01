@@ -3,21 +3,29 @@
   "name": "academy-scripts",
   "projectType": "library",
   "sourceRoot": "scripts/academy/lib",
-  "tags": ["scope:shared", "type:lib", "lang:ts"],
+  "tags": [
+    "scope:shared",
+    "type:lib",
+    "lang:ts"
+  ],
   "targets": {
     "test": {
       "executor": "nx:run-commands",
       "cache": true,
       "inputs": [
         "default",
-        "{workspaceRoot}/scripts/academy/*.sh",
+        "{workspaceRoot}/scripts/academy/*.{sh,mjs,json}",
         "{workspaceRoot}/infra/sql/bm-schemas.sql",
-        "{workspaceRoot}/infra/helm/values/academy/**/*",
-        "{workspaceRoot}/infra/helm/bm-service/Chart.yaml"
+        "{workspaceRoot}/infra/helm/**/*",
+        "{workspaceRoot}/infra/k8s/academy/*",
+        "{workspaceRoot}/infra/terraform/envs/academy-ephemeral/eks.tf",
+        "{workspaceRoot}/apps/*/src/main/resources/application.yml",
+        "{workspaceRoot}/apps/fleet-dispatch-engine/cmd/engine/config.go",
+        "{workspaceRoot}/apps/catalog-cms/config/database.ts"
       ],
       "options": {
         "cwd": "{workspaceRoot}",
-        "command": "node --test scripts/academy/lib/passwords.test.mjs"
+        "command": "node --test scripts/academy/lib/*.test.mjs"
       }
     }
   }

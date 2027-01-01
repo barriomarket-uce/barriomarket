@@ -21,13 +21,13 @@ mkdir -p "$STATE_DIR"
 [[ -f "$CSV" ]] || echo "start_utc,end_utc,profile,hours,usd" >"$CSV"
 
 # Estimated hourly rate in USD per profile (docs/PROGRESS.md §4.1): QA with 3 public nodes and no
-# NAT or NLB; PROD with 3 private nodes, NAT and NLB (a 4th node added by the Cluster Autoscaler
+# NAT or NLB; PROD with 6 private nodes, NAT and NLB (a 7th node added by the Cluster Autoscaler
 # costs about USD 0.05/h more while it exists, recorded apart).
 rate_for() {
   case "$1" in
     integration) echo "0.27" ;;
-    full) echo "0.34" ;;
-    *) echo "0.34" ;;
+    full) echo "0.48" ;;
+    *) echo "0.48" ;;
   esac
 }
 

@@ -96,8 +96,8 @@ class TimeLimitsIT extends AbstractIntegrationTest {
 
     private static List<Connection> takeThePool(Instance service) throws Exception {
         List<Connection> connections = new ArrayList<>();
-        DataSource pool = service.bean(DataSource.class);
-        for (int i = 0; i < 5; i++) {
+        HikariDataSource pool = service.bean(HikariDataSource.class);
+        for (int i = 0; i < pool.getMaximumPoolSize(); i++) {
             connections.add(pool.getConnection());
         }
         return connections;
@@ -147,7 +147,7 @@ class TimeLimitsIT extends AbstractIntegrationTest {
         assertThat(store.units("SKU-A")).isEqualTo(new Units(10, 2));
     }
 
-    /** The two waits together: 30 calls for five connections, each one waiting for the locked row. */
+    /** The two waits together: 30 calls for the few connections of the pool, each one waiting for the locked row. */
     @Test
     void withThePoolBusyBecauseTheStockIsLocked() throws Exception {
         StockFixture store = new StockFixture(db).with("SKU-A", 100);

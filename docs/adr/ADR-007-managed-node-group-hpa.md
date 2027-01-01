@@ -10,6 +10,8 @@ REQ-22 exige orquestación en Amazon EKS con autoescalado. En AWS Academy Learne
 
 ## Decisión
 
+> **Tamaño de PROD (2027-01-01, BM-64):** min 6 / desired 6 / max 7. Con 4 nodos, drenar uno dejaba pods sin sitio. Los tamaños que siguen son los de BM-35; los vigentes y el límite de instancias están en [ADR-013](ADR-013-perfil-aws-academy.md#capacidad-bm-64).
+
 > **Alcance (2026-12-28):** PROD despliega 13 servicios, no 16 ([ADR-016](ADR-016-recorte-13-servicios.md)).
 
 **Cómputo — Managed Node Group con LabRole** (`node_role_arn = data.aws_iam_role.lab.arn`), §13.4:

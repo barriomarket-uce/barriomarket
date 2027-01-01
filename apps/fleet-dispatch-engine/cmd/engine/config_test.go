@@ -23,7 +23,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DispatchTimeout != 400*time.Millisecond || cfg.OfferTTL != 20*time.Second || cfg.DBMaxConns != 5 ||
+	if cfg.DispatchTimeout != 400*time.Millisecond || cfg.OfferTTL != 20*time.Second || cfg.DBMaxConns != 3 ||
 		cfg.DBSSLMode != "require" || cfg.DispatchRadiusKm != 3 || len(cfg.KafkaBrokers) != 2 || cfg.HTTPAddr != ":8080" ||
 		cfg.GRPCAddr != ":9090" {
 		t.Fatalf("unexpected defaults %+v", cfg)

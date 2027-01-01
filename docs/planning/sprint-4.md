@@ -41,6 +41,7 @@ Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, 
 - **Datos de la tienda:** en Strapi, porque no habrá `merchant-ops-service`.
 - **Restos del recorte (BM-64):** retirados. Quedan 11 esquemas, uno por cada servicio con base relacional. El tópico `billing-events` ya no existe.
 - **BM-64 va en dos PR:** la primera quita los restos del recorte y conserva las contraseñas al repetir `up.sh`; la segunda es la capacidad del clúster.
+- **Rutas REST sin plazo total:** fuera de BM-64. Tendrán su propia issue, antes de BM-65.
 
 ## Datos del sistema actual que condicionan el sprint
 
@@ -49,7 +50,7 @@ Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, 
 - BM-62 va en dos PR: la primera libera el stock de los pedidos cerrados; la segunda une reserva, cobro y vencimiento.
 - BM-63 va en dos PR: la primera es el pago del cliente; la segunda, los productos y el stock del comercio. Marcar agotado vive en `inventory-service`, no en Strapi ([ADR-017](../adr/ADR-017-flujo-de-compra.md#implementación-bm-63-productos-y-stock-en-la-web)).
 - `payment-confirmation` ya no existe (BM-62). La web, la E2E y los scripts de medición pagan como cliente por `payment-service`. El cliente paga en la web desde la primera PR de BM-63; `node scripts/order.mjs` queda para las pruebas.
-- En el drenado de BM-51, dos pods (`auth-tenant-service` y RabbitMQ) no cupieron en su zona, con 4 nodos, el máximo. Lo revisa BM-64.
+- En el drenado de BM-51, dos pods (`auth-tenant-service` y RabbitMQ) no cupieron en su zona, con 4 nodos, el máximo. Resuelto en BM-64 con 6 nodos; lo confirma el ciclo de PROD de H4.
 - En ese mismo drenado, una solicitud pasó 20,9 s dentro de Kong. BM-54 encontró en kind que Kong, al cerrarse, insiste con pods ya borrados, y limitó cada conexión a 300 ms ([ADR-010](../adr/ADR-010-kong-api-gateway-nlb.md)). Falta confirmarlo en AWS, en el siguiente ciclo con drenado.
 - No hay ningún servicio en Node: BM-56 es el primero y trae su CI.
 

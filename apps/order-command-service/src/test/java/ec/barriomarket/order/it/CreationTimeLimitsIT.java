@@ -1,5 +1,6 @@
 package ec.barriomarket.order.it;
 
+import com.zaxxer.hikari.HikariDataSource;
 import ec.barriomarket.order.adapters.out.grpc.FakeInventoryServer.State;
 import ec.barriomarket.order.it.Instance.Answer;
 import ec.barriomarket.order.it.Instance.NewOrder;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -40,6 +42,8 @@ class CreationTimeLimitsIT extends AbstractIntegrationTest {
     private JdbcClient jdbc;
     @Autowired
     private DataSource pool;
+    @Value("${spring.datasource.hikari.maximum-pool-size}")
+    private int poolSize;
     private Instance service;
     private final String tenant = UUID.randomUUID().toString();
     private final NewOrder order = NewOrder.in(tenant);
@@ -74,9 +78,10 @@ class CreationTimeLimitsIT extends AbstractIntegrationTest {
     void withThePoolBusy() throws Exception {
         List<Connection> connections = new ArrayList<>();
         try {
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < poolSize; i++) {
                 connections.add(pool.getConnection());
             }
+            assertThat(pool.unwrap(HikariDataSource.class).getHikariPoolMXBean().getIdleConnections()).isZero();
             assertInTime("Pool busy", service.create(order), "503", 0.9, 2.5);
         } finally {
             for (Connection connection : connections) {
