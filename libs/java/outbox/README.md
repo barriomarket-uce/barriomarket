@@ -57,6 +57,6 @@ Metrics: `outbox_backlog_events` and `outbox_publish_latency_seconds`.
 
 ## Build
 
-Nx project `shared-outbox`. `build` runs `mvnw install -DskipTests -am`, so the parent POM and the
+Nx project `shared-outbox`. `build` runs `mvnw install -DskipTests` after `java-parent`, so the parent POM and the
 jar are in the local Maven repository before the services build (not cached by Nx: a cached build
 would skip the install). The tests use a test-only Avro record (`src/test/avro`).

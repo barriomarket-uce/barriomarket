@@ -8,11 +8,11 @@
     "build": {
       "executor": "@jnxplus/nx-maven:run-task",
       "cache": false,
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", { "projects": ["java-parent"], "target": "build" }],
       "inputs": ["production", "javaShared"],
       "outputs": ["{projectRoot}/target/shared-kafka-consumer-*.jar"],
       "options": {
-        "task": "install -B -DskipTests -am"
+        "task": "install -B -DskipTests"
       }
     },
     "test": {

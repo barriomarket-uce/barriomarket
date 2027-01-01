@@ -25,4 +25,4 @@ annotate every endpoint with `@AllowedGroups`. Tenant isolation stays in each se
 
 ## Build
 
-Nx project `shared-web-identity`; `build` runs `mvnw install -DskipTests -am`.
+Nx project `shared-web-identity`; `build` runs `mvnw install -DskipTests`, after `java-parent` installs the parent POM.
