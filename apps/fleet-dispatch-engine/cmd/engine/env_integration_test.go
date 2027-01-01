@@ -286,7 +286,7 @@ func (e *itEnv) startPostgres(ctx context.Context, track func(testcontainers.Con
 	}
 	portNum, _ := strconv.Atoi(port.Port())
 	e.db = postgres.Config{Host: host, Port: portNum, Database: "barriomarket", User: "svc_fleet",
-		Password: "dev_fleet", SSLMode: "disable", MaxConns: 5}
+		Password: "dev_fleet", SSLMode: "disable", MaxConns: 3}
 	return nil
 }
 
@@ -301,7 +301,7 @@ func (e *itEnv) config() config {
 		DBUser:            e.db.User,
 		DBPassword:        e.db.Password,
 		DBSSLMode:         e.db.SSLMode,
-		DBMaxConns:        5,
+		DBMaxConns:        3,
 		KafkaBrokers:      e.brokers,
 		SchemaRegistryURL: e.registryURL,
 		RedisAddr:         e.redisAddr,

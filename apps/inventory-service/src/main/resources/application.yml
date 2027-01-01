@@ -13,8 +13,8 @@ spring:
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     hikari:
-      # 13 services share one db.t4g.micro (about 80 connections in total)
-      maximum-pool-size: 5
+      # 13 services share one db.t4g.micro. Measured under load in BM-64 (ADR-013); capacity.mjs adds them all up
+      maximum-pool-size: 3
       minimum-idle: 1
       # Part of the time of a call (grpc.server.call-timeout)
       connection-timeout: 1000

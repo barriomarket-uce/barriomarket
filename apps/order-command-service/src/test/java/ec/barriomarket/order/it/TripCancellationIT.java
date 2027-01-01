@@ -35,8 +35,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TripCancellationIT extends AbstractIntegrationTest {
 
     private static final String TENANT = "3f0f7a52-6a0e-4a57-8a0e-6d1a5b0c9e11";
-    /** spring.datasource.hikari.maximum-pool-size */
-    private static final int POOL_SIZE = 5;
 
     @Value("${local.server.port}")
     private int port;
@@ -156,10 +154,9 @@ class TripCancellationIT extends AbstractIntegrationTest {
     /** As many cancellations waiting for the engine as connections in the pool, and the service still works. */
     @Test
     void aCancellationWaitingForTheEngineHoldsNoDatabaseConnection() {
-        assertThat(poolSize).isEqualTo(POOL_SIZE);
         CountDownLatch release = new CountDownLatch(1);
         List<OrderId> orders = new ArrayList<>();
-        for (int i = 0; i < POOL_SIZE; i++) {
+        for (int i = 0; i < poolSize; i++) {
             OrderId order = readyOrder();
             ENGINE.answer(order, () -> {
                 await(release);

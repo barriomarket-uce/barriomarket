@@ -1,5 +1,6 @@
 package ec.barriomarket.payment.it;
 
+import com.zaxxer.hikari.HikariDataSource;
 import ec.barriomarket.payment.adapters.in.rest.RequestDeadline;
 import ec.barriomarket.payment.it.HookedGateway.Step;
 import ec.barriomarket.payment.it.Instance.Answer;
@@ -11,7 +12,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -52,8 +52,8 @@ class TimeLimitsIT extends AbstractIntegrationTest {
 
     private List<Connection> takeThePool() throws Exception {
         List<Connection> connections = new ArrayList<>();
-        DataSource pool = first.bean(DataSource.class);
-        for (int i = 0; i < 5; i++) {
+        HikariDataSource pool = first.bean(HikariDataSource.class);
+        for (int i = 0; i < pool.getMaximumPoolSize(); i++) {
             connections.add(pool.getConnection());
         }
         return connections;

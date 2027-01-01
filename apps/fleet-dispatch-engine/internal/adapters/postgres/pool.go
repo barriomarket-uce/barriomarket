@@ -35,7 +35,7 @@ type Config struct {
 	User     string
 	Password string
 	SSLMode  string // disable (Compose) or require (RDS)
-	MaxConns int32  // 13 services share one db.t4g.micro
+	MaxConns int32  // 13 services share one db.t4g.micro (ADR-013)
 }
 
 // ConnString builds the libpq URL; every connection uses search_path=fleet.
