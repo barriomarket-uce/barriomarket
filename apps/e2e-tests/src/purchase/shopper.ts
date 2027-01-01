@@ -8,15 +8,15 @@ import { sendJson, type ApiResponse, type ProblemDetail } from '../lib/http.js';
 import { idempotencyHeader, newOrderRequest } from '../lib/order-client.js';
 import { pollUntil, type OrderView } from '../lib/order-query-client.js';
 import { cardOf, CARDS } from '../lib/payment-client.js';
-import { REUSE_STORE } from '../lib/stores.js';
+import { REUSE_STORE, STOCK_STORE } from '../lib/stores.js';
 
 const GATEWAY = process.env['GATEWAY_URL'] ?? 'http://localhost:8088';
 /** The state before the first case, relative to the project */
 export const BASELINE = 'reports/consistency-baseline.json';
 /** Of e2e-reuse. Only these cases buy it, so its units are the ones that they expect */
 export const SKU = 'SKU-E2E-REUSE-TORTA';
-/** The products whose stock a case adjusts after BASELINE */
-export const ADJUSTED = new Set([SKU, 'SKU-APLANCHADO']);
+/** The products whose stock a test adjusts after BASELINE, also one of the web. The units of any other one are compared */
+export const ADJUSTED = new Set([SKU, 'SKU-APLANCHADO', ...STOCK_STORE.skus]);
 const EVENT_TIMEOUT_MS = 20_000;
 
 const USERS = ['demo-customer', 'demo-customer-2', 'owner-e2e-reuse', 'staff-e2e-reuse'] as const;

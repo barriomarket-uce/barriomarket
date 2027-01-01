@@ -1,9 +1,11 @@
 'use client';
 
 import { createContext, type ReactNode, useContext, useState } from 'react';
+import { InventoryApi } from '../inventory/inventory-api';
 import { OrdersApi } from '../orders/orders-api';
 import { PaymentApi } from '../payment/payment-api';
 import { useApi, useSession } from '../session/app-session';
+import { Availability, unitsLeftOf } from '../shop/availability';
 import { Cart, type CartLine, MAX_QUANTITY } from '../shop/cart';
 import type { Product, StoreRef } from '../shop/catalog';
 import { CatalogApi } from '../shop/catalog-api';
@@ -12,11 +14,13 @@ import { Checkout } from '../shop/checkout';
 import { AttemptStore } from '../shop/order-attempt';
 import { Toast, type ToastMessage } from '../ui/toast';
 import { type CartChange, ChangeStoreDialog } from './change-store-dialog';
+import { unitsLeftText } from './units-left';
 
 interface Customer {
   orders: OrdersApi;
   payments: PaymentApi;
   catalog: Catalog;
+  availability: Availability;
   cart: Cart;
   checkout: Checkout;
   /** Adds a product. If the cart is of another store, it asks first */
@@ -39,11 +43,13 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
   const [services] = useState(() => {
     const orders = new OrdersApi(api);
     const catalog = new Catalog(new CatalogApi(api));
+    const inventory = new InventoryApi(api);
+    const availability = new Availability((tenantId) => inventory.unitsLeft(tenantId));
     const cart = new Cart(window.sessionStorage, username);
     const checkout = new Checkout((order, key) => orders.create(order, key), cart, new AttemptStore(window.sessionStorage, username));
-    return { orders, payments: new PaymentApi(api), catalog, cart, checkout };
+    return { orders, payments: new PaymentApi(api), catalog, availability, cart, checkout };
   });
-  const { cart, catalog } = services;
+  const { cart, catalog, availability } = services;
   const [toast, setToast] = useState<ToastMessage>();
   const [cartNotice, setCartNotice] = useState<string>();
   const [change, setChange] = useState<CartChange>();
@@ -56,6 +62,10 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
 
   function addToCart(store: StoreRef, { id, name }: Product, quantity = 1) {
     if (cart.quantityOf(id) >= MAX_QUANTITY) return setToast({ text: `El máximo es ${MAX_QUANTITY} por producto` });
+    const left = unitsLeftOf(availability.getState(), store.tenantId, id);
+    if (left !== undefined && (cart.accepts(store) ? cart.quantityOf(id) : 0) + quantity > left) {
+      return setToast({ text: left === 0 ? `${name} se agotó` : `${unitsLeftText(left, 'Solo ')} de ${name}` });
+    }
     const added = { text: `Agregado: ${name}` };
     if (cart.add(store, id, quantity)) return setToast(added);
     ask('product', store, () => {

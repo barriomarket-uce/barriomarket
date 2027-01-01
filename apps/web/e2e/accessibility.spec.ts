@@ -57,6 +57,54 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await seriousProblems(page)).toEqual([]);
     });
 
+    test('products of the store: every state, its dialog and its warnings', async ({ page }) => {
+      const stock = (sku: string, available: number, soldOut = false) => ({ sku, onHand: available + 2, reserved: 2, available, soldOut, updatedAt: '2027-01-01T12:00:00Z' });
+      let status = 200;
+      await page.route('**/api/v1/inventory', (route) =>
+        route.fulfill({ status, json: { items: [stock('SKU-PAN-YUCA', 12), stock('SKU-PAN-AGUA', 0), stock('SKU-PAN-INTEGRAL', 4, true), stock('SKU-CAFE', 3)] } }),
+      );
+      await page.route('**/api/v1/inventory/*', (route) =>
+        route.fulfill({ status: 409, contentType: 'application/problem+json', body: '{"status":409,"code":"STOCK_CHANGED","available":9}' }),
+      );
+      await changeCatalog(page, '/la-espiga/menu', ({ categories }) => {
+        for (const { products } of categories) for (const product of products) if (product.sku === 'SKU-CAFE') product.available = false;
+      });
+      await openBoard(page);
+      await page.getByRole('link', { name: 'Productos' }).click();
+      for (const text of ['12 disponibles', 'Sin unidades', /lo marcó la tienda/, /Se cambia en Strapi, no aquí$/, /^Sin stock registrado/]) {
+        await expect(page.getByText(text).first()).toBeVisible();
+      }
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.locator('[data-product=SKU-PAN-INTEGRAL]').getByRole('button', { name: /^Ajustar/ }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByText(/^Sigue marcado como agotado/)).toBeVisible();
+      await dialog.getByLabel('Unidades disponibles para vender').fill('20');
+      await dialog.getByRole('button', { name: 'Guardar' }).click();
+      await expect(dialog.getByRole('alert')).toContainText('ahora hay 9 (antes 4)');
+      expect(await seriousProblems(page)).toEqual([]);
+      await dialog.getByRole('button', { name: 'Volver' }).click();
+      status = 503;
+      await page.reload();
+      await expect(page.getByText('No pudimos cargar el stock.')).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+    });
+
+    test('few units, sold out and a cart with more than what is left', async ({ page }) => {
+      await page.route('**/api/v1/inventory/stores/*/availability', (route) => route.fulfill({ json: { items: [{ sku: 'SKU-PAN-YUCA', unitsLeft: 2 }, { sku: 'SKU-CAFE' }] } }));
+      await openStore(page);
+      await expect(page.getByText('Quedan 2')).toBeVisible();
+      await expect(page.getByText('Agotado').first()).toBeVisible();
+      for (let taps = 0; taps < 2; taps++) await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.unroute('**/api/v1/inventory/stores/*/availability');
+      await page.route('**/api/v1/inventory/stores/*/availability', (route) => route.fulfill({ json: { items: [{ sku: 'SKU-PAN-YUCA', unitsLeft: 1 }] } }));
+      for (const path of ['/cliente/carrito', '/cliente/confirmar']) {
+        await page.goto(path);
+        await expect(page.getByText(/^Solo queda 1 de Pan de yuca y pediste 2/)).toBeVisible();
+        expect(await seriousProblems(page)).toEqual([]);
+      }
+    });
+
     test('store with products in the cart, product sheet, cart and checkout', async ({ page }) => {
       await openStore(page);
       await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();

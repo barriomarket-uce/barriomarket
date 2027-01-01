@@ -6,13 +6,22 @@ import { Banner } from '../ui/banner';
 import { Button } from '../ui/button';
 import { useMerchant } from './merchant';
 import styles from './notices.module.css';
+import { marksText } from './stock-marks';
 import { failureText, needsReview } from './store-actions';
 
-/** Above every screen of the store: the orders to accept, and the actions that failed in an order that is not open. */
+/**
+ * Above every screen of the store: the orders to accept, the actions that failed in an order that is not open, and the
+ * products that were to be marked as sold out with an order.
+ */
 export function Notices() {
-  const { waiting, board, actions, openId, askingId, openOrder } = useMerchant();
+  const { waiting, board, actions, marks, stock, openId, askingId, openOrder } = useMerchant();
   const { orders } = useObservable(board);
   const records = useObservable(actions);
+  const { changes } = useObservable(stock);
+  const products = [...useObservable(marks)].flatMap(([id, marked]) => {
+    const text = id === askingId ? undefined : marksText(marked, records.get(id), changes);
+    return text ? [{ id, text }] : [];
+  });
   const [first] = waiting;
 
   const failures = [...records].flatMap(([id, record]) => {
@@ -49,6 +58,18 @@ export function Notices() {
                 Entendido
               </Button>
             )}
+          </span>
+        </Banner>
+      ))}
+      {products.map(({ id, text }) => (
+        <Banner key={`${id} productos`} tone="error" role="alert">
+          <span className={styles.failure}>
+            <span className={styles.text}>
+              <b>{shortNumber(id)}</b> {text}
+            </span>
+            <Button size="sm" tone="neutral" onClick={() => marks.dismiss(id)}>
+              Entendido
+            </Button>
           </span>
         </Banner>
       ))}

@@ -154,5 +154,44 @@
         ]
       }
     ]
+  },
+  {
+    "slug": "e2e-stock",
+    "tenantId": "e2e00000-0000-4000-8000-000000000005",
+    "name": "Tienda de prueba: stock",
+    "description": "Su dueño cambia el stock a mano.",
+    "neighbourhood": "Quito",
+    "location": { "lat": -0.181, "lon": -78.475 },
+    "deliveryFee": 1.25,
+    "schedule": {
+      "monday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "tuesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "wednesday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "thursday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "friday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "saturday": [{ "opensAt": "00:00", "closesAt": "24:00" }],
+      "sunday": [{ "opensAt": "00:00", "closesAt": "24:00" }]
+    },
+    "categories": [
+      {
+        "name": "Panes",
+        "products": [
+          {
+            "sku": "SKU-E2E-STOCK-PAN",
+            "name": "Pan de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 1.5,
+            "photo": "roll"
+          },
+          {
+            "sku": "SKU-E2E-STOCK-TORTA",
+            "name": "Torta de prueba",
+            "description": "Solo para las pruebas automáticas.",
+            "price": 4.75,
+            "photo": "cake"
+          }
+        ]
+      }
+    ]
   }
 ]

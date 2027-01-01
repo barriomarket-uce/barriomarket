@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { HttpError } from '../api/errors';
 import type { OrderMapProps } from '../map/order-map';
 import { HOME_POINT, ORDER_ID, orderJson, STORE_POINT, TENANT_ID } from '../orders/testing';
@@ -44,10 +44,16 @@ const cartStored = () => sessionStorage.getItem('bm.cart.ana');
 
 /** What the catalog answers now. A test changes it, or makes it fail */
 let catalog: { stores: () => unknown; menus: Record<string, () => unknown> };
+/** What is left in La Espiga, by SKU. Without it, inventory-service does not answer */
+let left: Record<string, number | undefined> | undefined;
 const down = () => {
   throw new HttpError(503);
 };
 function answerCatalog(path: string): Response | undefined {
+  if (path.startsWith('/api/v1/inventory/')) {
+    if (!left) throw new HttpError(503);
+    return Response.json({ items: Object.entries(left).map(([sku, unitsLeft]) => ({ sku, unitsLeft })) });
+  }
   if (path === '/api/v1/stores') return Response.json(catalog.stores());
   const slug = /^\/api\/v1\/stores\/([^/]+)\/menu$/.exec(path)?.[1];
   if (!slug) return undefined;
@@ -93,6 +99,7 @@ afterEach(() => {
 beforeEach(() => {
   map.mockReset();
   sockets.length = 0;
+  left = undefined;
   vi.stubGlobal('WebSocket', FakeWebSocket);
   catalog = {
     stores: () => ({ items: [storeJson(), storeJson(EL_VECINO)] }),
@@ -138,8 +145,12 @@ test('the checkout goes to pay the order that was created', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Hacer pedido · $1,90' }));
   await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pago?id=${ORDER_ID}`));
   expect(sessionStorage.getItem('bm.cart.ana')).toBeNull();
-  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/stores/la-espiga/menu', '/api/v1/orders']);
-  expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toMatchObject({ tenantId: TENANT_ID, lines: [{ productId: 'SKU-CAFE', quantity: 1 }] });
+  expect(request.mock.calls.map(([path]) => path)).toEqual([
+    '/api/v1/stores/la-espiga/menu',
+    `/api/v1/inventory/stores/${TENANT_ID}/availability`,
+    '/api/v1/orders',
+  ]);
+  expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toMatchObject({ tenantId: TENANT_ID, lines: [{ productId: 'SKU-CAFE', quantity: 1 }] });
 });
 
 test('without the catalog no order is sent, the cart stays and it can be tried again', async () => {
@@ -646,4 +657,100 @@ test('the detail goes to the store of the order', async () => {
   serve(() => ({ status: 'DELIVERED', tenantId: VECINO.tenantId }));
   open(<OrderScreen id={ORDER_ID} />);
   expect(await screen.findByRole('link', { name: 'Minimarket El Vecino' })).toHaveAttribute('href', '/cliente/tienda?tienda=el-vecino');
+});
+
+describe('what is left of each product', () => {
+  const add = (name: string) => screen.getByRole('button', { name: `Agregar ${name}` });
+  const cartQuantity = () => JSON.parse(cartStored() ?? '{"lines":[]}').lines;
+
+  test('the menu and the sheet say it, and nothing above it can be added', async () => {
+    left = { 'SKU-PAN-YUCA': 0, 'SKU-CAFE': 2 };
+    open(<StoreScreen slug="la-espiga" />);
+    expect(await screen.findByText('Agotado')).toBeVisible();
+    expect(screen.getByText('Quedan 2')).toBeVisible();
+    expect(add('Pan de yuca')).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: /^Pan de yuca/ }));
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Agotado' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+
+    await userEvent.click(screen.getByRole('button', { name: /^Café pasado/ }));
+    const sheet = within(screen.getByRole('dialog'));
+    await userEvent.click(sheet.getByRole('button', { name: 'Uno más de Café pasado' }));
+    expect(sheet.getByRole('button', { name: 'Uno más de Café pasado' })).toBeDisabled();
+    await userEvent.click(sheet.getByRole('button', { name: 'Agregar · $2,00' }));
+    await userEvent.click(add('Café pasado'));
+    expect(screen.getByText('Solo quedan 2 de Café pasado')).toBeVisible();
+    expect(cartQuantity()).toEqual([{ productId: 'SKU-CAFE', quantity: 2 }]);
+  });
+
+  test('a product without stock registered is sold out, and one with many says nothing', async () => {
+    left = { 'SKU-CAFE': undefined };
+    open(<StoreScreen slug="la-espiga" />);
+    expect(await screen.findByText('Agotado')).toBeVisible();
+    expect(screen.queryByText(/Quedan/)).not.toBeInTheDocument();
+    expect(add('Café pasado')).toBeEnabled();
+  });
+
+  test('inventory-service does not answer: the menu is the one of always', async () => {
+    open(<StoreScreen slug="la-espiga" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Agregar Pan de yuca' }));
+    expect(asked('/availability')).toBeGreaterThan(0);
+    expect(screen.queryByText(/Agotado|Queda/)).not.toBeInTheDocument();
+    expect(cartQuantity()).toEqual([{ productId: 'SKU-PAN-YUCA', quantity: 1 }]);
+  });
+
+  test('the cart warns, lets take units out, and still goes to pay', async () => {
+    left = { 'SKU-PAN-YUCA': 0, 'SKU-CAFE': 3 };
+    fillCart(['SKU-PAN-YUCA', 1], ['SKU-CAFE', 5]);
+    open(<CartScreen />);
+    expect(await screen.findByText('Solo quedan 3')).toBeVisible();
+    expect(screen.getByText(/^Se agotó Pan de yuca. Solo quedan 3 de Café pasado y pediste 5. Cambia tu carrito/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Uno más de Café pasado' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Ir a pagar · $6,25' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Uno menos de Café pasado' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Uno menos de Café pasado' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar Pan de yuca' }));
+    expect(screen.queryByText(/Solo quedan|Se agotó/)).not.toBeInTheDocument();
+  });
+
+  test('the server decides: an order that seems short can be placed', async () => {
+    left = { 'SKU-CAFE': 1 };
+    fillCart(['SKU-CAFE', 2]);
+    answerCheckout(() => Response.json({ orderId: ORDER_ID }, { status: 201 }));
+    open(<CheckoutScreen />);
+    expect(await screen.findByText(/^Solo queda 1 de Café pasado y pediste 2./)).toBeVisible();
+    await userEvent.click(await pay());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pago?id=${ORDER_ID}`));
+  });
+
+  test('a refused order says it once, and what is left is read again', async () => {
+    left = { 'SKU-CAFE': undefined };
+    fillCart(['SKU-CAFE', 2]);
+    answerCheckout(() => {
+      left = { 'SKU-CAFE': 1 };
+      throw new HttpError(409, undefined, undefined, { code: 'INSUFFICIENT_STOCK', shortages: [{ productId: 'SKU-CAFE', requested: 2, available: 1 }] });
+    });
+    open(<CheckoutScreen />);
+    await userEvent.click(await pay());
+    await waitFor(() => expect(asked('/availability')).toBe(2));
+    expect(screen.getAllByText(/Solo queda 1 de Café pasado/)).toHaveLength(1);
+  });
+
+  test('without an answer to the order, its own units are not a warning', async () => {
+    left = { 'SKU-CAFE': 2 };
+    fillCart(['SKU-CAFE', 2]);
+    answerCheckout(() => {
+      // It did arrive, and it has the units
+      left = { 'SKU-CAFE': 0 };
+      throw new HttpError(503);
+    });
+    const { unmount } = open(<CheckoutScreen />);
+    await userEvent.click(await pay());
+    expect(await screen.findByRole('button', { name: 'Volver a intentar' })).toBeEnabled();
+    unmount();
+    open(<CheckoutScreen />);
+    await waitFor(() => expect(asked('/availability')).toBe(2));
+    expect(screen.getByRole('button', { name: 'Volver a intentar' })).toBeEnabled();
+    expect(screen.queryByText(/Se agotó/)).not.toBeInTheDocument();
+  });
 });

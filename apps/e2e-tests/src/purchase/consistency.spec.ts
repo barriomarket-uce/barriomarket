@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findProblems, pendingWork, summary, type Snapshot } from './consistency.js';
+import { ADJUSTED } from './shopper.js';
 import { FAULTS } from './faults.js';
 
 const reservation = (order: string, status: Snapshot['reservations'][number]['status']) =>
@@ -45,6 +46,10 @@ describe('findProblems', () => {
     expect(findProblems(adjusted, BASELINE)).toEqual(['t/PAN has 50 units in the store, expected 6: there were 8']);
     expect(findProblems(adjusted, BASELINE, new Set(['PAN']))).toEqual([]);
   });
+});
+
+it('only these products are not compared with the units that there were', () => {
+  expect([...ADJUSTED].sort()).toEqual(['SKU-APLANCHADO', 'SKU-E2E-REUSE-TORTA', 'SKU-E2E-STOCK-PAN', 'SKU-E2E-STOCK-TORTA']);
 });
 
 it('pendingWork names what is on its way', () => {

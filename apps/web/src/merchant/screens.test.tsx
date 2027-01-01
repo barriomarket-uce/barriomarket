@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ForbiddenError, HttpError } from '../api/errors';
+import { levelJson } from '../inventory/testing';
 import { ORDER_ID, orderJson } from '../orders/testing';
 import type { Role } from '../session/access';
 import { EL_VECINO, storeJson } from '../shop/testing';
@@ -45,6 +46,8 @@ type Json = Record<string, unknown>;
 let stored: Json[];
 /** The answer of the write side to each action; by default, it is done */
 let answer: (action: string) => Response | Promise<Response>;
+/** The answer of inventory-service to the mark of each product; by default, it is done */
+let mark: (sku: string) => Response | Promise<Response>;
 
 const PAID = { status: 'PAID', orderVersion: 1, paidAt: '2026-12-26T17:02:00Z' };
 const ACCEPTED = { status: 'ACCEPTED', orderVersion: 2, paidAt: '2026-12-26T17:02:00Z', acceptedAt: '2026-12-26T17:03:00Z' };
@@ -52,6 +55,7 @@ const READY = { status: 'READY_FOR_PICKUP', orderVersion: 3, readyAt: '2026-12-2
 const NO_COURIER = { ...READY, dispatchFailure: { reason: 'NO_COURIER_AVAILABLE' } };
 
 const sent = () => request.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path, init]) => [path.split('/').pop(), init?.body]);
+const marked = () => request.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([path, init]) => [path, init?.body]);
 const reads = (part: string) => request.mock.calls.filter(([path, init]) => !init?.method && path.includes(part)).length;
 
 function open(screenOfTheRoute: React.ReactNode, path = '/comercio') {
@@ -76,6 +80,7 @@ beforeEach(() => {
   stores = () => Response.json({ items: [storeJson(), storeJson(EL_VECINO)] });
   stored = [];
   answer = () => new Response(null, { status: 204 });
+  mark = (sku) => Response.json(levelJson({ sku, soldOut: true }));
   for (const name of ['pushState', 'replaceState'] as const) {
     const original = window.history[name].bind(window.history);
     vi.spyOn(window.history, name).mockImplementation((...args) => {
@@ -91,6 +96,12 @@ beforeEach(() => {
       if (!response.ok) throw new HttpError(response.status, response.headers.has('Retry-After') ? 2_000 : undefined, response.statusText);
       return response;
     }
+    if (init?.method === 'PUT') {
+      const response = await mark(decodeURIComponent(path.split('/')[4] ?? ''));
+      if (!response.ok) throw new HttpError(response.status);
+      return response;
+    }
+    if (path === '/api/v1/inventory') throw new HttpError(503);
     if (path === '/api/v1/stores') return stores();
     const url = new URL(path, 'http://x');
     const id = url.pathname.split('/')[4];
@@ -351,6 +362,103 @@ test('reject: the products without stock go in the reason, that the customer wil
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   expect(sent()).toEqual([['rejection', '{"reason":"Sin stock de Pan de yuca y Torta"}']]);
   expect(panel().queryByRole('button', { name: 'Aceptar' })).not.toBeInTheDocument();
+});
+
+describe('MER-04 with the products marked as sold out', () => {
+  const NAMES = ['Pan de yuca', 'Café pasado', 'Torta'];
+  const REJECTED = { status: 'REJECTED', orderVersion: 2, rejectedAt: '2026-12-26T17:03:00Z', rejectionReason: 'Sin stock' };
+  const lines = NAMES.map((name) => ({ productId: `SKU ${name}`, name, quantity: 1, unitPrice: '1.00' }));
+  const option = () => dialog().getByRole('checkbox', { name: 'Marcarlos como agotados' });
+  const dialog = () => within(screen.getByRole('dialog', { name: /^¿Rechazar/ }));
+  const reject = (names: string[], { marking = true } = {}) => {
+    fireEvent.click(dialog().getByRole('radio', { name: 'Sin stock de un producto' }));
+    names.forEach((name) => fireEvent.click(dialog().getByRole('checkbox', { name })));
+    expect(option()).not.toBeChecked();
+    if (marking) fireEvent.click(option());
+    fireEvent.click(dialog().getByRole('button', { name: 'Rechazar pedido' }));
+  };
+  const done = () => {
+    stored = [orderJson({ ...REJECTED, lines })];
+    return new Response(null, { status: 204 });
+  };
+
+  beforeEach(async () => {
+    stored = [orderJson({ ...PAID, lines })];
+    answer = done;
+    open(<BoardScreen />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Rechazar' }));
+  });
+
+  test('nothing is marked unless the store asks for it', async () => {
+    reject(['Torta'], { marking: false });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent()).toHaveLength(1);
+    expect(marked()).toEqual([]);
+  });
+
+  test('both are done: the dialog closes and there is nothing else to say', async () => {
+    reject(['Torta', 'Pan de yuca']);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(marked()).toEqual([
+      ['/api/v1/inventory/SKU%20Pan%20de%20yuca/sold-out', '{"soldOut":true}'],
+      ['/api/v1/inventory/SKU%20Torta/sold-out', '{"soldOut":true}'],
+    ]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('the order is rejected although inventory-service does not answer', async () => {
+    mark = () => new Promise(() => undefined);
+    reject(['Torta']);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent()).toHaveLength(1);
+  });
+
+  test('of several products one is not marked: only that one is said, until it is read', async () => {
+    mark = (sku) => (sku === 'SKU Café pasado' ? new Response(null, { status: 429 }) : Response.json(levelJson({ sku, soldOut: true })));
+    reject(NAMES);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent(/^#1a2b3c4d No pudimos marcar agotado Café pasado. Hazlo en Productos.Entendido$/);
+    fireEvent.click(within(notice).getByRole('button', { name: 'Entendido' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('the order is not rejected and the products are marked: it says both, and trying again marks nothing twice', async () => {
+    answer = () => new Response(null, { status: 503, headers: { 'Retry-After': '2' } });
+    reject(['Pan de yuca', 'Torta']);
+    const both = 'El pedido no se rechazó, pero Pan de yuca y Torta quedaron agotados.';
+    expect(await dialog().findByText(both)).toBeVisible();
+    expect(dialog().getByText(/^No pudimos rechazar el pedido. El pedido no cambió./)).toBeVisible();
+    fireEvent.click(dialog().getByRole('button', { name: 'Volver' }));
+    // It stays above the board
+    expect(screen.getByText(both)).toBeVisible();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rechazar' })).toBeEnabled(), { timeout: 3_000 });
+    await userEvent.click(screen.getByRole('button', { name: 'Rechazar' }));
+    answer = done;
+    fireEvent.click(dialog().getByRole('radio', { name: 'Sin stock de un producto' }));
+    ['Pan de yuca', 'Torta', 'Marcarlos como agotados'].forEach((name) => fireEvent.click(dialog().getByRole('checkbox', { name })));
+    fireEvent.click(dialog().getByRole('button', { name: 'Rechazar pedido' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(marked()).toHaveLength(2);
+  });
+
+  test('the order is not rejected and one of the marks fails too: everything is said', async () => {
+    answer = () => new Response(null, { status: 503, headers: { 'Retry-After': '2' } });
+    mark = (sku) => (sku === 'SKU Torta' ? new Response(null, { status: 429 }) : Response.json(levelJson({ sku, soldOut: true })));
+    reject(['Pan de yuca', 'Torta']);
+    expect(
+      await dialog().findByText('El pedido no se rechazó, pero Pan de yuca quedó agotado. No pudimos marcar agotado Torta. Hazlo en Productos.'),
+    ).toBeVisible();
+  });
+
+  test('nobody knows if a product was marked: it does not say that it was not', async () => {
+    mark = () => new Response(null, { status: 503 });
+    reject(['Torta']);
+    expect(await screen.findByText(/No sabemos si Torta quedó agotado. Revísalo en Productos./, undefined, { timeout: 3_000 })).toBeVisible();
+    expect(marked()).toHaveLength(1);
+  });
 });
 
 test('the customer cancels while the order is open: 409 with what happened', async () => {

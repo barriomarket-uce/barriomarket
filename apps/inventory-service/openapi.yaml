@@ -3,9 +3,10 @@ info:
   contact:
     name: BarrioMarket
     url: https://github.com/barriomarket-uce/barriomarket
-  description: "Stock of the stores: a merchant reads the stock of their store, and\
-    \ its owner sets the units for sale. The stock of the orders is set aside, confirmed\
-    \ and released by gRPC, inside the cluster. Errors use RFC 9457 problem details."
+  description: "Stock of the stores: a merchant reads the stock of their store and\
+    \ marks what is sold out, its owner sets the units for sale, and a customer reads\
+    \ what is left. The stock of the orders is set aside, confirmed and released by\
+    \ gRPC, inside the cluster. Errors use RFC 9457 problem details."
   title: inventory-service
   version: v1
 servers:
@@ -79,10 +80,76 @@ paths:
       summary: Get the stock of the store
       tags:
       - inventory
+  /api/v1/inventory/stores/{storeId}/availability:
+    get:
+      description: "For customers. It only informs: the order decides with the stock\
+        \ of that moment. It does not say why a product is sold out. A store that\
+        \ does not exist has no products."
+      operationId: getStoreAvailability
+      parameters:
+      - description: The tenantId of the store in the catalog
+        in: path
+        name: storeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+          maxLength: 36
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs; generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvailabilityResponse"
+          description: "What is left of each product, by SKU"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The caller is in none of the groups CUSTOMER
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The stock could not be read or changed in time; retry
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: string
+              style: simple
+      summary: Get what is left of the products of a store
+      tags:
+      - inventory
   /api/v1/inventory/{sku}:
     put:
       description: |-
-        Leaves that many units available, without touching the ones set aside for orders. Repeating the request gives the same result. The SKU is not compared with the catalog: a wrong one is stored and has no effect.
+        Leaves that many units available, without touching the ones set aside for orders. Repeating the request gives the same result. The SKU is not compared with the catalog: a wrong one is stored and has no effect. A product marked as sold out stays marked.
+
+        With expectedAvailable, two owners do not overwrite each other: the second one gets a 409.
 
         A 503 does not say if the change was stored. Read the stock again before changing it.
       operationId: setAvailableStock
@@ -144,6 +211,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: The caller is in none of the groups TENANT_OWNER
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "STOCK_CHANGED: the available units are not the expected ones.\
+            \ Nothing was changed. The property available has the ones of now"
         "503":
           content:
             application/problem+json:
@@ -159,6 +233,92 @@ paths:
       summary: Set the units for sale of a product
       tags:
       - inventory
+  /api/v1/inventory/{sku}/sold-out:
+    put:
+      description: |-
+        Nobody can order a product that is marked. It keeps its units, and the orders that already have theirs do not change. Repeating the request gives the same result.
+
+        A 503 does not say if the change was stored. Read the stock again before changing it.
+      operationId: setSoldOut
+      parameters:
+      - description: Product of the catalog of the store
+        example: SKU-PAN-YUCA
+        in: path
+        name: sku
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+          minLength: 1
+      - description: "Store of the caller (UUID), from the claim tenant_id. Set by\
+          \ Kong; any value sent by the client is replaced."
+        in: header
+        name: X-Tenant-Id
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - description: "Comma separated Cognito groups of the caller, from the claim\
+          \ cognito:groups. Set by Kong; any value sent by the client is replaced."
+        in: header
+        name: X-User-Groups
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - description: Correlation id propagated to the logs; generated when absent.
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SoldOutRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockResponse"
+          description: The product with its new mark
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Invalid request, body or identity headers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The caller is in none of the groups TENANT_OWNER, TENANT_STAFF"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "STOCK_NOT_REGISTERED: the product has no stock in this store"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The stock could not be read or changed in time; retry
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: string
+              style: simple
+      summary: "Mark a product as sold out, or sell it again"
+      tags:
+      - inventory
 components:
   schemas:
     AdjustStockRequest:
@@ -172,8 +332,26 @@ components:
           example: 50
           maximum: 9999
           minimum: 0
+        expectedAvailable:
+          type: integer
+          format: int32
+          description: "Available units that the owner saw, 0 without stock registered.\
+            \ If they are others now, nothing changes and the answer is 409. Without\
+            \ it, the units change in any case"
+          example: 12
+          minimum: 0
       required:
       - available
+    AvailabilityResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          description: By SKU. A product that is missing cannot be bought
+          items:
+            $ref: "#/components/schemas/ProductAvailability"
+      required:
+      - items
     InventoryResponse:
       type: object
       properties:
@@ -212,13 +390,40 @@ components:
         type:
           type: string
           format: uri
+    ProductAvailability:
+      type: object
+      properties:
+        sku:
+          type: string
+          example: SKU-PAN-YUCA
+          maxLength: 64
+        unitsLeft:
+          type: integer
+          format: int32
+          description: "Units left: 0 is sold out. Absent when there are more than\
+            \ 5"
+          example: 3
+          maximum: 5
+          minimum: 0
+      required:
+      - sku
+    SoldOutRequest:
+      type: object
+      properties:
+        soldOut:
+          type: boolean
+          description: Whether the store stops selling the product
+          example: true
+      required:
+      - soldOut
     StockResponse:
       type: object
       properties:
         available:
           type: integer
           format: int32
-          description: Units that can still be sold
+          description: Units that are not set aside. None is sold while soldOut is
+            true
           example: 50
         onHand:
           type: integer
@@ -234,6 +439,9 @@ components:
           type: string
           example: SKU-PAN-YUCA
           maxLength: 64
+        soldOut:
+          type: boolean
+          description: The store marked it as sold out. It keeps its units
         updatedAt:
           type: string
           format: date-time
@@ -243,6 +451,7 @@ components:
       - onHand
       - reserved
       - sku
+      - soldOut
       - updatedAt
   securitySchemes:
     cognitoAccessToken:

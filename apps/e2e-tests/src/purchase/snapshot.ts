@@ -35,10 +35,13 @@ async function docker(...args: string[]): Promise<string> {
   return (await run('docker', args, { maxBuffer: 512 * 1024 * 1024 })).stdout.trim();
 }
 
-/** The container of PostgreSQL: the one that has the port 5432 of this computer. */
+/** The port of PostgreSQL in this computer, as docker-compose.yml reads it. */
+const PORT = process.env['POSTGRES_PORT'] || '5432';
+
+/** The container of PostgreSQL: the one that has that port. */
 async function postgres(): Promise<string> {
-  const containers = (await docker('ps', '--quiet', '--filter', 'publish=5432')).split(/\s+/).filter(Boolean);
-  if (containers.length !== 1 || !containers[0]) throw new Error('PostgreSQL of Docker Compose is not running on the port 5432');
+  const containers = (await docker('ps', '--quiet', '--filter', `publish=${PORT}`)).split(/\s+/).filter(Boolean);
+  if (containers.length !== 1 || !containers[0]) throw new Error(`PostgreSQL of Docker Compose is not running on the port ${PORT}`);
   return containers[0];
 }
 

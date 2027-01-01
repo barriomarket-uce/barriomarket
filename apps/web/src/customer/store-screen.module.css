@@ -215,6 +215,12 @@
   font-weight: 700;
 }
 
+.fewLeft {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .panel {
   display: none;
 }

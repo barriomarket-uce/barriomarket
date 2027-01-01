@@ -38,3 +38,9 @@
   background: var(--text-primary);
   color: var(--bg-canvas);
 }
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

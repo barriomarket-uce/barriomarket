@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { type CheckoutFailure, type FailureReason, newOrder, type Shortage } from '../shop/checkout';
+import { type CheckoutFailure, type FailureReason, newOrder } from '../shop/checkout';
 import { DEMO_ADDRESSES } from '../shop/demo-addresses';
 import { formatMoney } from '../shop/money';
 import { useObservable } from '../state/use-observable';
@@ -20,6 +20,7 @@ import { useCustomer } from './customer';
 import page from './page.module.css';
 import { CART_PATH, ORDERS_PATH, paymentPath, STORES_PATH } from './paths';
 import { Totals } from './totals';
+import { shortageText } from './units-left';
 import { type CartView, useCartView } from './use-cart-view';
 
 /** Limit of the API */
@@ -43,20 +44,15 @@ const MAY_DUPLICATE = 'No sabemos si tu pedido anterior llegó. Revísalo en Ped
 /** The answers after which the menu that this page has is not the one of the store any more. */
 const MENU_CHANGED: readonly FailureReason[] = ['closed', 'products', 'suspended'];
 
-function shortageText({ requested, available }: Shortage, name: string): string {
-  if (available === 0) return `Se agotó ${name}.`;
-  return `${available === 1 ? 'Solo queda' : 'Solo quedan'} ${available} de ${name} y pediste ${requested}.`;
-}
-
 function messageOf({ reason, opensAt, productIds = [], shortages = [] }: CheckoutFailure, nameOf: (id: string) => string | undefined): string {
   if (reason === 'closed' && opensAt) return `${closedText({ opensAt }, new Date())} Tu carrito sigue aquí.`;
   const names = productIds.flatMap((id) => nameOf(id) ?? []);
   if (reason === 'products' && names.length > 0 && names.length === productIds.length) {
     return `La tienda ya no tiene: ${names.join(', ')}. Quítalo del carrito y vuelve a intentar.`;
   }
-  const missing = shortages.flatMap((shortage) => {
-    const name = nameOf(shortage.productId);
-    return name ? [shortageText(shortage, name)] : [];
+  const missing = shortages.flatMap(({ productId, requested, available }) => {
+    const name = nameOf(productId);
+    return name ? [shortageText(name, requested, available)] : [];
   });
   if (reason === 'stock' && missing.length > 0 && missing.length === shortages.length) {
     return `${missing.join(' ')} Cambia tu carrito y vuelve a intentar.`;
@@ -104,6 +100,7 @@ export function CheckoutScreen() {
     if (!created) {
       const result = checkout.getState();
       if (result.status === 'failed' && MENU_CHANGED.includes(result.reason)) view.retry();
+      if (result.status === 'failed' && result.reason === 'stock') view.readUnits();
       return;
     }
     setCartNotice(undefined);
@@ -173,7 +170,7 @@ export function CheckoutScreen() {
       </div>
 
       <div className={page.foot}>
-        <CartWarnings view={view} />
+        <CartWarnings view={view} withoutUnits={busy || isUncertain || (state.status === 'failed' && state.reason === 'stock')} />
         {(view.blocked === 'products' || (state.status === 'failed' && state.reason === 'stock')) && !isRetry && (
           <ButtonLink href={CART_PATH} tone="neutral" wide>
             Ir al carrito

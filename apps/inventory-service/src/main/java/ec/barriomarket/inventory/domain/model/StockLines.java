@@ -35,7 +35,7 @@ public record StockLines(List<StockLine> values) {
         return values.stream()
                 .map(line -> new Shortage(line.sku(), line.quantity(), levels.stream()
                         .filter(level -> level.sku().equals(line.sku()))
-                        .mapToInt(StockLevel::available).findFirst().orElse(0)))
+                        .mapToInt(StockLevel::sellable).findFirst().orElse(0)))
                 .filter(shortage -> shortage.requested() > shortage.available())
                 .toList();
     }

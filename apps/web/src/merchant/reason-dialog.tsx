@@ -12,6 +12,7 @@ import { TextArea } from '../ui/text-field';
 import { useMerchant } from './merchant';
 import styles from './reason-dialog.module.css';
 import { MAX_REASON, productNames, REASON_LABELS, type ReasonId, reasonsFor, reasonText } from './reasons';
+import { marksText } from './stock-marks';
 import { useStoreOrder } from './use-store-order';
 
 const TEXTS = {
@@ -26,9 +27,13 @@ interface ReasonDialogProps {
   onClose: () => void;
 }
 
-/** MER-04, to reject and to cancel. It does not mention the refund and the stock, which the services give back by themselves. */
+/**
+ * MER-04, to reject and to cancel. Marking the products as sold out is another request, to another service: each one
+ * can fail without the other, and then the dialog says both. It does not mention the refund and the stock, which the
+ * services give back by themselves.
+ */
 export function ReasonDialog({ action, asked, onClose }: ReasonDialogProps) {
-  const { actions, board, seen } = useMerchant();
+  const { actions, board, seen, stock, marks } = useMerchant();
   useObservable(board);
   const last = useObservable(seen);
   const known = [last?.id === asked.id ? last : undefined, board.find(asked.id)];
@@ -40,9 +45,12 @@ export function ReasonDialog({ action, asked, onClose }: ReasonDialogProps) {
   const [id, setId] = useState<ReasonId>();
   // With one product there is nothing to choose
   const [missing, setMissing] = useState<readonly string[]>(products.length === 1 ? products : []);
+  const [isMarking, setMarking] = useState(false);
   const [text, setText] = useState('');
   const [hasSent, setSent] = useState(false);
   const reason = reasonText({ id, products: missing, text });
+
+  const marked = marksText(useObservable(marks).get(asked.id) ?? [], record, useObservable(stock).changes);
 
   const step = record?.action === action ? record.state.step : undefined;
   const isDone = hasSent && (step === 'confirming' || step === 'idle');
@@ -58,7 +66,12 @@ export function ReasonDialog({ action, asked, onClose }: ReasonDialogProps) {
     if (mustReview) return void actions.review(asked.id);
     if (reason === undefined) return;
     setSent(true);
+    // Both at once: without inventory-service, an order can still be rejected
     void actions.run(action, order, reason);
+    if (id === 'stock' && isMarking) {
+      const products = new Map(asked.lines.filter(({ name }) => missing.includes(name)).map((line) => [line.productId, line.name]));
+      void marks.mark(asked.id, [...products].map(([sku, name]) => ({ sku, name })));
+    }
   };
 
   return (
@@ -91,6 +104,10 @@ export function ReasonDialog({ action, asked, onClose }: ReasonDialogProps) {
                   {name}
                 </label>
               ))}
+              <label className={`${styles.product} ${styles.marking}`}>
+                <input type="checkbox" className={styles.mark} checked={isMarking} onChange={({ target }) => setMarking(target.checked)} />
+                Marcarlos como agotados
+              </label>
             </fieldset>
           )}
           {id === 'other' && (
@@ -117,6 +134,11 @@ export function ReasonDialog({ action, asked, onClose }: ReasonDialogProps) {
       {hasSent && failure && (
         <Banner tone="error" role="alert">
           {failure}
+        </Banner>
+      )}
+      {hasSent && marked && (
+        <Banner tone="error" role="alert">
+          {marked}
         </Banner>
       )}
       {isOver && !(hasSent && failure) && (

@@ -32,7 +32,7 @@
 // catalog-service (BM-56) has two protected paths and a public one for the photos, with the limit of the web. The
 // address that receives the change notices of Strapi has no route: the web takes it, and answers 404.
 //
-// inventory-service (BM-60) has only the reading and the adjustment of the merchant: its gRPC has no route.
+// inventory-service (BM-60, BM-63) has the stock of the merchant and what is left for a customer: its gRPC has no route.
 //
 // payment-service (BM-61) has only the payment of an order and its reading.
 //
@@ -204,6 +204,7 @@ async function checkInventory(token) {
   check(`CORS preflight of ${stock}`, preflight.status === 200 && preflight.headers.get('access-control-allow-origin') === CORS_ORIGIN, `status ${preflight.status}`);
   for (const [method, path] of [
     ['DELETE', stock],
+    ['DELETE', `${stock}/sold-out`],
     ['POST', '/api/v1/inventory'],
     ['POST', '/barriomarket.inventory.v1.InventoryService/ReserveStock'],
   ]) {
@@ -249,6 +250,8 @@ async function checkWebRoute(token, spoofed) {
     ['GET', '/api/v1/products/SKU-PAN-YUCA', 'catalog-service'],
     ['GET', '/api/v1/inventory', 'inventory-service'],
     ['PUT', '/api/v1/inventory/SKU-PAN-YUCA', 'inventory-service'],
+    ['PUT', '/api/v1/inventory/SKU-PAN-YUCA/sold-out', 'inventory-service'],
+    ['GET', `/api/v1/inventory/stores/${TENANT}/availability`, 'inventory-service'],
     ['POST', '/api/v1/payments', 'payment-service'],
     ['GET', `/api/v1/payments/${randomUUID()}`, 'payment-service'],
   ]) {

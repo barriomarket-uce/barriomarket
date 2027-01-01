@@ -1,5 +1,6 @@
 package ec.barriomarket.inventory.adapters.in.rest;
 
+import ec.barriomarket.inventory.domain.model.TenantId;
 import ec.barriomarket.shared.web.AllowedGroups;
 import ec.barriomarket.shared.web.CorrelationIdFilter;
 import ec.barriomarket.shared.web.Group;
@@ -38,8 +39,8 @@ public class OpenApiConfiguration {
                         .version("v1")
                         .contact(new Contact().name("BarrioMarket").url("https://github.com/barriomarket-uce/barriomarket"))
                         .description("""
-                                Stock of the stores: a merchant reads the stock of their store, and its owner sets the \
-                                units for sale. The stock of the orders is set aside, confirmed and released by gRPC, \
+                                Stock of the stores: a merchant reads the stock of their store and marks what is sold \
+                                out, its owner sets the units for sale, and a customer reads what is left. The stock of the orders is set aside, confirmed and released by gRPC, \
                                 inside the cluster. Errors use RFC 9457 problem details."""))
                 // Fixed relative server so the generated document does not depend on the host or port.
                 .servers(List.of(new Server().url("/").description("Behind the Kong gateway")))
@@ -57,9 +58,11 @@ public class OpenApiConfiguration {
     @Bean
     OperationCustomizer identityHeaders() {
         return (operation, handlerMethod) -> {
+            if (Arrays.asList(handlerMethod.getMethod().getParameterTypes()).contains(TenantId.class)) {
+                operation.addParametersItem(identityHeader(IdentityHeaders.TENANT_HEADER, 64,
+                        "Store of the caller (UUID), from the claim tenant_id."));
+            }
             operation
-                    .addParametersItem(identityHeader(IdentityHeaders.TENANT_HEADER, 64,
-                            "Store of the caller (UUID), from the claim tenant_id."))
                     .addParametersItem(identityHeader(IdentityHeaders.GROUPS_HEADER, 512,
                             "Comma separated Cognito groups of the caller, from the claim cognito:groups."))
                     .addParametersItem(new HeaderParameter()

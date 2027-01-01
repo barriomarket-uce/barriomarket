@@ -1,13 +1,16 @@
 package ec.barriomarket.inventory.adapters.in.rest;
 
 import ec.barriomarket.inventory.adapters.in.rest.dto.AdjustStockRequest;
+import ec.barriomarket.inventory.adapters.in.rest.dto.AvailabilityResponse;
 import ec.barriomarket.inventory.adapters.in.rest.dto.InventoryResponse;
+import ec.barriomarket.inventory.adapters.in.rest.dto.SoldOutRequest;
 import ec.barriomarket.inventory.adapters.in.rest.dto.StockResponse;
 import ec.barriomarket.inventory.domain.model.AvailableUnits;
 import ec.barriomarket.inventory.domain.model.Sku;
 import ec.barriomarket.inventory.domain.model.TenantId;
 import ec.barriomarket.inventory.ports.in.AdjustStockUseCase;
 import ec.barriomarket.inventory.ports.in.GetInventoryUseCase;
+import ec.barriomarket.inventory.ports.in.MarkSoldOutUseCase;
 import ec.barriomarket.shared.web.AllowedGroups;
 import ec.barriomarket.shared.web.Group;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,8 +30,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.OptionalInt;
+
 /**
- * The stock of the store of the caller. The store always comes from the token, so nobody can name another one.
+ * The stock of the store of the caller. The store always comes from the token, so nobody can name another one. Only a
+ * customer, who has none, names a store: to read what is left of its products.
  * {@link AllowedGroups} on each endpoint is its RBAC rule (403).
  */
 @RestController
@@ -44,11 +50,14 @@ public class InventoryController {
     private final RequestDeadline deadline;
     private final GetInventoryUseCase getInventory;
     private final AdjustStockUseCase adjustStock;
+    private final MarkSoldOutUseCase markSoldOut;
 
-    InventoryController(RequestDeadline deadline, GetInventoryUseCase getInventory, AdjustStockUseCase adjustStock) {
+    InventoryController(RequestDeadline deadline, GetInventoryUseCase getInventory, AdjustStockUseCase adjustStock,
+                        MarkSoldOutUseCase markSoldOut) {
         this.deadline = deadline;
         this.getInventory = getInventory;
         this.adjustStock = adjustStock;
+        this.markSoldOut = markSoldOut;
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -65,11 +74,16 @@ public class InventoryController {
             description = """
                     Leaves that many units available, without touching the ones set aside for orders. Repeating the \
                     request gives the same result. The SKU is not compared with the catalog: a wrong one is stored \
-                    and has no effect.
+                    and has no effect. A product marked as sold out stays marked.
+
+                    With expectedAvailable, two owners do not overwrite each other: the second one gets a 409.
 
                     A 503 does not say if the change was stored. Read the stock again before changing it.""")
     @AllowedGroups(Group.TENANT_OWNER)
     @ApiResponse(responseCode = "200", description = "The product with its new stock")
+    @ApiResponse(responseCode = "409", description = "STOCK_CHANGED: the available units are not the expected ones. "
+            + "Nothing was changed. The property available has the ones of now",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     public StockResponse setAvailable(@Parameter(hidden = true) TenantId tenantId,
                                       @Parameter(description = "Product of the catalog of the store",
                                               example = "SKU-PAN-YUCA",
@@ -78,7 +92,46 @@ public class InventoryController {
                                       @Valid @RequestBody AdjustStockRequest body) {
         Sku product = new Sku(sku);
         AvailableUnits available = new AvailableUnits(body.available());
+        OptionalInt expected = body.expectedAvailable() == null
+                ? OptionalInt.empty() : OptionalInt.of(body.expectedAvailable());
         return StockResponse.of(deadline.answer(permit ->
-                adjustStock.setAvailable(tenantId, product, available, permit)));
+                adjustStock.setAvailable(tenantId, product, available, expected, permit)));
+    }
+
+    @PutMapping(path = "/{sku}/sold-out", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(operationId = "setSoldOut", summary = "Mark a product as sold out, or sell it again",
+            description = """
+                    Nobody can order a product that is marked. It keeps its units, and the orders that already have \
+                    theirs do not change. Repeating the request gives the same result.
+
+                    A 503 does not say if the change was stored. Read the stock again before changing it.""")
+    @AllowedGroups({Group.TENANT_OWNER, Group.TENANT_STAFF})
+    @ApiResponse(responseCode = "200", description = "The product with its new mark")
+    @ApiResponse(responseCode = "404", description = "STOCK_NOT_REGISTERED: the product has no stock in this store",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+    public StockResponse setSoldOut(@Parameter(hidden = true) TenantId tenantId,
+                                    @Parameter(description = "Product of the catalog of the store",
+                                            example = "SKU-PAN-YUCA",
+                                            schema = @Schema(minLength = 1, maxLength = Sku.MAX_LENGTH))
+                                    @PathVariable String sku,
+                                    @Valid @RequestBody SoldOutRequest body) {
+        Sku product = new Sku(sku);
+        return StockResponse.of(deadline.answer(permit ->
+                markSoldOut.setSoldOut(tenantId, product, body.soldOut(), permit)));
+    }
+
+    /** The store is a text: a parameter of type TenantId is always the store of the token. */
+    @GetMapping(path = "/stores/{storeId}/availability", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(operationId = "getStoreAvailability", summary = "Get what is left of the products of a store",
+            description = """
+                    For customers. It only informs: the order decides with the stock of that moment. It does not say \
+                    why a product is sold out. A store that does not exist has no products.""")
+    @AllowedGroups(Group.CUSTOMER)
+    @ApiResponse(responseCode = "200", description = "What is left of each product, by SKU")
+    public AvailabilityResponse availability(@Parameter(description = "The tenantId of the store in the catalog",
+                                                     schema = @Schema(type = "string", format = "uuid", maxLength = 36))
+                                             @PathVariable String storeId) {
+        TenantId store = TenantId.of(storeId);
+        return AvailabilityResponse.of(deadline.answer(permit -> getInventory.inventoryOf(store, permit)));
     }
 }

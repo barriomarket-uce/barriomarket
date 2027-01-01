@@ -2,6 +2,8 @@ package ec.barriomarket.inventory.adapters.in.rest;
 
 import ec.barriomarket.inventory.adapters.common.DatabaseFailures;
 import ec.barriomarket.inventory.domain.exception.InvalidStockRequestException;
+import ec.barriomarket.inventory.domain.exception.StockChangedException;
+import ec.barriomarket.inventory.domain.exception.StockNotRegisteredException;
 import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.GroupNotAllowedException;
 import ec.barriomarket.shared.web.InvalidIdentityHeaderException;
@@ -37,6 +39,21 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     ProblemDetail invalidRequest(InvalidStockRequestException e) {
         ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Invalid request", e.getMessage());
         problem.setProperty(CODE, INVALID_REQUEST);
+        return problem;
+    }
+
+    @ExceptionHandler(StockChangedException.class)
+    ProblemDetail stockChanged(StockChangedException e) {
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "Stock changed", e.getMessage());
+        problem.setProperty(CODE, "STOCK_CHANGED");
+        problem.setProperty("available", e.available());
+        return problem;
+    }
+
+    @ExceptionHandler(StockNotRegisteredException.class)
+    ProblemDetail stockNotRegistered(StockNotRegisteredException e) {
+        ProblemDetail problem = problem(HttpStatus.NOT_FOUND, "Stock not registered", e.getMessage());
+        problem.setProperty(CODE, "STOCK_NOT_REGISTERED");
         return problem;
     }
 

@@ -26,7 +26,7 @@
 //   - GET /api/v1/stores with the customer token -> 200 with stores; the menu of the first one -> 200; one photo
 //     without token -> 200; the stores without token -> 401;
 //   - with SMOKE_INVENTORY=1 (inventory-service deployed): GET /api/v1/inventory with the owner token -> 200 with
-//     the stock of the store, and with the customer token -> 403;
+//     the stock of the store, and with the customer token -> 403. What is left of that store, the other way round;
 //   - with SMOKE_WEB=1 (web deployed): GET /login without token -> 200 with the page, its CSP and the
 //     limit of bm-rate-limit-web, a path under /api/ that no service has -> 404 and not the page, and
 //     /docs/api -> 200 with the openapi.yaml of its seven services (REQ-21);
@@ -131,6 +131,8 @@ const STEPS = {
   catalog_no_token: 'GET stores without token',
   inventory_owner: 'GET inventory (TENANT_OWNER)',
   inventory_customer: 'GET inventory (CUSTOMER)',
+  availability_customer: 'GET availability (CUSTOMER)',
+  availability_owner: 'GET availability (TENANT_OWNER)',
   payment_owner: 'pay an order (TENANT_OWNER)',
   payment: 'pay an order (CUSTOMER)',
   payment_again: 'pay it again (CUSTOMER)',
@@ -295,6 +297,16 @@ export default function smoke({ customer, owner, tenantId }) {
     const asCustomer = get('/api/v1/inventory', customer.access, 'inventory-customer');
     record('inventory_customer', asCustomer);
     check(asCustomer, { 'inventory: CUSTOMER -> 403': (r) => r.status === 403 });
+    const left = `/api/v1/inventory/stores/${tenantId}/availability`;
+    const ofCustomer = get(left, customer.access, 'availability-customer');
+    record('availability_customer', ofCustomer);
+    check(ofCustomer, {
+      'availability: CUSTOMER -> 200 with the products of the store': (r) =>
+        r.status === 200 && r.json('items').some(({ sku }) => sku === 'SKU-PAN-YUCA'),
+    });
+    const ofOwner = get(left, owner.access, 'availability-owner');
+    record('availability_owner', ofOwner);
+    check(ofOwner, { 'availability: owner -> 403': (r) => r.status === 403 });
   }
 
   smokeRefund(customer, tenantId);

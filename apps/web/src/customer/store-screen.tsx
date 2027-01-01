@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { type Product, productsOf, type Store } from '../shop/catalog';
 import { formatMoney } from '../shop/money';
+import { useUnitsLeft } from '../shop/use-availability';
 import { useMenu } from '../shop/use-catalog';
 import { useNow } from '../state/use-now';
 import { Banner } from '../ui/banner';
@@ -22,6 +23,7 @@ import page from './page.module.css';
 import { STORES_PATH } from './paths';
 import { ProductSheet } from './product-sheet';
 import styles from './store-screen.module.css';
+import { unitsLeftText } from './units-left';
 import { useCartView } from './use-cart-view';
 import { useSectionInView } from './use-section-in-view';
 
@@ -29,8 +31,10 @@ const anchorOf = (sectionId: string) => `seccion-${sectionId}`;
 
 /** CUS-06, and CUS-07 over it. On a computer, the cart is next to the menu. */
 export function StoreScreen({ slug }: { slug: string }) {
-  const { catalog, addToCart } = useCustomer();
+  const { catalog, availability, addToCart } = useCustomer();
   const menu = useMenu(catalog, slug);
+  // Apart from the menu, which does not wait for it
+  const unitsLeft = useUnitsLeft(availability, menu.status === 'ready' ? menu.value.store.tenantId : undefined);
   const cart = useCartView();
   const now = useNow();
   const [openId, setOpen] = useState<string>();
@@ -110,7 +114,14 @@ export function StoreScreen({ slug }: { slug: string }) {
             </h2>
             <ul className={styles.products}>
               {products.map((product) => (
-                <Row key={product.id} store={store} product={product} onOpen={() => setOpen(product.id)} onAdd={() => addToCart(store, product)} />
+                <Row
+                  key={product.id}
+                  store={store}
+                  product={product}
+                  unitsLeft={unitsLeft(product.id)}
+                  onOpen={() => setOpen(product.id)}
+                  onAdd={() => addToCart(store, product)}
+                />
               ))}
             </ul>
           </section>
@@ -135,14 +146,23 @@ export function StoreScreen({ slug }: { slug: string }) {
       <div className={styles.bar}>
         <CartBar view={cart} />
       </div>
-      {open && <ProductSheet store={store} product={open} mode="add" onClose={() => setOpen(undefined)} />}
+      {open && <ProductSheet store={store} product={open} unitsLeft={unitsLeft(open.id)} mode="add" onClose={() => setOpen(undefined)} />}
     </main>
   );
 }
 
-function Row({ store, product, onOpen, onAdd }: { store: Store; product: Product; onOpen: () => void; onAdd: () => void }) {
-  const { name, description, price, available, photoUrl } = product;
-  const canAdd = store.open && available;
+interface RowProps {
+  store: Store;
+  product: Product;
+  unitsLeft?: number;
+  onOpen: () => void;
+  onAdd: () => void;
+}
+
+function Row({ store, product, unitsLeft, onOpen, onAdd }: RowProps) {
+  const { name, description, price, photoUrl } = product;
+  const left = product.available ? unitsLeft : 0;
+  const canAdd = store.open && left !== 0;
   return (
     <li className={canAdd ? styles.row : `${styles.row} ${styles.unavailable}`}>
       <button type="button" className={styles.product} aria-haspopup="dialog" onClick={onOpen}>
@@ -150,7 +170,7 @@ function Row({ store, product, onOpen, onAdd }: { store: Store; product: Product
           <span className={styles.title}>{name}</span>
           {description && <span className={styles.description}>{description}</span>}
           <span className={styles.title}>{formatMoney(price)}</span>
-          {!available && <span className={styles.soldOut}>Agotado</span>}
+          {left !== undefined && <span className={left === 0 ? styles.soldOut : styles.fewLeft}>{unitsLeftText(left)}</span>}
         </span>
         <span className={styles.photo}>
           <ProductPhoto url={photoUrl} />

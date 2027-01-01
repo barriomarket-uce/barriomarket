@@ -1,11 +1,13 @@
 package ec.barriomarket.inventory.adapters.in.rest;
 
+import ec.barriomarket.inventory.domain.exception.StockChangedException;
 import ec.barriomarket.inventory.domain.model.AvailableUnits;
 import ec.barriomarket.inventory.domain.model.Sku;
 import ec.barriomarket.inventory.domain.model.StockLevel;
 import ec.barriomarket.inventory.domain.model.TenantId;
 import ec.barriomarket.inventory.ports.in.AdjustStockUseCase;
 import ec.barriomarket.inventory.ports.in.GetInventoryUseCase;
+import ec.barriomarket.inventory.ports.in.MarkSoldOutUseCase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -21,6 +23,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -39,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class InventoryControllerTest {
 
     private static final TenantId TENANT = new TenantId(UUID.randomUUID());
-    private static final StockLevel BREAD = new StockLevel(new Sku("SKU-PAN"), 12, 2,
+    private static final StockLevel BREAD = new StockLevel(new Sku("SKU-PAN"), 12, 2, false,
             Instant.parse("2026-12-30T12:00:00Z"));
 
     @Autowired
@@ -48,6 +51,8 @@ class InventoryControllerTest {
     private GetInventoryUseCase getInventory;
     @MockitoBean
     private AdjustStockUseCase adjustStock;
+    @MockitoBean
+    private MarkSoldOutUseCase markSoldOut;
 
     private static MockHttpServletRequestBuilder as(String group, MockHttpServletRequestBuilder request) {
         return request.header("X-Tenant-Id", TENANT.toString()).header("X-User-Id", "user-sub")
@@ -75,12 +80,84 @@ class InventoryControllerTest {
 
     @Test
     void theOwnerSetsTheAvailableUnits() throws Exception {
-        when(adjustStock.setAvailable(eq(TENANT), eq(new Sku("SKU-PAN")), eq(new AvailableUnits(10)), any())).thenReturn(BREAD);
+        when(adjustStock.setAvailable(eq(TENANT), eq(new Sku("SKU-PAN")), eq(new AvailableUnits(10)),
+                eq(OptionalInt.empty()), any())).thenReturn(BREAD);
 
         mvc.perform(as("TENANT_OWNER", adjust("SKU-PAN", "{\"available\": 10}")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.available").value(10))
                 .andExpect(jsonPath("$.onHand").value(12));
+    }
+
+    @Test
+    void aChangeOfOtherUnitsThanTheExpectedOnesIsRefused() throws Exception {
+        when(adjustStock.setAvailable(eq(TENANT), eq(new Sku("SKU-PAN")), eq(new AvailableUnits(10)),
+                eq(OptionalInt.of(12)), any())).thenThrow(new StockChangedException(new Sku("SKU-PAN"), 8));
+
+        mvc.perform(as("TENANT_OWNER", adjust("SKU-PAN", "{\"available\": 10, \"expectedAvailable\": 12}")))
+                .andExpect(status().isConflict())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(jsonPath("$.code").value("STOCK_CHANGED"))
+                .andExpect(jsonPath("$.available").value(8));
+    }
+
+    private static MockHttpServletRequestBuilder mark(String body) {
+        return put("/api/v1/inventory/SKU-PAN/sold-out").contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TENANT_OWNER", "TENANT_STAFF"})
+    void theOwnerAndTheStaffMark(String group) throws Exception {
+        when(markSoldOut.setSoldOut(eq(TENANT), eq(new Sku("SKU-PAN")), eq(true), any()))
+                .thenReturn(new StockLevel(new Sku("SKU-PAN"), 12, 2, true, BREAD.updatedAt()));
+
+        mvc.perform(as(group, mark("{\"soldOut\": true}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soldOut").value(true))
+                .andExpect(jsonPath("$.available").value(10));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CUSTOMER", "COURIER", "GLOBAL_ADMIN"})
+    void nobodyElseMarks(String group) throws Exception {
+        mvc.perform(as(group, mark("{}"))).andExpect(status().isForbidden());
+        verifyNoInteractions(markSoldOut);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"soldOut\": null}", "{\"soldOut\": \"many\"}", "not json"})
+    void theMarkIsYesOrNo(String body) throws Exception {
+        mvc.perform(as("TENANT_STAFF", mark(body)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verifyNoInteractions(markSoldOut);
+    }
+
+    /** A customer has no store, so the one of the path is the one that is read. */
+    @Test
+    void aCustomerReadsWhatIsLeftInAnyStore() throws Exception {
+        when(getInventory.inventoryOf(eq(TENANT), any())).thenReturn(List.of(BREAD));
+
+        mvc.perform(get("/api/v1/inventory/stores/{store}/availability", TENANT).header("X-User-Groups", "CUSTOMER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].sku").value("SKU-PAN"))
+                .andExpect(jsonPath("$.items[0].length()").value(1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TENANT_OWNER", "TENANT_STAFF", "COURIER", "GLOBAL_ADMIN", ""})
+    void onlyACustomerNamesAStore(String group) throws Exception {
+        mvc.perform(as(group, get("/api/v1/inventory/stores/{store}/availability", UUID.randomUUID())))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(getInventory);
+    }
+
+    @Test
+    void theStoreOfACustomerIsAnId() throws Exception {
+        mvc.perform(get("/api/v1/inventory/stores/la-espiga/availability").header("X-User-Groups", "CUSTOMER"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verifyNoInteractions(getInventory);
     }
 
     /** Also with an invalid body: the group is checked first. */
@@ -103,7 +180,8 @@ class InventoryControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"{\"available\": -1}", "{\"available\": 10000}", "{\"available\": null}", "{}",
-            "{\"available\": 1.5}", "{\"available\": \"many\"}", "{\"available\": 99999999999}", "not json", ""})
+            "{\"available\": 1.5}", "{\"available\": 1, \"expectedAvailable\": -1}",
+            "{\"available\": 1, \"expectedAvailable\": 1.5}", "{\"available\": \"many\"}", "{\"available\": 99999999999}", "not json", ""})
     void theUnitsHaveLimits(String body) throws Exception {
         mvc.perform(as("TENANT_OWNER", adjust("SKU-PAN", body)))
                 .andExpect(status().isBadRequest())
