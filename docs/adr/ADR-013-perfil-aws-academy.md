@@ -1,7 +1,7 @@
 # ADR-013 — Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (tamaño por perfil, HPA, Cluster Autoscaler y CI de Maven el 2026-12-11, BM-35; cierre de pods y reparto entre zonas el 2026-12-27, BM-49)
+- **Fecha:** 2026-11-17 (tamaño por perfil, HPA, Cluster Autoscaler y CI de Maven el 2026-12-11, BM-35; cierre de pods y reparto entre zonas el 2026-12-27, BM-49; límites del laboratorio y capacidad el 2027-01-01, BM-64)
 - **Requerimientos relacionados:** REQ-05, REQ-11, REQ-12, REQ-18, REQ-22
 
 ## Contexto
@@ -11,6 +11,10 @@ QA y PROD viven exclusivamente en AWS Academy Learner Lab; no existe otro entorn
 - acceso limitado a `us-east-1` (y `us-west-2`);
 - imposibilidad de crear roles, usuarios, políticas IAM o proveedores OIDC; solo existen `LabRole` y `LabInstanceProfile`;
 - tipos de instancia pequeños, hasta tamaño medium;
+- instancias EC2 a la vez, por región (README del laboratorio en Canvas, leído el 2027-01-01):
+  - máximo 9, de cualquier tamaño; si se pasa, AWS termina las que sobran;
+  - máximo 32 vCPU;
+  - con 20 o más instancias, la cuenta se desactiva y se borran sus recursos;
 - credenciales temporales que se renuevan en cada sesión (≈ 4 h);
 - recursos que siguen facturando al terminar la sesión (plano de control EKS, NAT, balanceador, RDS);
 - un crédito de USD 50 por laboratorio que lo deshabilita al agotarse (hay 10 laboratorios disponibles con el mismo saldo, cada uno en una cuenta AWS distinta).
@@ -36,7 +40,7 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 **3. Cómputo y red**
 
 - Managed Node Group con HPA (ADR-007) y 1 VPC en 2 AZ con 1 NAT Gateway en PROD y sin NAT en QA (ADR-008).
-- **Tamaño del node group por perfil (BM-35):** `up.sh` escribe `node_min`, `node_desired` y `node_max` en `cycle.auto.tfvars`, todos t3.medium.
+- **Tamaño del node group por perfil (BM-35; PROD pasó a 6 / 6 / 7 en BM-64, [abajo](#capacidad-bm-64)):** `up.sh` escribe `node_min`, `node_desired` y `node_max` en `cycle.auto.tfvars`, todos t3.medium.
 
   | Perfil | min / desired / max | Motivo |
   |---|---|---|
@@ -90,6 +94,24 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
   - **WebSocket de `tracking-service`:** en un rollout con 6 clientes, cada uno recibió un solo cierre (1001) y volvió a otra réplica en 0,55–0,77 s.
   - **nginx de la web:** su imagen se cierra con SIGQUIT. Terminó de enviar un archivo de 60 MB que ya había empezado y rechazó las conexiones nuevas. A un cliente lento conectado directamente al pod le faltaron los últimos 3 MB, que seguían en el búfer de red. Detrás de Kong no ocurre: lee la respuesta enseguida, y el archivo mayor pesa 1,8 MB.
 - **Reparto entre zonas después de un rollout (BM-49):** `topologySpreadConstraints` lleva `matchLabelKeys: [pod-template-hash]`. Sin él, Kubernetes también cuenta los pods de la versión anterior, que luego se borran: en kind, las dos réplicas de `web` quedaron en un mismo nodo y las de `tracking-service` en una misma zona. Con él, los 15 repartos de tres rollouts de cinco servicios quedaron bien.
+
+### Capacidad (BM-64)
+
+Los tamaños y los límites están en `scripts/academy/cluster-size.json`. De ahí los leen `up.sh` y `capacity.mjs`.
+
+| Perfil | min / desired / max | Memoria pedida en uso normal | Conexiones a la RDS, en el peor caso |
+|---|---|---|---|
+| QA (`integration`) | 3 / 3 / 3 | 78 % | 35 de 70 |
+| PROD (`full`) | 6 / 6 / 7 | 55 % | 65 de 70 |
+
+- **Por qué 6 nodos:** con 4, el nodo que queda en una zona no puede alojar una réplica de cada servicio y los pods con volumen. Pasó en BM-51 al drenar uno, y el cálculo lo reproduce.
+- **El autoscaler no basta para eso:** la zona del nodo nuevo la elige AWS.
+- **`capacity.mjs`, en CI:** renderiza los charts y los manifiestos y simula 300 repartos por caso, siempre los mismos. Falla si no cabe algo en uso normal, con `hpa-load.sh`, en un despliegue gradual o, en PROD, con todos los HPA al máximo o al drenar un nodo. Si no puede descargar un chart, termina con otro código (3) y lo dice.
+- **No garantiza que nunca quede un pod en `Pending`:** con 18.000 repartos del drenado de PROD aparecieron hasta 2. Con todos los HPA al máximo son 19 de 1.800; ese caso solo informa.
+- **Instancias:** antes de Terraform, `up.sh` suma las que no son de este clúster y el máximo de nodos, y se detiene si pasan de 9. El grupo se actualiza con `MINIMAL`, que retira un nodo antes de crear el nuevo: PROD llega a 8. Con la estrategia por defecto podía llegar a 11.
+- **Conexiones: 3 por réplica** en los seis servicios con PostgreSQL. Strapi sigue en 5. Con 5 por réplica, PROD necesitaba 103. Se midió con 5, 4 y 3 (log de BM-64 en `docs/PROGRESS.md`).
+- **El límite de la base es prudente, no medido:** se cuenta con 79 conexiones, de las que se dejan libres 9. `up.sh` lee `max_connections` y se detiene si no alcanza.
+- **Apicurio:** 384 MiB pedidos y 512 de límite. Con 384 de límite, la misma carga llegaba a 375.
 
 **4. Datos y mensajería in-cluster (§13.5)**
 

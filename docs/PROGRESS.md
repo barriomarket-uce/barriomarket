@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `chore/BM-64-scope-leftovers` (PR hacia `qa`)
+- **Rama activa:** `infra/BM-64-cluster-capacity` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-64, primera de dos PR: los restos del recorte y las contraseñas de `up.sh`. La segunda, la capacidad del clúster, está sin empezar. BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61), BM-62 (flujo completo de compra, PR #62 y #63) y BM-63 (pago, productos y stock en la web, PR #64 y #65) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-64, segunda de dos PR: la capacidad del clúster. La primera, los restos del recorte y las contraseñas de `up.sh`, está en `qa` (PR #66). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61), BM-62 (flujo completo de compra, PR #62 y #63) y BM-63 (pago, productos y stock en la web, PR #64 y #65) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2027-01-01
 
@@ -1247,6 +1247,48 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     - **Si el laboratorio no permite borrar repositorios,** `bootstrap.sh` se detiene antes de actualizar los usuarios de Cognito. Salida: `terraform state rm` de esos 6 recursos y repetir.
     - En un laboratorio nuevo no hay nada que borrar.
 
+- 2027-01-01: **Lo que se despliega cabe en QA y en PROD, y CI lo comprueba** (`infra/BM-64-cluster-capacity`, BM-64, segunda de dos PR). Sin AWS. No se marca ningún REQ. Decisión en [ADR-013](adr/ADR-013-perfil-aws-academy.md#capacidad-bm-64).
+  - **PROD pasa a 6 nodos, con 7 de máximo; QA sigue con 3.** `scripts/academy/capacity.mjs` corre en `ci` y reproduce los dos pods que no cupieron en BM-51 con 4 nodos.
+  - **`up.sh` se detiene antes de Terraform** si, con las instancias que no son de este clúster, se pasaría de 9. También si la base admite menos conexiones de las necesarias. Probado con una AWS CLI falsa, también al repetirlo con el clúster levantado.
+  - **Conexiones por réplica: de 5 a 3** en los seis servicios con PostgreSQL. Strapi sigue en 5.
+
+    Medido en local: nueve ejecuciones de 5 min, cada una con una base nueva. Carga: crear, pagar y aceptar pedidos, leerlos y 50 lecturas de stock por segundo. Los límites se fijaron antes de medir.
+
+    | Ejecución | Conexiones | p95 de cambios | p95 de pagar | p95 de leer pedidos | p95 de stock | Cumple |
+    |---|---|---|---|---|---|---|
+    | 1 | 5 | 14,1 ms | 10,9 ms | 3,4 ms | 3,7 ms | Sí |
+    | 2 | 4 | 13,4 ms | 10,5 ms | 3,2 ms | 3,5 ms | Sí |
+    | 3 | 3 | 13,5 ms | 10,5 ms | 3,2 ms | 3,4 ms | Sí |
+    | 4 | 4 | 13,3 ms | 10,5 ms | 3,2 ms | 3,5 ms | Sí |
+    | 5 | 3 | 14,0 ms | 10,9 ms | 3,4 ms | 3,6 ms | Sí |
+    | 6 | 5 | 13,5 ms | 10,6 ms | 3,2 ms | 3,4 ms | **No** |
+    | 7 | 3 | 13,3 ms | 10,7 ms | 3,2 ms | 3,5 ms | Sí |
+    | 8 | 5 | 13,4 ms | 10,7 ms | 3,3 ms | 3,6 ms | Sí |
+    | 9 | 4 | 13,7 ms | 10,9 ms | 3,4 ms | 3,7 ms | Sí |
+
+    - En las nueve: 0 errores, 0 pagos fallidos, 0 esperas agotadas y 0 eventos pendientes al final. El p95 de la espera por una conexión fue de 1 ms como mucho.
+    - **La 6 no cumple** porque k6 no lanzó 74 iteraciones: varias rutas se pararon a la vez unos 1,6 s. No se encontró la causa en los registros. En la 4, una lectura de stock tardó 6,1 s.
+    - **Límites de la medición:** la base está en el mismo equipo, así que responde antes que la RDS. `auth-tenant-service` y `fleet-dispatch-engine` no pasaron de 2 conexiones: esta carga no los pone a prueba. Flota se prueba con la carga de despacho.
+  - **Pruebas que ocupan el pool:** las de pedidos, inventario y pagos leen ahora su tamaño, así que lo agotan con cualquier valor. Sus límites de tiempo no cambian.
+  - **Apicurio:** de 320 a 384 MiB pedidos y de 384 a 512 de límite. Con la carga de lecturas de BM-62 llegó a 372 MiB, sin reinicios; con el límite anterior, el pico fue de 375 de 384. Con una carga mucho mayor, 7.500 solicitudes por segundo que también registran, llegó a 484 sin agotarse, y 8 de 1,35 millones no respondieron en 60 s.
+  - **Arranques, con solo la CPU que pide cada servicio en el clúster.** Nueve de cada uno, tres con la base vacía; ninguno falló y todos tienen su registro.
+
+    | Servicio | Peor arranque | Plazo |
+    |---|---|---|
+    | Strapi, base vacía | 97 s | 300 s |
+    | Strapi, base ya creada | 39 s | 300 s |
+    | `order-command-service` | 105 s | De 180 a 300 s: pasaba de la mitad |
+    | Los otros cuatro de Java | 80 s | 180 s |
+
+    `catalog-cms` no volvió a fallar, así que sigue sin conocerse la causa de sus dos fallos en este equipo.
+  - **Segunda instancia sin conexión al arrancar (3 de 65 en BM-63):** el mecanismo probable es la segunda conexión que pide el arranque, que debe abrirse en 1 s (`connection-timeout`); la primera no tiene ese límite. Reproducido con una base que tarda 1,2 s en aceptar. No pasó en los 45 arranques de Java. En el clúster, Kubernetes reinicia el pod. No se añadieron reintentos.
+  - **Costo:** PROD pasa de USD 0.34 a 0.48 por hora ([Sección 4](#4-registro-de-consumo-presupuestario-aws-academy-learner-lab)).
+
+    | Solo calculado o medido en local | Quién lo confirma |
+    |---|---|
+    | `max_connections` de la RDS, memoria de QA, actualización `MINIMAL`, memoria de Apicurio y arranques | BM-65 |
+    | 6 nodos, dos réplicas, drenado, conexiones con el HPA y costo por hora | Ciclo de PROD de H4 |
+
 ---
 
 ## 2. Entornos (QA y PROD en AWS Academy)
@@ -1258,17 +1300,17 @@ Ambos entornos son **efímeros** (`apply → validar → grabar evidencia → de
 | Propósito | Integración y validación de cada hito | Ensayos generales y presentación final |
 | Rama Git que se despliega | `qa` (recibe PRs de `feat/*`, `infra/*`, …) | `main` (recibe PRs desde `qa`, con aprobación) (ver Flujo temporal de releases en CLAUDE.md mientras esté vigente) |
 | Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
-| Nodos EKS (Managed Node Group, LabRole) | 3 × t3.medium fijos (BM-35) | 3 × t3.medium (min 3 / max 4, Cluster Autoscaler) |
+| Nodos EKS (Managed Node Group, LabRole) | 3 × t3.medium fijos (BM-35) | 6 × t3.medium (min 6 / max 7, Cluster Autoscaler; BM-64) |
 | Red | 1 VPC, 2 AZ, nodos en subredes públicas, sin NAT | 1 VPC, 2 AZ, nodos en subredes privadas, 1 NAT Gateway |
 | Exposición | Sin balanceador; acceso por `kubectl port-forward` | NLB público delante de Kong (ELB + autoescalado) |
 | Servicios desplegados | Subconjunto del hito + sus dependencias | Los 13 servicios + plataforma completa |
-| Autoescalado | HPA de 1 a 2 réplicas con `hpa-load.sh` (BM-50) | HPA de 2 a 3 réplicas bajo k6 + Cluster Autoscaler 3→4 |
+| Autoescalado | HPA de 1 a 2 réplicas con `hpa-load.sh` (BM-50) | HPA de 2 a 3 réplicas bajo k6 + Cluster Autoscaler 6→7 (probado 3→4 en BM-51) |
 | Datos | 1 RDS db.t4g.micro (11 esquemas), DynamoDB, Redis in-cluster; datos sintéticos | Igual que QA, con datos semilla de demostración |
 | Pruebas de carga | k6 smoke; `prod-load.sh` al 20 % para validar el script | k6 `prod-load.js` (≈ 50 RPS) contra el NLB |
 | Observabilidad | Prometheus (retención 6 h) + Grafana | Prometheus + Grafana + Sentry + Site24x7 contra el NLB |
 | Alta disponibilidad | 1 réplica por servicio, sin PDB | 2 réplicas por servicio y 2 de Kong, PDB y reparto entre zonas (`profile-full.yaml`, `kong-full.yaml`) |
 | Seguridad (DAST) | OWASP ZAP API scan por `port-forward` | OWASP ZAP API scan contra el NLB |
-| Costo estimado | ≈ USD 0.27/h (3 nodos) | ≈ USD 0.34/h con 3 nodos; ≈ USD 0.38/h mientras exista el 4.º |
+| Costo estimado | ≈ USD 0.27/h (3 nodos) | ≈ USD 0.48/h con 6 nodos; ≈ USD 0.52/h mientras exista el 7.º |
 
 ---
 
@@ -1440,13 +1482,13 @@ Nomenclatura de archivos: `EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp
 |---|---|---|---|
 | Plano de control EKS (soporte estándar) | 0.10 /h | 1 | 0.100 |
 | NAT Gateway | 0.045 /h + 0.045 /GB | 1 | 0.045 |
-| Nodos t3.medium | 0.0416 /h | 3 | 0.125 |
+| Nodos t3.medium | 0.0416 /h | 6 | 0.250 |
 | RDS db.t4g.micro Single-AZ + 20 GiB gp3 | 0.016 /h + almacenamiento | 1 | 0.019 |
 | Network Load Balancer | 0.0225 /h + LCU | 1 | 0.023 |
 | Direcciones IPv4 públicas | 0.005 /h | 3 | 0.015 |
-| Volúmenes EBS gp3 (nodos y PVC) | 0.08 /GB-mes | ≈ 105 GB | 0.012 |
-| **PROD** (`--profile full`: 3 nodos, NAT, NLB) | | | **≈ 0.34** |
-| **PROD con el 4.º nodo** (Cluster Autoscaler, solo mientras haya pods `Pending`) | 0.0416 /h + EBS | +1 | **≈ 0.38** |
+| Volúmenes EBS gp3 (nodos y PVC) | 0.08 /GB-mes | ≈ 195 GB | 0.021 |
+| **PROD** (`--profile full`: 6 nodos desde BM-64, NAT, NLB) | | | **≈ 0.48** |
+| **PROD con el 7.º nodo** (Cluster Autoscaler, solo mientras haya pods `Pending`) | 0.0416 /h + EBS | +1 | **≈ 0.52** |
 | **QA** (`--profile integration`: 3 nodos desde BM-35, sin NAT ni NLB; 3 IPv4 públicas de los nodos) | | | **≈ 0.27** |
 
 > ⚠️ Una versión de EKS fuera de soporte estándar factura **USD 0.60/h** de plano de control. Verificar con `aws eks describe-cluster-versions` antes de cada ciclo.
@@ -1465,11 +1507,11 @@ Nomenclatura de archivos: `EV-<hito>-<nn>_<req-principal>_<slug>_<AAAA-MM-DD>.mp
 | 7 | 2026-12-28 | QA (H3) — `up.sh --profile integration` con 6 servicios (27 min 30 s) + web con Cognito, `EV-H3-01`, `EV-H3-02`, carga, ZAP, recuperación de pods, HPA y NLB + `down.sh` (9 min 9 s) (BM-50) | 2.38 | 0.64 | 2.92 | 17.08 | Completada — sin recursos huérfanos |
 | 8 | 2026-12-28 | PROD (H3) — `up.sh --profile full` con 6 servicios (30 min 46 s) + web por el NLB, `EV-H3-03`, carga, ZAP, recuperación de pods, HPA y drenado + `down.sh` (17 min 3 s) (BM-51) | 2.10 | 0.71 | 3.63 | 16.37 | Completada — sin recursos huérfanos |
 | 9 | — | QA (H4) | 2.5 (est.) | 0.68 (est.) | 4.31 | 15.69 | Planificado |
-| 10 | — | QA (H5) | 2.5 (est.) | 0.68 (est.) | 4.99 | 15.01 | Planificado |
-| 11 | — | QA (H5) | 2.5 (est.) | 0.68 (est.) | 5.67 | 14.33 | Planificado |
-| 12 | — | PROD (ensayo general #1; 4.º nodo ≈ 1 h) | 3.0 (est.) | 1.07 (est.) | 6.74 | 13.26 | Planificado |
-| 13 | — | PROD (ensayo general #2, T − 2 días; 4.º nodo ≈ 1 h) | 3.0 (est.) | 1.07 (est.) | 7.81 | 12.19 | Planificado |
-| 14 | — | PROD (presentación final; 4.º nodo ≈ 2 h) | 8.0 (est.) | 2.82 (est.) | 10.63 | 9.37 | Planificado |
+| 10 | — | PROD (H4, al terminar el Sprint 5) | 3.0 (est.) | 1.44 (est.) | 5.75 | 14.25 | Planificado |
+| 11 | — | QA (H5) | 2.5 (est.) | 0.68 (est.) | 6.43 | 13.57 | Planificado |
+| 12 | — | QA (H5) | 2.5 (est.) | 0.68 (est.) | 7.11 | 12.89 | Planificado |
+| 13 | — | PROD (ensayo general, T − 2 días) | 3.0 (est.) | 1.44 (est.) | 8.55 | 11.45 | Planificado |
+| 14 | — | PROD (presentación final) | 8.0 (est.) | 3.84 (est.) | 12.39 | 7.61 | Planificado |
 
 Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
@@ -1477,13 +1519,15 @@ Las horas por sesión incluyen ≈ 25 min de `apply` + `destroy`.
 
 | Concepto | Costo proyectado (USD) | Acumulado total (USD) | Saldo Restante vs. tope (USD) |
 |---|---|---|---|
-| Sesiones (subtotal 4.2, sesiones 1–8 reales; QA a USD 0.27/h y 4.º nodo de PROD desde BM-35) | 10.63 | 10.63 | 9.37 |
-| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 12.13 | 7.87 |
-| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 13.63 | 6.37 |
-| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 16.63 | 3.37 |
-| **Total proyectado** | **16.63** | **16.63** | **3.37** |
+| Sesiones (subtotal 4.2, sesiones 1–8 reales; QA a USD 0.27/h y PROD a USD 0.48/h desde BM-64) | 12.39 | 12.39 | 7.61 |
+| Pila persistente (ECR, S3, DynamoDB, estado Terraform) ≈ 2 meses | 1.50 | 13.89 | 6.11 |
+| Transferencia de datos, NAT por GB, Lambda, Athena | 1.50 | 15.39 | 4.61 |
+| Reserva para imprevistos (destroy fallido, reintentos) | 3.00 | 18.39 | 1.61 |
+| **Total proyectado** | **18.39** | **18.39** | **1.61** |
 
-Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección sube de USD 14.03 a USD 15.14. Con el ciclo de PROD de H2 (BM-25, USD 0.82) quedó en USD 15.96, con el de QA de H3 (BM-50, USD 0.64), en USD 15.92, y con el de PROD de H3 (BM-51, USD 0.71) queda en **USD 16.63**, que sigue < USD 20.
+Con el tercer nodo de QA y el 4.º nodo temporal de PROD (BM-35), la proyección sube de USD 14.03 a USD 15.14. Con el ciclo de PROD de H2 (BM-25, USD 0.82) quedó en USD 15.96, con el de QA de H3 (BM-50, USD 0.64), en USD 15.92, y con el de PROD de H3 (BM-51, USD 0.71) quedó en USD 16.63.
+
+Con BM-64 queda en **USD 18.39**, dentro del tope de USD 20: PROD pasa a 6 nodos, entra el ciclo de PROD de H4, que no estaba en la tabla, y sale un ensayo general. El corte de `cost-meter.sh` sigue en USD 18 y solo cuenta las sesiones (USD 12.39). No incluye las horas del 7.º nodo (≈ USD 0.04 cada una).
 
 ### 4.4 Consumo real
 

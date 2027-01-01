@@ -48,7 +48,7 @@ Tabla de Contenidos
 * **Entornos.** El sistema tiene tres entornos y ninguno más:
   * **Local:** desarrollo diario con Docker Compose (deploy/compose/). No es un entorno de despliegue; en él se ejecutan además las pruebas de carga completas.
   * **QA:** rama qa, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile integration (2 nodos EKS, sin NAT ni balanceador, acceso por kubectl port-forward, servicios del hito en curso).
-  * **PROD:** rama main, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile full (3–4 nodos EKS, 1 NAT Gateway, NLB público delante de Kong, los 13 servicios).
+  * **PROD:** rama main, desplegada en AWS Academy Learner Lab con scripts/academy/up.sh --profile full (6 nodos EKS, 7 con el autoscaler, 1 NAT Gateway, NLB público delante de Kong, los 13 servicios).
 * QA y PROD son efímeros (apply → validar → grabar evidencia → destroy) y comparten la misma cuenta del laboratorio; nunca están encendidos a la vez.
 * Cuando el documento menciona una tecnología que no se usa (por ejemplo Karpenter, MSK o Transit Gateway), lo hace como **alternativa descartada** (con el ADR que la descarta) o como **fuera de alcance**.
 
@@ -1950,7 +1950,7 @@ QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (acceso po
 | --- | --- | --- | --- | --- |
 | Local | Cualquier rama de trabajo | docker compose (deploy/compose/) | Equipo del desarrollador | Desarrollo diario, pruebas de carga completas, restauración del sitio on-premise simulado |
 | **QA** | qa | scripts/academy/up.sh --profile integration | 2 × t3.medium, nodos en subredes públicas, sin NAT ni NLB (kubectl port-forward) | Integración y validación de cada hito con el subconjunto de servicios del hito |
-| **PROD** | main | scripts/academy/up.sh --profile full | 3–4 × t3.medium, subredes privadas, 1 NAT Gateway, NLB público delante de Kong | Ensayos generales y presentación final con los 13 servicios |
+| **PROD** | main | scripts/academy/up.sh --profile full | 6 × t3.medium (7 con el autoscaler), subredes privadas, 1 NAT Gateway, NLB público delante de Kong | Ensayos generales y presentación final con los 13 servicios |
 
 Ambos entornos en la nube son **efímeros** (apply → validar → grabar evidencia → destroy), comparten la misma cuenta y nunca están encendidos a la vez.
 
@@ -2001,7 +2001,7 @@ Las restricciones del Learner Lab cambian con el tiempo. Antes de cada hito se r
 | --- | --- | --- |
 | Tipo de instancia | t3.medium (2 vCPU, 4 GiB) por defecto; t4g.medium si el laboratorio lo permite | Dentro del límite de tamaño del laboratorio; t4g es ≈ 20% más barata y las imágenes ya son multi-arquitectura |
 | Capacidad | ON\_DEMAND | Spot no aporta en sesiones cortas y añade interrupciones durante la grabación |
-| Escalado | QA: 2 nodos. PROD: min 2 / desired 3 / max 4 | 3 nodos sostienen PROD completo; el cuarto se usa en la demostración de elasticidad |
+| Escalado | QA: 3 nodos. PROD: min 6 / desired 6 / max 7 | Con 6 nodos se puede drenar uno sin dejar pods sin sitio (ADR-013, BM-64) |
 | Disco | gp3 30 GiB por nodo | Suficiente para imágenes y PVC pequeños |
 | Densidad de pods | VPC CNI con *prefix delegation* (ENABLE\_PREFIX\_DELEGATION=true, maxPods=110) | Sin ella, una t3.medium admite solo 17 pods; el límite real pasa a ser la memoria |
 | Subred de nodos | PROD: privada con NAT (opción A). QA: pública con IP pública (opción B) | Ver 13.6 |

@@ -3,7 +3,7 @@
 **Entornos:** QA y PROD se despliegan exclusivamente en **AWS Academy Learner Lab** (`us-east-1`, LabRole, crédito USD 50 por laboratorio, tope interno USD 20). Ambos son efímeros (`apply → validar → destroy`). El desarrollo diario es local con Docker Compose.
  
 - **QA** = `scripts/academy/up.sh --profile integration` — rama `qa`, 2 nodos EKS t3.medium, sin NAT ni balanceador (acceso por `kubectl port-forward`), servicios del hito en curso.
-- **PROD** = `scripts/academy/up.sh --profile full` — rama `main` (ver Flujo temporal de releases en CLAUDE.md mientras esté vigente), 3–4 nodos EKS t3.medium, 1 NAT, NLB público delante de Kong, los 13 servicios, HPA bajo carga.
+- **PROD** = `scripts/academy/up.sh --profile full` — rama `main` (ver Flujo temporal de releases en CLAUDE.md mientras esté vigente), 6 nodos EKS t3.medium (7 con el autoscaler), 1 NAT, NLB público delante de Kong, los 13 servicios, HPA bajo carga.
 
 El alcance es de 13 servicios desde el 2026-12-28 ([ADR-016](adr/ADR-016-recorte-13-servicios.md)). La facturación del SRI, `merchant-ops-service` y `bff-graphql` quedan fuera.
 
