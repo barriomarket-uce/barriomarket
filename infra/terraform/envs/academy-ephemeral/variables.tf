@@ -28,15 +28,15 @@ variable "node_instance_type" {
 }
 
 variable "node_min" {
-  description = "Minimum number of nodes in the managed node group (up.sh: 3 in QA and PROD)."
+  description = "Minimum number of nodes in the managed node group (scripts/academy/cluster-size.json: 3 in QA, 6 in PROD)."
   type        = number
-  default     = 3
+  default     = 6
 }
 
 variable "node_desired" {
-  description = "Initial number of nodes (up.sh: 3 in QA and PROD). In PROD the Cluster Autoscaler changes it between node_min and node_max."
+  description = "Initial number of nodes (scripts/academy/cluster-size.json: 3 in QA, 6 in PROD). In PROD the Cluster Autoscaler changes it between node_min and node_max."
   type        = number
-  default     = 3
+  default     = 6
 
   validation {
     condition     = var.node_desired >= var.node_min && var.node_desired <= var.node_max
@@ -45,9 +45,9 @@ variable "node_desired" {
 }
 
 variable "node_max" {
-  description = "Maximum number of nodes in the managed node group (up.sh: 3 in QA, 4 in PROD for the Cluster Autoscaler)."
+  description = "Maximum number of nodes in the managed node group (scripts/academy/cluster-size.json: 3 in QA, 7 in PROD for the Cluster Autoscaler)."
   type        = number
-  default     = 4
+  default     = 7
 }
 
 variable "node_max_pods" {

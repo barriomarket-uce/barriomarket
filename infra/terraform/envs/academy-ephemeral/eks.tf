@@ -126,8 +126,11 @@ resource "aws_eks_node_group" "default" {
     max_size     = var.node_max
   }
 
+  # MINIMAL takes a node out before it starts another one. By default an update adds up to 2 nodes per zone, and the
+  # lab ends the instances above 9 (ADR-013).
   update_config {
     max_unavailable = 1
+    update_strategy = "MINIMAL"
   }
 
   launch_template {

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Brings up an ephemeral AWS Academy environment (QA or PROD).
-#   1. Checks tools, credentials and the budget cap (cost-meter.sh), then opens a cost session.
+#   1. Checks tools, credentials, the instances that the lab allows and the budget cap (cost-meter.sh), then opens a
+#      cost session.
 #   2. Detects the newest EKS version in STANDARD support.
 #   3. Applies infra/terraform/envs/academy-ephemeral (VPC, EKS with LabRole, RDS).
 #   4. Configures kubectl and waits for the nodes to be Ready.
 #   5. Creates one Kubernetes Secret per service with its database credentials and runs
-#      infra/sql/bm-schemas.sql inside the cluster (11 schemas, one role per service).
+#      infra/sql/bm-schemas.sql inside the cluster (11 schemas, one role per service). It stops if the database
+#      allows fewer connections than the services can use.
 #   6. Unless --infra-only: deploys the platform (deploy-platform.sh), the backup CronJob,
 #      the gateway identity (Kong jwt credential with the Cognito access-token key, shared
 #      KongPlugins and the bm-apps ingress NetworkPolicy, ADR-014; pool, clients and demo tenant
@@ -35,6 +37,8 @@ source "${SCRIPTS}/lib/persistent-outputs.sh"
 source "${SCRIPTS}/lib/secrets.sh"
 # shellcheck source=scripts/academy/lib/database.sh
 source "${SCRIPTS}/lib/database.sh"
+# shellcheck source=scripts/academy/lib/instances.sh
+source "${SCRIPTS}/lib/instances.sh"
 DB_ADMIN="bm_admin"
 
 PROFILE="integration"
@@ -89,29 +93,20 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,15p' "$0"
+      sed -n '2,25p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
   esac
 done
 
-# Node group size per profile (BM-35, capacity in docs/PROGRESS.md): QA runs the platform and the
-# services of the milestone with one replica on a fixed 3 nodes; PROD starts with 3 and the
-# Cluster Autoscaler adds the 4th only while pods are Pending (2 replicas per service, HPA up to 3).
 case "$PROFILE" in
   full)
     PUBLIC_NODES=false
-    NODE_MIN=3
-    NODES=3
-    NODE_MAX=4
     ENVIRONMENT=prod
     ;;
   integration)
     PUBLIC_NODES=true
-    NODE_MIN=3
-    NODES=3
-    NODE_MAX=3
     ENVIRONMENT=qa
     ;;
   *) fail "Invalid profile '${PROFILE}' (expected integration or full)." ;;
@@ -124,6 +119,12 @@ phase_start "Preconditions"
 for cmd in aws terraform kubectl openssl awk node; do
   command -v "$cmd" >/dev/null 2>&1 || fail "'$cmd' is not installed or not on PATH."
 done
+# Node group size of the profile, which capacity.mjs checks in CI. PROD can lose a node without leaving a pod Pending;
+# the 7th is for the Cluster Autoscaler (ADR-013).
+size="$(cd "$SCRIPTS" && node -p 'const { nodes, lab, database } = require("./cluster-size.json"), n = nodes[process.argv[1]];
+  [n.min, n.desired, n.max, lab.instances, database.reservedConnections].join(" ")' "$PROFILE")"
+read -r NODE_MIN NODES NODE_MAX LAB_INSTANCES RESERVED_CONNECTIONS <<<"$size"
+NEEDED_CONNECTIONS="$(cd "$ROOT" && node scripts/academy/capacity.mjs --connections "$PROFILE")"
 if ! ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text 2>/dev/null | tr -d '\r')" || [[ -z "$ACCOUNT_ID" ]]; then
   fail "AWS credentials are missing or expired. Start the Learner Lab, open 'AWS Details' and copy the new credentials into ~/.aws/credentials."
 fi
@@ -134,6 +135,7 @@ aws s3api head-bucket --bucket "$STATE_BUCKET" --region "$REGION" >/dev/null 2>&
   fail "State bucket not found. Run bash scripts/academy/bootstrap.sh first."
 [[ -n "$TAG" ]] || TAG="$(git -C "$ROOT" rev-parse --short HEAD)"
 
+check_instances
 bash "${SCRIPTS}/cost-meter.sh" report
 # Re-running up.sh after a failure resumes the open session instead of opening a new one.
 if bash "${SCRIPTS}/cost-meter.sh" is-open; then

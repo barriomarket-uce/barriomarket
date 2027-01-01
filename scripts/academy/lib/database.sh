@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The database step of up.sh: one Kubernetes Secret per service and infra/sql/bm-schemas.sql, run inside the cluster.
-# Requires APP_NAMESPACE, DB_NAME, DB_ADMIN, RDS_HOST, RDS_ADMIN_PW, SQL_DIR, ARTIFACTS_BUCKET, ENVIRONMENT, log, fail
-# and secrets.sh in the caller.
+# Requires APP_NAMESPACE, DB_NAME, DB_ADMIN, RDS_HOST, RDS_ADMIN_PW, SQL_DIR, ARTIFACTS_BUCKET, ENVIRONMENT,
+# NEEDED_CONNECTIONS, RESERVED_CONNECTIONS, log, fail and secrets.sh in the caller.
 
 # service -> "<role>:<psql variable>"
 declare -A ROLE_OF=(
@@ -113,7 +113,7 @@ spec:
             # Single line on purpose: a folded scalar would keep line breaks before
             # more-indented lines and split the command.
             - |
-              psql -h "\$PGHOST" -U ${DB_ADMIN} -d ${DB_NAME} -v ON_ERROR_STOP=1${psql_vars} -f /sql/bm-schemas.sql
+              psql -h "\$PGHOST" -U ${DB_ADMIN} -d ${DB_NAME} -v ON_ERROR_STOP=1${psql_vars} -c "SELECT 'max_connections=' || current_setting('max_connections')" -f /sql/bm-schemas.sql
           volumeMounts:
             - name: sql
               mountPath: /sql
@@ -123,7 +123,7 @@ spec:
             name: bm-db-init-sql
 EOF
 
-  local job_status="timeout" job_log succeeded failed
+  local job_status="timeout" job_log succeeded failed max_connections
   for _ in $(seq 1 60); do
     succeeded="$(kubectl -n "$APP_NAMESPACE" get job bm-db-init -o jsonpath='{.status.succeeded}' 2>/dev/null || true)"
     failed="$(kubectl -n "$APP_NAMESPACE" get job bm-db-init -o jsonpath='{.status.failed}' 2>/dev/null || true)"
@@ -148,4 +148,10 @@ EOF
   grep -q "(${SCHEMAS} rows)" <<<"$job_log" || fail "Verification query did not return ${SCHEMAS} schemas."
   kubectl -n "$APP_NAMESPACE" delete job bm-db-init --ignore-not-found >/dev/null
   log "Verification query returned ${SCHEMAS} schemas."
+  # Some are kept for the administrator and for RDS. With too few, the last replicas would not start
+  max_connections="$(sed -n 's/^ *max_connections=\([0-9]*\).*/\1/p' <<<"$job_log")"
+  [[ -n "$max_connections" ]] || fail "The database did not say how many connections it allows."
+  ((max_connections - RESERVED_CONNECTIONS >= NEEDED_CONNECTIONS)) ||
+    fail "The database allows ${max_connections} connections, ${RESERVED_CONNECTIONS} of them reserved, and the services need ${NEEDED_CONNECTIONS} (node scripts/academy/capacity.mjs). The cluster is running: run bash scripts/academy/down.sh."
+  log "Connections: ${NEEDED_CONNECTIONS} needed at most, ${max_connections} allowed."
 }
