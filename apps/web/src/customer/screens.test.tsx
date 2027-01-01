@@ -131,12 +131,12 @@ test('the cart edits, removes and undoes', async () => {
   expect(screen.getByRole('heading', { name: 'Tu carrito está vacío' })).toBeVisible();
 });
 
-test('the checkout goes to the order that was created', async () => {
+test('the checkout goes to pay the order that was created', async () => {
   fillCart(['SKU-CAFE', 1]);
   answerCheckout(() => Response.json({ orderId: ORDER_ID }, { status: 201 }));
   open(<CheckoutScreen />);
   await userEvent.click(await screen.findByRole('button', { name: 'Hacer pedido · $1,90' }));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pedido?id=${ORDER_ID}`));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pago?id=${ORDER_ID}`));
   expect(sessionStorage.getItem('bm.cart.ana')).toBeNull();
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/stores/la-espiga/menu', '/api/v1/orders']);
   expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toMatchObject({ tenantId: TENANT_ID, lines: [{ productId: 'SKU-CAFE', quantity: 1 }] });
@@ -158,7 +158,7 @@ test('without the catalog no order is sent, the cart stays and it can be tried a
   await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
   expect(asked('/api/v1/orders')).toBe(0);
   await userEvent.click(await pay());
-  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pedido?id=${ORDER_ID}`));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pago?id=${ORDER_ID}`));
 });
 
 test.each([
@@ -381,7 +381,7 @@ test.each([
   const retry = screen.getByRole('button', { name: 'Volver a intentar' });
   expect(retry).toBeEnabled();
   await userEvent.click(retry);
-  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pedido?id=${ORDER_ID}`));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/cliente/pago?id=${ORDER_ID}`));
   const [first, second] = sentOrders();
   expect(second?.body).toBe(first?.body);
   expect(second?.headers['Idempotency-Key']).toBe(first?.headers['Idempotency-Key']);

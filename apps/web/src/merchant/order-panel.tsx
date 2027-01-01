@@ -174,7 +174,7 @@ function PanelContent({ order, stale }: { order: Order; stale: boolean }) {
         )}
       </div>
       {order.status === 'CREATED' && (
-        <p className={page.muted}>Todavía no hay que prepararlo: podrás aceptarlo cuando el cliente pague. Si no paga en 15 minutos, se cancela solo.</p>
+        <p className={page.muted}>Todavía no hay que prepararlo: podrás aceptarlo cuando el cliente pague. Si no paga a tiempo, se cancela solo.</p>
       )}
       {isWithoutCourier(order) && (
         <Banner tone="error">

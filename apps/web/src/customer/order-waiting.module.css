@@ -33,6 +33,7 @@
 }
 
 .text {
+  font-variant-numeric: tabular-nums;
   max-width: 420px;
   color: var(--text-secondary);
 }
@@ -64,6 +65,9 @@
 }
 
 .action {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   width: 100%;
   max-width: 480px;
   margin-top: auto;

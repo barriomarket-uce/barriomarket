@@ -37,7 +37,7 @@ describe('order', () => {
 
 describe('status map', () => {
   test.each([
-    ['CREATED', 'Pendiente', 'Esperando la confirmación del pago', 'waiting'],
+    ['CREATED', 'Pendiente', 'Falta pagar tu pedido', 'waiting'],
     ['PAID', 'Pendiente', 'Esperando que la tienda acepte', 'waiting'],
     ['ACCEPTED', 'Preparando', undefined, 'active'],
     ['READY_FOR_PICKUP', 'Listo', undefined, 'active'],

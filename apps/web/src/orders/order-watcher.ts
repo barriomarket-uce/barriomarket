@@ -15,6 +15,11 @@ export type WatchState =
   /** stale: the last reads failed. changed: the status is not the first one shown */
   | { status: 'ready'; order: Order; stale: boolean; changed: boolean };
 
+/** The limit never changes, and each answer gives it late: by its trip, and by the seconds being whole. The earliest is the best. */
+function withPayBy(order: Order, known: number | undefined): Order {
+  return order.payBy !== undefined && known !== undefined && known < order.payBy ? { ...order, payBy: known } : order;
+}
+
 /** Reads an order again and again while it can change and the page is visible. */
 export class OrderWatcher extends Observable<WatchState> {
   private readonly poller: Poller<Order>;
@@ -53,7 +58,7 @@ export class OrderWatcher extends Observable<WatchState> {
     const shown = state.status === 'ready' ? state : undefined;
     // Only an older version is out of date. ASSIGNED keeps the version of READY_FOR_PICKUP, and updatedAt is
     // the clock of whichever replica projected the event, so it cannot order two answers
-    const newest = shown && order.version < shown.order.version ? shown.order : order;
+    const newest = shown && order.version < shown.order.version ? shown.order : withPayBy(order, shown?.order.payBy);
     this.change({
       status: 'ready',
       order: newest,

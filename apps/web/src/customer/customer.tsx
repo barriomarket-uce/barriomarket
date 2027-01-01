@@ -2,6 +2,7 @@
 
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { OrdersApi } from '../orders/orders-api';
+import { PaymentApi } from '../payment/payment-api';
 import { useApi, useSession } from '../session/app-session';
 import { Cart, type CartLine, MAX_QUANTITY } from '../shop/cart';
 import type { Product, StoreRef } from '../shop/catalog';
@@ -14,6 +15,7 @@ import { type CartChange, ChangeStoreDialog } from './change-store-dialog';
 
 interface Customer {
   orders: OrdersApi;
+  payments: PaymentApi;
   catalog: Catalog;
   cart: Cart;
   checkout: Checkout;
@@ -39,7 +41,7 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
     const catalog = new Catalog(new CatalogApi(api));
     const cart = new Cart(window.sessionStorage, username);
     const checkout = new Checkout((order, key) => orders.create(order, key), cart, new AttemptStore(window.sessionStorage, username));
-    return { orders, catalog, cart, checkout };
+    return { orders, payments: new PaymentApi(api), catalog, cart, checkout };
   });
   const { cart, catalog } = services;
   const [toast, setToast] = useState<ToastMessage>();
