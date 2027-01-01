@@ -79,17 +79,30 @@ class ValueObjectsTest {
         StockLines lines = StockLines.of(List.of(line("SKU-A", 3), line("SKU-B", 3), line("SKU-C", 1)));
         Instant now = Instant.now();
 
-        assertThat(lines.shortagesIn(List.of(new StockLevel(new Sku("SKU-A"), 10, 7, now),
-                new StockLevel(new Sku("SKU-B"), 10, 8, now))))
+        assertThat(lines.shortagesIn(List.of(new StockLevel(new Sku("SKU-A"), 10, 7, false, now),
+                new StockLevel(new Sku("SKU-B"), 10, 8, false, now))))
                 .containsExactly(new Shortage(new Sku("SKU-B"), 3, 2), new Shortage(new Sku("SKU-C"), 1, 0));
+    }
+
+    @Test
+    void aProductMarkedAsSoldOutHasNothingToSell() {
+        StockLevel marked = new StockLevel(new Sku("SKU-A"), 12, 2, true, Instant.now());
+
+        assertThat(marked.available()).isEqualTo(10);
+        assertThat(marked.sellable()).isZero();
+        assertThat(marked.unitsLeft()).hasValue(0);
+        assertThat(StockLines.of(List.of(line("SKU-A", 1))).shortagesIn(List.of(marked)))
+                .containsExactly(new Shortage(new Sku("SKU-A"), 1, 0));
+        assertThat(new StockLevel(new Sku("SKU-A"), 7, 2, false, Instant.now()).unitsLeft()).hasValue(5);
+        assertThat(new StockLevel(new Sku("SKU-A"), 8, 2, false, Instant.now()).unitsLeft()).isEmpty();
     }
 
     @Test
     void theStockCannotBeInconsistent() {
         Instant now = Instant.now();
-        assertThat(new StockLevel(new Sku("SKU-A"), 5, 5, now).available()).isZero();
-        assertThatThrownBy(() -> new StockLevel(new Sku("SKU-A"), 5, 6, now)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new StockLevel(new Sku("SKU-A"), 5, -1, now)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(new StockLevel(new Sku("SKU-A"), 5, 5, false, now).available()).isZero();
+        assertThatThrownBy(() -> new StockLevel(new Sku("SKU-A"), 5, 6, false, now)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new StockLevel(new Sku("SKU-A"), 5, -1, false, now)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

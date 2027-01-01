@@ -12,8 +12,11 @@ import org.springframework.stereotype.Component;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 /** JDBC implementation of {@link StockRepository}; runs in the use case transaction (READ COMMITTED). */
 @Component
@@ -29,7 +32,7 @@ public class JdbcStockRepository implements StockRepository {
     @Override
     public List<StockLevel> lock(Reservation.Content content) {
         return jdbc.sql("""
-                        SELECT sku, on_hand, reserved, updated_at FROM stock
+                        SELECT sku, on_hand, reserved, sold_out, updated_at FROM stock
                         WHERE tenant_id = :tenantId AND sku = ANY (:skus::text[])
                         ORDER BY sku
                         FOR UPDATE
@@ -65,7 +68,7 @@ public class JdbcStockRepository implements StockRepository {
     @Override
     public List<StockLevel> findByTenant(TenantId tenantId) {
         return jdbc.sql("""
-                        SELECT sku, on_hand, reserved, updated_at FROM stock
+                        SELECT sku, on_hand, reserved, sold_out, updated_at FROM stock
                         WHERE tenant_id = :tenantId
                         ORDER BY sku
                         """)
@@ -75,23 +78,58 @@ public class JdbcStockRepository implements StockRepository {
     }
 
     @Override
-    public StockLevel setAvailable(TenantId tenantId, Sku sku, AvailableUnits available) {
+    public Optional<StockLevel> find(TenantId tenantId, Sku sku) {
+        return jdbc.sql("""
+                        SELECT sku, on_hand, reserved, sold_out, updated_at FROM stock
+                        WHERE tenant_id = :tenantId AND sku = :sku
+                        """)
+                .param("tenantId", tenantId.value())
+                .param("sku", sku.value())
+                .query(JdbcStockRepository::map)
+                .optional();
+    }
+
+    /**
+     * The time is read again in DO UPDATE, once the row is locked. The one of excluded is from before the wait, and
+     * could be older than the change that this one waited for.
+     */
+    @Override
+    public Optional<StockLevel> setAvailable(TenantId tenantId, Sku sku, AvailableUnits available,
+                                             OptionalInt expected) {
         return jdbc.sql("""
                         INSERT INTO stock (tenant_id, sku, on_hand, reserved, updated_at)
-                        VALUES (:tenantId, :sku, :available, 0, clock_timestamp())
+                        SELECT :tenantId, :sku, :available, 0, clock_timestamp()
+                        WHERE coalesce(:expected, 0) = 0
+                           OR EXISTS (SELECT 1 FROM stock WHERE tenant_id = :tenantId AND sku = :sku)
                         ON CONFLICT (tenant_id, sku) DO UPDATE
-                        SET on_hand = stock.reserved + excluded.on_hand, updated_at = excluded.updated_at
-                        RETURNING sku, on_hand, reserved, updated_at
+                        SET on_hand = stock.reserved + excluded.on_hand, updated_at = clock_timestamp()
+                        WHERE :expected IS NULL OR stock.on_hand - stock.reserved = :expected
+                        RETURNING sku, on_hand, reserved, sold_out, updated_at
                         """)
                 .param("tenantId", tenantId.value())
                 .param("sku", sku.value())
                 .param("available", available.value())
+                .param("expected", expected.isPresent() ? expected.getAsInt() : null, Types.INTEGER)
                 .query(JdbcStockRepository::map)
-                .single();
+                .optional();
+    }
+
+    @Override
+    public Optional<StockLevel> setSoldOut(TenantId tenantId, Sku sku, boolean soldOut) {
+        return jdbc.sql("""
+                        UPDATE stock SET sold_out = :soldOut, updated_at = clock_timestamp()
+                        WHERE tenant_id = :tenantId AND sku = :sku
+                        RETURNING sku, on_hand, reserved, sold_out, updated_at
+                        """)
+                .param("soldOut", soldOut)
+                .param("tenantId", tenantId.value())
+                .param("sku", sku.value())
+                .query(JdbcStockRepository::map)
+                .optional();
     }
 
     private static StockLevel map(ResultSet rs, int row) throws SQLException {
         return new StockLevel(new Sku(rs.getString("sku")), rs.getInt("on_hand"), rs.getInt("reserved"),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant());
+                rs.getBoolean("sold_out"), rs.getObject("updated_at", OffsetDateTime.class).toInstant());
     }
 }

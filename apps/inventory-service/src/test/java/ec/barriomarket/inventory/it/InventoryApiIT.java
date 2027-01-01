@@ -5,8 +5,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,5 +66,31 @@ class InventoryApiIT extends AbstractIntegrationTest {
                 .containsExactly("Another product 1 0 1", "SKU-NEW 3 0 3");
         assertThat(read(other.tenantId).get("items")).extracting(InventoryApiIT::units)
                 .containsExactly("SKU-NEW 7 0 7");
+    }
+
+    /** The web keeps the newest of two answers by this time, so it cannot go back. */
+    @Test
+    void aChangeThatWaitedIsNewerThanTheOneThatMadeItWait() throws Exception {
+        StockFixture store = new StockFixture(db).with("SKU-A", 10);
+        try (Connection other = POSTGRES.createConnection("")) {
+            other.setAutoCommit(false);
+            touch(other, store.tenantId);
+            CompletableFuture<JsonNode> waiting =
+                    CompletableFuture.supplyAsync(() -> adjust(store.tenantId, "SKU-A", 7));
+            store.awaitWaitingForLock(1);
+            Instant before = touch(other, store.tenantId);
+            other.commit();
+
+            assertThat(Instant.parse(waiting.join().get("updatedAt").asText())).isAfter(before);
+        }
+    }
+
+    private static Instant touch(Connection connection, UUID tenant) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet row = statement.executeQuery("UPDATE inventory.stock SET updated_at = clock_timestamp() "
+                     + "WHERE tenant_id = '" + tenant + "' RETURNING updated_at")) {
+            row.next();
+            return row.getObject(1, OffsetDateTime.class).toInstant();
+        }
     }
 }

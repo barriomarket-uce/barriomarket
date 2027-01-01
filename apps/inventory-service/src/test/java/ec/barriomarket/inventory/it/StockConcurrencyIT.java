@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -108,7 +109,8 @@ class StockConcurrencyIT extends AbstractIntegrationTest {
             int call = i;
             if (i % 10 == 0) {
                 tasks.add(repeating(() -> instance(call / 10).bean(AdjustStockUseCase.class)
-                        .setAvailable(tenant, sku, new AvailableUnits(call % 30), StartPermit.ALWAYS)));
+                        .setAvailable(tenant, sku, new AvailableUnits(call % 30), OptionalInt.empty(),
+                                StartPermit.ALWAYS)));
             } else {
                 tasks.add(() -> {
                     UUID order = UUID.randomUUID();
@@ -127,7 +129,8 @@ class StockConcurrencyIT extends AbstractIntegrationTest {
         }
         store.assertReservedMatchesTheOpenReservations();
         int reserved = store.units("SKU-A").reserved();
-        StockLevel last = first.bean(AdjustStockUseCase.class).setAvailable(tenant, sku, new AvailableUnits(7), StartPermit.ALWAYS);
+        StockLevel last = first.bean(AdjustStockUseCase.class)
+                .setAvailable(tenant, sku, new AvailableUnits(7), OptionalInt.empty(), StartPermit.ALWAYS);
         assertThat(last.available()).isEqualTo(7);
         assertThat(store.units("SKU-A")).isEqualTo(new StockFixture.Units(reserved + 7, reserved));
     }

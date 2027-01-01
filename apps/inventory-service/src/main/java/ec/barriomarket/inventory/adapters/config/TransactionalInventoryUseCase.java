@@ -7,13 +7,16 @@ import ec.barriomarket.inventory.domain.model.StockLevel;
 import ec.barriomarket.inventory.domain.model.TenantId;
 import ec.barriomarket.inventory.ports.in.AdjustStockUseCase;
 import ec.barriomarket.inventory.ports.in.GetInventoryUseCase;
+import ec.barriomarket.inventory.ports.in.MarkSoldOutUseCase;
 import ec.barriomarket.inventory.ports.in.StartPermit;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import java.util.OptionalInt;
 
-/** Each operation is a single statement; the transaction gives it the time limit of the others. */
-public final class TransactionalInventoryUseCase implements GetInventoryUseCase, AdjustStockUseCase {
+/** Each change is a single statement; the transaction gives it the time limit of the others. */
+public final class TransactionalInventoryUseCase
+        implements GetInventoryUseCase, AdjustStockUseCase, MarkSoldOutUseCase {
 
     private final InventoryService delegate;
     private final TransactionTemplate transaction;
@@ -29,7 +32,13 @@ public final class TransactionalInventoryUseCase implements GetInventoryUseCase,
     }
 
     @Override
-    public StockLevel setAvailable(TenantId tenantId, Sku sku, AvailableUnits available, StartPermit permit) {
-        return transaction.execute(status -> delegate.setAvailable(tenantId, sku, available, permit));
+    public StockLevel setAvailable(TenantId tenantId, Sku sku, AvailableUnits available, OptionalInt expected,
+                                   StartPermit permit) {
+        return transaction.execute(status -> delegate.setAvailable(tenantId, sku, available, expected, permit));
+    }
+
+    @Override
+    public StockLevel setSoldOut(TenantId tenantId, Sku sku, boolean soldOut, StartPermit permit) {
+        return transaction.execute(status -> delegate.setSoldOut(tenantId, sku, soldOut, permit));
     }
 }

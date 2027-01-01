@@ -58,6 +58,9 @@ class TimeLimitsIT extends AbstractIntegrationTest {
         StockFixture other = new StockFixture(JdbcClient.create(service.bean(DataSource.class))).with("SKU-A", 10);
         assertThat(get(service, other).status()).isEqualTo(200);
         assertThat(put(service, other, 5, "corr-prepare").status()).isEqualTo(200);
+        assertThat(mark(service, other).status()).isEqualTo(200);
+        assertThat(unmark(service, other).status()).isEqualTo(200);
+        assertThat(availability(service, other).status()).isEqualTo(200);
         assertThat(service.reserve(UUID.randomUUID(), other.tenantId, LINES).getResult())
                 .isEqualTo(ReserveResult.RESERVE_RESULT_RESERVED);
     }
@@ -191,6 +194,9 @@ class TimeLimitsIT extends AbstractIntegrationTest {
         StockFixture store = new StockFixture(db).with("SKU-A", 10);
         try (Connection lock = lockStock(store)) {
             assertUnavailableInTime(put(first, store, 1, "corr-locked"));
+            assertUnavailableInTime(mark(first, store));
+            // Reading never waits for a change
+            assertThat(availability(first, store).status()).isEqualTo(200);
             lock.rollback();
         }
     }
@@ -218,6 +224,8 @@ class TimeLimitsIT extends AbstractIntegrationTest {
         try {
             assertUnavailableInTime(get(first, store));
             assertUnavailableInTime(put(first, store, 1, "corr-frozen"));
+            assertUnavailableInTime(mark(first, store));
+            assertUnavailableInTime(availability(first, store));
         } finally {
             docker.unpauseContainerCmd(POSTGRES.getContainerId()).exec();
         }
@@ -273,12 +281,25 @@ class TimeLimitsIT extends AbstractIntegrationTest {
                 correlationId);
     }
 
+    private static Answer mark(Instance service, StockFixture store) {
+        return send(service, HttpMethod.PUT, "/api/v1/inventory/SKU-A/sold-out", store, "{\"soldOut\": true}", "corr-mark");
+    }
+
+    private static Answer unmark(Instance service, StockFixture store) {
+        return send(service, HttpMethod.PUT, "/api/v1/inventory/SKU-A/sold-out", store, "{\"soldOut\": false}", "corr-mark");
+    }
+
+    private static Answer availability(Instance service, StockFixture store) {
+        return send(service, HttpMethod.GET, "/api/v1/inventory/stores/" + store.tenantId + "/availability", store, "",
+                "corr-availability");
+    }
+
     private static Answer send(Instance service, HttpMethod method, String path, StockFixture store, String body,
                                String correlationId) {
         RestClient client = RestClient.create("http://localhost:" + service.httpPort());
         long start = System.nanoTime();
         return client.method(method).uri(path).contentType(MediaType.APPLICATION_JSON)
-                .header("X-Tenant-Id", store.tenantId.toString()).header("X-User-Groups", "TENANT_OWNER")
+                .header("X-Tenant-Id", store.tenantId.toString()).header("X-User-Groups", "TENANT_OWNER,CUSTOMER")
                 .header("X-Correlation-Id", correlationId).body(body)
                 .exchange((request, response) -> new Answer(response.getStatusCode().value(),
                         new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8),

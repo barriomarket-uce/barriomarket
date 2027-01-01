@@ -85,7 +85,7 @@ public class BeanConfiguration {
                 new ExpireReservationService(reservations, stock, publisher, clock), useCaseTransaction);
     }
 
-    /** Reads and adjustments: the two use cases of the merchant. */
+    /** Reads, adjustments and marks: the use cases of the merchant. */
     @Bean
     TransactionalInventoryUseCase inventoryUseCase(StockRepository stock, TransactionTemplate useCaseTransaction) {
         return new TransactionalInventoryUseCase(new InventoryService(stock), useCaseTransaction);
