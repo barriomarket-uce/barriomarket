@@ -27,7 +27,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 |---|---|---|
 | Rama | `qa` | `main` (ver Flujo temporal de releases mientras esté vigente) |
 | Comando | `scripts/academy/up.sh --profile integration` | `scripts/academy/up.sh --profile full` |
-| Nodos EKS | 3 × t3.medium, subredes públicas, sin NAT ni NLB (acceso por `kubectl port-forward`) | 3–4 × t3.medium, subredes privadas, 1 NAT, NLB público delante de Kong |
+| Nodos EKS | 3 × t3.medium, subredes públicas, sin NAT ni NLB (acceso por `kubectl port-forward`) | 6 × t3.medium (7 con el autoscaler), subredes privadas, 1 NAT, NLB público delante de Kong |
 | Servicios | Subconjunto del hito | Los 13 servicios |
 
 - Ambos entornos son **efímeros**: `up.sh` → validar → grabar evidencia → `down.sh`. Nunca dejar el clúster encendido.
@@ -41,6 +41,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - No se pueden crear roles, usuarios, políticas IAM ni proveedores OIDC. Clúster, nodos y pods usan `LabRole` (`data "aws_iam_role" "lab" { name = "LabRole" }`). Sin IRSA ni Pod Identity (ADR-013).
 - Secretos como Kubernetes Secrets. No usar Secrets Manager.
 - Instancias hasta tamaño medium (t3.medium / t4g.medium). Managed Node Group, sin Karpenter.
+- Máximo de 9 instancias EC2 y 32 vCPU a la vez por región; AWS termina las que sobran. `scripts/academy/capacity.mjs` comprueba en CI que lo desplegado cabe (ADR-013).
 - Sin Transit Gateway, MSK, ElastiCache, Amazon MQ ni OpenSearch. Sustitutos in-cluster: Kafka (Strimzi, KRaft), RabbitMQ (Cluster Operator), Mosquitto, Redis (imagen oficial), Apicurio Registry.
 - No usar charts ni imágenes de Bitnami.
 - Datos: 1 RDS PostgreSQL 16 `db.t4g.micro` con 11 esquemas aislados por rol (`infra/sql/bm-schemas.sql`), uno por cada servicio con base relacional, + DynamoDB + Redis.
