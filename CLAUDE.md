@@ -9,7 +9,6 @@ Proyecto final de Programación Distribuida (UCE). Plataforma multi-tenant de de
   - Faltan: `notification-service`, `reporting-service`, `ai-vision-service` y n8n (Sprint 5).
 - **Fuera del alcance:** `billing-sri-acl` y la facturación SRI, `merchant-ops-service`, `bff-graphql`, disputas e incidencias. No se construyen ni se proponen, aunque otro documento, el diseño o un script los nombre.
 - **Si dos documentos se contradicen,** vale el primero de esta lista: CLAUDE.md, el ADR más reciente, el plan del sprint activo, `docs/requirements.md` y, al final, `docs/architecture-proposal.md` y `docs/ux/propuesta`.
-- **Restos:** los nombres de lo retirado que quedan en scripts, SQL, Terraform y eslint, y el tópico `billing-events`, los quita BM-64. No son trabajo pendiente de construir.
 
 ## Fuentes de verdad (leer antes de decidir, no pedir que se repitan)
 
@@ -44,7 +43,7 @@ No existe otro entorno en la nube. Todo lo que se construye debe funcionar dentr
 - Instancias hasta tamaño medium (t3.medium / t4g.medium). Managed Node Group, sin Karpenter.
 - Sin Transit Gateway, MSK, ElastiCache, Amazon MQ ni OpenSearch. Sustitutos in-cluster: Kafka (Strimzi, KRaft), RabbitMQ (Cluster Operator), Mosquitto, Redis (imagen oficial), Apicurio Registry.
 - No usar charts ni imágenes de Bitnami.
-- Datos: 1 RDS PostgreSQL 16 `db.t4g.micro` con 13 esquemas aislados por rol (`infra/sql/bm-schemas.sql`; 11 cuando BM-64 retire `billing` y `merchant`) + DynamoDB + Redis.
+- Datos: 1 RDS PostgreSQL 16 `db.t4g.micro` con 11 esquemas aislados por rol (`infra/sql/bm-schemas.sql`), uno por cada servicio con base relacional, + DynamoDB + Redis.
 
 ## Arquitectura obligatoria
 
