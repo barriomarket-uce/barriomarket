@@ -56,6 +56,7 @@ public final class AvroEventMapper implements OutboxPayloadCodec {
                     .setTotal(e.total().toPlainString())
                     .setPickupLat(e.pickup().lat()).setPickupLon(e.pickup().lon())
                     .setDropoffLat(e.dropoff().lat()).setDropoffLon(e.dropoff().lon())
+                    .setPaymentDueAt(e.paymentDueAt())
                     .build();
             case OrderPaid e -> ec.barriomarket.order.events.v1.OrderPaid.newBuilder()
                     .setEventId(eventId).setOrderId(orderId).setTenantId(e.tenantId())

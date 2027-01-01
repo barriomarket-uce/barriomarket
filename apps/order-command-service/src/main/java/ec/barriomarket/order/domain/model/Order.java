@@ -97,7 +97,7 @@ public final class Order {
                 pickup, deliveryAddress, OrderStatus.CREATED, null, null, null, paymentDueAt, now, now, 0L));
         order.pendingEvents.add(new OrderCreated(UUID.randomUUID(), id, order.tenantId, 0L, now,
                 order.customerId, order.lines, deliveryFee, discount, total, pickup,
-                deliveryAddress.location()));
+                deliveryAddress.location(), paymentDueAt));
         return order;
     }
 

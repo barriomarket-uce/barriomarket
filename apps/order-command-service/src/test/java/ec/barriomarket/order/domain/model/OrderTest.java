@@ -54,6 +54,7 @@ class OrderTest {
             assertThat(e.total()).isEqualTo(Money.of("11.00"));
             assertThat(e.lines()).hasSize(2);
             assertThat(e.dropoff()).isEqualTo(ADDRESS.location());
+            assertThat(e.paymentDueAt()).isEqualTo(PAYMENT_DUE);
         });
         assertThat(order.pullEvents()).isEmpty();
     }

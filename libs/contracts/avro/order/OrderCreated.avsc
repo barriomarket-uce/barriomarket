@@ -27,6 +27,8 @@
     {"name": "pickupLat", "type": "double"},
     {"name": "pickupLon", "type": "double"},
     {"name": "dropoffLat", "type": "double"},
-    {"name": "dropoffLon", "type": "double"}
+    {"name": "dropoffLon", "type": "double"},
+    {"name": "paymentDueAt", "type": ["null", {"type": "long", "logicalType": "timestamp-millis"}], "default": null,
+      "doc": "Until when the order can be paid: then it is cancelled. Null in the events from before BM-63"}
   ]
 }
