@@ -30,7 +30,7 @@ export const TEST_STORES: (Store & { skus: string[] })[] = testStores.map(({ slu
   return { slug, tenantId, location, sku: skus[0] ?? '', skus };
 });
 
-function testStore(slug: string): Store {
+function testStore(slug: string): (typeof TEST_STORES)[number] {
   const store = TEST_STORES.find((candidate) => candidate.slug === slug);
   if (!store) throw new Error(`test-stores.json has no ${slug}`);
   return store;
@@ -44,3 +44,5 @@ export const TRACKING_STORE = testStore('e2e-tracking');
 export const STORE_WITHOUT_COURIERS = testStore('e2e-no-couriers');
 /** Without a timetable: closed at any time */
 export const CLOSED_STORE = testStore('e2e-closed');
+/** Its owner changes the stock by hand, so nothing else buys there */
+export const STOCK_STORE = testStore('e2e-stock');

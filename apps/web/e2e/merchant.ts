@@ -7,7 +7,7 @@ import { expect, signIn } from './fixtures';
 export const LONELY_OWNER = 'owner-e2e-no-couriers';
 export const LONELY_STAFF = 'staff-e2e-no-couriers';
 
-type StoreUser = ReturnType<typeof ownerOf> | 'demo-staff' | typeof LONELY_STAFF;
+type StoreUser = ReturnType<typeof ownerOf> | 'demo-staff' | 'staff-e2e-stock' | typeof LONELY_STAFF;
 type Column = 'Nuevos' | 'Preparando' | 'Listos';
 
 export const shortNumber = (id: string) => `#${id.slice(0, 8)}`;

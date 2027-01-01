@@ -84,7 +84,7 @@ describe('test stores', () => {
     expect(testStoresFile({})).toBeUndefined();
     expect(testStoresFile({ TEST_STORES_FILE: ' ' })).toBeUndefined();
     expect(testStoresFile({ TEST_STORES_FILE: file })).toBe(file);
-    expect(tests.map(({ slug }) => slug)).toEqual(['e2e-reuse', 'e2e-tracking', 'e2e-no-couriers', 'e2e-closed']);
+    expect(tests.map(({ slug }) => slug)).toEqual(['e2e-reuse', 'e2e-tracking', 'e2e-no-couriers', 'e2e-closed', 'e2e-stock']);
     expect(all.slice(0, SEED_STORES.length)).toEqual(stores);
   });
 

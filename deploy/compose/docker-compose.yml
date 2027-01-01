@@ -5,7 +5,7 @@
 #   docker compose --profile infra --profile apps --profile web up -d --build --wait   # web on http://localhost:8088
 #   docker compose --profile infra --profile apps --profile web down -v
 #
-# Ports on the host: 5432 PostGIS, 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
+# Ports on the host: 5432 PostGIS (POSTGRES_PORT changes it), 29092 Kafka, 8085 Apicurio, 6379 Redis, 1883 Mosquitto,
 # 8000 DynamoDB Local, 8081 order-command-service, 8082 fleet-dispatch-engine, 8083 auth-tenant-service,
 # 8084 order-query-service, 8086 tracking-service, 8087 catalog-service (9091 gRPC), 8088 Kong (web profile: web
 # app, API and sign-in), 8089 inventory-service (9092 gRPC), 8090 payment-service, 1338
@@ -23,7 +23,7 @@ services:
       POSTGRES_DB: barriomarket
       POSTGRES_USER: bm_admin
       POSTGRES_PASSWORD: bm-local-admin
-    ports: ["5432:5432"]
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../../infra/sql/bm-schemas.sql:/schemas/bm-schemas.sql:ro

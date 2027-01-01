@@ -20,6 +20,8 @@ const STORES = {
   'e2e-tracking': { sku: 'SKU-E2E-TRACKING-PAN', owner: 'owner-e2e-tracking' },
   /** Far from every simulated courier */
   'e2e-no-couriers': { sku: 'SKU-E2E-NO-COURIERS-PAN', owner: 'owner-e2e-no-couriers' },
+  /** Its units change by hand. Each size of the screen has its own product there (products.spec.ts) */
+  'e2e-stock': { sku: 'SKU-E2E-STOCK-PAN', owner: 'owner-e2e-stock' },
 } as const;
 type StoreSlug = keyof typeof STORES;
 
@@ -151,7 +153,7 @@ export async function advance(orderId: string, ...steps: ('pay' | 'accept' | 're
 }
 
 /** An order of the customer of the token, delivered that far from the store. */
-export async function placeIn(token: string, slug: StoreSlug, offset: Place): Promise<string> {
+export async function placeIn(token: string, slug: StoreSlug, offset: Place, sku: string = STORES[slug].sku): Promise<string> {
   const store = await fetch(`${SERVER}/api/v1/stores/${slug}`, { headers: { Authorization: `Bearer ${token}` } });
   expect(store.status, `${slug}: is docker-compose.e2e.yml running?`).toBe(200);
   const { tenantId, location } = (await store.json()) as { tenantId: string; location: Place };
@@ -160,7 +162,7 @@ export async function placeIn(token: string, slug: StoreSlug, offset: Place): Pr
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
     body: JSON.stringify({
       tenantId,
-      lines: [{ productId: STORES[slug].sku, quantity: 2 }],
+      lines: [{ productId: sku, quantity: 2 }],
       deliveryAddress: { street: 'E2E', lat: location.lat + offset.lat, lon: location.lon + offset.lon },
     }),
   });
