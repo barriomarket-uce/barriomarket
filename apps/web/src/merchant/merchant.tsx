@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/api-client';
+import { InventoryApi } from '../inventory/inventory-api';
 import type { Order } from '../orders/order';
 import type { StoreAction } from '../orders/order-status';
 import { OrdersApi } from '../orders/orders-api';
@@ -20,7 +21,9 @@ import { OrderBoard } from './order-board';
 import { OrderPanel } from './order-panel';
 import { openOrderOf, withQuery } from './paths';
 import { ReasonDialog } from './reason-dialog';
+import { StockMarks } from './stock-marks';
 import { isWorking, StoreActions } from './store-actions';
+import { StoreStock } from './store-stock';
 import { useAlertInTitle } from './use-alert-in-title';
 
 /** The last order that was read alone, for every list that shows it. */
@@ -51,6 +54,7 @@ function createServices(client: ApiClient) {
     cancel: (id, reason) => api.cancel(id, reason),
   };
   const chime = new Chime(window.localStorage);
+  const stock = new StoreStock(new InventoryApi(client));
   return {
     api,
     catalog: new Catalog(new CatalogApi(client)),
@@ -59,6 +63,8 @@ function createServices(client: ApiClient) {
     chime,
     board: new OrderBoard((filter, signal) => api.list(filter, signal)),
     alert: new NewOrderAlert(chime.play),
+    stock,
+    marks: new StockMarks(stock),
     actions: new StoreActions(
       (action, id, reason) => send[action](id, reason),
       (id) => read(id, AbortSignal.timeout(READ_TIMEOUT_MS)).catch(() => undefined),

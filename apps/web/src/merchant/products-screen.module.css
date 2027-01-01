@@ -1,0 +1,97 @@
+.search {
+  max-width: 420px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.heading {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.products {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 14px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: var(--radius-button);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-1);
+}
+
+.photo {
+  display: flex;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-weight: 700;
+}
+
+.price {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.ok,
+.off {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.off {
+  color: var(--feedback-danger);
+}
+
+.controls {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* Without the button of the owner, the switch stays on its side */
+.controls > :only-child {
+  margin-left: auto;
+}
+
+.change {
+  grid-column: 1 / -1;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (min-width: 1024px) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .controls {
+    grid-column: auto;
+  }
+}

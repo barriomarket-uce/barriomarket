@@ -45,3 +45,10 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+/* It is about all of them, not one more product */
+.marking {
+  border-top: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 14px;
+}

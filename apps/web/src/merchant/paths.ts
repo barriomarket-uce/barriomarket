@@ -1,6 +1,7 @@
 import { parseOrderId } from '../orders/order';
 
 export const BOARD_PATH = '/comercio';
+export const PRODUCTS_PATH = '/comercio/productos';
 export const HISTORY_PATH = '/comercio/historial';
 
 type Query = Pick<URLSearchParams, 'get'>;

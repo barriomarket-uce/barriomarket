@@ -9,7 +9,7 @@ import { Icon } from '../ui/icon';
 import Link from '../ui/link';
 import { storeBrand, StoreLogo, StoreName } from '../ui/store-brand';
 import { useMerchant } from './merchant';
-import { BOARD_PATH, HISTORY_PATH } from './paths';
+import { BOARD_PATH, HISTORY_PATH, PRODUCTS_PATH } from './paths';
 import styles from './shell.module.css';
 
 /** Only what exists: a side bar on a computer; on a phone, the store at the top and the routes at the bottom. */
@@ -19,7 +19,8 @@ export function MerchantShell({ children }: { children: ReactNode }) {
   const { user, waiting, catalog } = useMerchant();
   // Its name does not change during the day: once is enough
   const store = useStoreLookup(catalog, Infinity)(user.tenantId);
-  const inHistory = pathname.startsWith(HISTORY_PATH);
+  const here = [PRODUCTS_PATH, HISTORY_PATH].find((path) => pathname.startsWith(path)) ?? BOARD_PATH;
+  const currentIf = (path: string) => (path === here ? 'page' : undefined);
   return (
     <div className={`${storeBrand} ${styles.shell}`}>
       <header className={styles.side}>
@@ -37,7 +38,7 @@ export function MerchantShell({ children }: { children: ReactNode }) {
           <span className={styles.small}>{user.roles.map((role) => ROLE_NAMES[role]).join(', ')}</span>
         </p>
         <nav className={styles.navigation} aria-label="Principal">
-          <Link href={BOARD_PATH} className={styles.item} aria-current={inHistory ? undefined : 'page'}>
+          <Link href={BOARD_PATH} className={styles.item} aria-current={currentIf(BOARD_PATH)}>
             <Icon name="list" size={20} />
             Pedidos
             {waiting.length > 0 && (
@@ -47,7 +48,11 @@ export function MerchantShell({ children }: { children: ReactNode }) {
               </span>
             )}
           </Link>
-          <Link href={HISTORY_PATH} className={styles.item} aria-current={inHistory ? 'page' : undefined}>
+          <Link href={PRODUCTS_PATH} className={styles.item} aria-current={currentIf(PRODUCTS_PATH)}>
+            <Icon name="store" size={20} />
+            Productos
+          </Link>
+          <Link href={HISTORY_PATH} className={styles.item} aria-current={currentIf(HISTORY_PATH)}>
             <Icon name="clock" size={20} />
             Historial
           </Link>
