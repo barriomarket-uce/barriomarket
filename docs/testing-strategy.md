@@ -131,12 +131,18 @@ Cada caso sigue sus pedidos por `orderId` y los consumidores leen desde el offse
 
 - **Mapa en vivo (BM-48, `tracking.spec.ts`):** con pedido, tickets y WebSocket simulados: el repartidor se mueve y la pantalla pasa sola a "Entregado"; un corte muestra "Actualizando…", pide otro ticket y solo una posición nueva lo quita; sin imágenes del mapa el seguimiento continúa; antes de IN_TRANSIT no se pide ticket; recargar conserva el recorrido; en camino no existe "Cancelar"; axe en claro y oscuro.
 - **Entrega real (BM-48, `live.spec.ts`):** pedido, asignación, MQTT, WebSocket y recorrido de verdad por Kong. Usa la zona de seguimiento de la E2E de servicios, que tiene un solo repartidor: por eso es una sola prueba, en un solo tamaño y después de esa suite. Tarda unos 24 s.
+- **Pago (BM-63, `payment.spec.ts`):**
+  - Compra completa pagando en la pantalla, tarjeta rechazada y después aprobada, cancelación con el reembolso visible, y pago solo con teclado.
+  - Un solo cobro, en un solo tamaño: tarjeta que cobra sin responder, respuesta perdida, solicitud que no llega, dos pestañas con doble clic, y sesión que se renueva o termina.
+  - El número, el vencimiento y el CVC se buscan en el almacenamiento, la dirección, el historial, los atributos, la consola y las demás solicitudes.
+  - Un número que no es de prueba se borra al pegarlo, también con espacios o guiones, y no se envía.
+  - El pago vencido con un cobro en curso está en las unitarias (`src/customer/payment.test.tsx`), porque necesita el plazo corto de la fase de vencimiento.
 - **OpenStreetMap:** ninguna prueba lo llama. Los fixtures responden las imágenes y, además, Chromium no puede resolver ese dominio.
 - **Roles:** el cliente ve `/cliente` y recibe "Acceso denegado" en `/comercio`; dueño y personal, al revés; el repartidor solo ve la explicación.
 - **Sesión:** recargar la mantiene, salir la termina y revoca el refresh token, y tras el login se vuelve a la ruta pedida solo si es interna y del rol.
 - **Origen sin HTTPS:** login desde `http://barriomarket.test` con `isSecureContext` en `false`, como con el NLB.
 - **Gateway:** `GET /api/v1/orders` da 200 con el token y 401 sin él; las rutas de API desconocidas dan 404 en JSON. Desde los orígenes de desarrollo (`localhost:3000` y `localhost:5173`) el CORS sigue funcionando con las cabeceras de seguridad, y sin CORS el navegador bloquea la respuesta (BM-50).
-- **Accesibilidad:** axe sin problemas graves ni críticos en las pantallas SHR, en claro y oscuro, y login solo con teclado.
+- **Accesibilidad:** axe sin problemas graves ni críticos en las pantallas, también las del pago, en claro y oscuro; login y pago solo con teclado.
 
 ## 5. Carga (release gate)
 

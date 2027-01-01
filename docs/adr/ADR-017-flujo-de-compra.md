@@ -241,10 +241,10 @@
 - Con una tarjeta que no responde, el pago queda en proceso unos 10 s.
 - No hay tope de intentos rechazados por pedido.
 
-**Para BM-63**
+**Para quien cobra desde una pantalla** (la web lo hace desde [BM-63](#implementación-bm-63-pago-en-la-web))
 
 - **Justo después de crear el pedido, un 404 se reintenta unos segundos.** Su evento tarda unos 0,5 s en llegar (medido en Compose: p95 de 0,57 s en 50 pedidos).
-- La pantalla necesita un estado "en proceso": con un 202 se consulta el `GET` hasta que cambie.
+- Con un 202 se consulta el `GET` hasta que cambie.
 - La API nunca devuelve los cuatro últimos dígitos, que el diseño muestra.
 - La respuesta llega en menos de 10 s, y la web espera 15.
 
@@ -373,12 +373,8 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 - **Sin `inventory-service` no se crean pedidos.** No entra en el readiness de `order-command-service`: aceptar, rechazar y cancelar siguen funcionando.
 - **Los pagos de una tienda van uno por uno,** porque comparten partición. Un pago que espera a inventario frena a los siguientes.
 
-### Para BM-63
+### Para la segunda PR de BM-63
 
-- Leer también lo que dejó anotado [BM-61](#implementación-bm-61) sobre la pantalla de pago.
-- Tras un 201 de `/payments`, el pedido tarda un momento en estar en PAID. La pantalla de espera ya lo consulta.
-- Un pedido vencido queda `CANCELLED` con el motivo `PAYMENT_EXPIRED`, y su pago responde 409 `ORDER_NOT_PAYABLE`. La web ya traduce los dos motivos de la plataforma.
-- La API de pedidos no publica el plazo. Para una cuenta atrás hay que agregarlo a la lectura.
 - El checkout ya explica la falta de stock al confirmar. Falta mostrarlo antes, en el menú.
 
 ### Para BM-65
@@ -417,6 +413,71 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 - **Reservar el stock al pagar:** descartada. Dos clientes podrían pagar la última unidad, y habría que reembolsar a uno.
 - **Pasarela de pago real:** descartada. Exige una cuenta comercial y no aporta a los requisitos; el puerto permite agregarla después.
 - **Pago en efectivo:** descartado por ahora. Un pedido se acepta solo si ya está pagado, y el efectivo se cobra al entregar. Se retoma si hay tiempo.
+
+## Implementación (BM-63, pago en la web)
+
+El cliente paga en `/cliente/pago?id=…`, adonde llega al crear el pedido o desde el pedido sin pagar. Un solo cobro lo sigue asegurando el servidor ([BM-61](#implementación-bm-61)); la web solo evita confundir.
+
+**Un clic, una solicitud.** El `POST` sale una vez. No lo repite el cliente HTTP tras un 401, ni la sesión que se renueva, ni la red que vuelve. Antes de enviarlo, la web lee el último intento:
+
+- si otra pestaña ya pagó o está pagando, muestra eso y no envía nada;
+- si no, guarda su `paymentId`, para no confundir un rechazo anterior con el resultado nuevo.
+
+**Sin respuesta.** Con la red caída, el plazo agotado o un 5xx sin `code`, nadie sabe si se cobró. La web no ofrece pagar: consulta cada 2 s. Si a los 10 s de la primera consulta que funcionó no hay un intento nuevo, no hubo cobro y vuelve el formulario.
+
+**Qué va primero.** Lo que pasó con el cobro, siempre. Ni la cuenta en cero ni el pedido cancelado tapan un pago en proceso o sin respuesta. Si se cobró y el pedido venció, la pantalla dice que se devuelve completo.
+
+**Plazo para pagar**
+
+- `OrderCreated` lleva `paymentDueAt`, opcional. La lectura del pedido da `paymentDueAt` y `paymentTimeLeftSeconds`, lo que falta según el servidor al responder.
+- La web cuenta desde que llega la respuesta con un reloj que solo avanza, así que la hora del teléfono no importa.
+- En cero no decide nada: lee el pedido cada 2 s. Si a los 30 s sigue en CREATED, vuelve a ofrecer el pago y decide el servidor.
+- Un evento o un pedido anterior no tiene plazo: se muestra sin cuenta.
+
+**Filas del outbox escritas por la versión anterior.** El decodificador JSON de Avro no aplica los valores por defecto. Una fila pendiente sin el campo nuevo habría detenido el relay, que publica en orden. Ahora el códec la lee con un esquema sin los campos que le faltan, y la resolución de Avro pone su valor por defecto. Vale para los campos del evento, no para los de un registro anidado.
+
+**En una actualización en marcha,** con réplicas de las dos versiones sobre el mismo outbox:
+
+| Fila | La lee la réplica | Qué pasa |
+|---|---|---|
+| Antigua | Nueva | Se publica sin plazo |
+| Nueva | Antigua | Se publica, pero **se pierde el plazo**: su esquema no lo conoce y lo ignora. El pedido se paga y vence igual; su pantalla no muestra la cuenta |
+| Antigua, con un campo nuevo sin valor por defecto | Nueva | Falla, y no debe pasar: un campo nuevo siempre lleva valor por defecto |
+
+QA y PROD se crean de cero en cada ciclo, así que hoy no ocurre.
+
+**Datos de la tarjeta en el navegador**
+
+- La web solo los tiene en los campos, que React no controla, y en el cuerpo de la solicitud. No los pasa a estado, atributos, almacenamiento, dirección, errores ni consola.
+- Se borran con cada respuesta, al salir y cuando el navegador guarda la página. Excepción: si el cobro no se intentó (503, 429 o sin conexión antes de enviarlo), quedan para reintentar.
+- Un número que no es de prueba no se envía y se borra al momento, también pegado con espacios o guiones.
+- Los campos no tienen `name`, llevan `autocomplete="off"` y no están en un `<form>`.
+- El mes y el año se eligen en listas. Un vencimiento pasado se avisa antes de enviar, con la hora del equipo; el servicio decide con la suya. La API sigue recibiendo `MM/YY`.
+
+**Lo que el navegador recuerda por su cuenta.** Medido el 2026-12-31 con perfiles nuevos, sin cuenta ni sincronización, en un contenedor con Debian 12: se pagó con dos tarjetas de prueba y se buscaron esos valores en el perfil.
+
+| | Edge 159.0.4402.72 | Chrome 159.0.8154.112 |
+|---|---|---|
+| Número | No | No |
+| CVC | No | No |
+| Mes y año, en listas | **Sí**, en su historial de formularios | No |
+| Control: campo de texto con `autocomplete="off"` | **Sí** | No |
+| Control: campo normal de un formulario | Sí | Sí |
+
+- El vencimiento era antes un campo de texto, y Edge 159.0.4402.78 en Windows 11 también lo recordó. Las listas no lo evitan.
+- Se acepta como límite: el vencimiento no identifica una tarjeta, y solo valen las de prueba. Si algún día se aceptan tarjetas reales, hay que resolverlo antes.
+- No se midieron Windows con Chrome, los teléfonos, Firefox ni Safari, ni otras versiones.
+
+**Límites conocidos**
+
+- Chromium puede repetir por su cuenta una solicitud si una conexión reutilizada se cierra antes de responder. La web no lo ve ni lo evita. No hay segundo cobro, porque el servidor admite un solo intento activo.
+- Si la página se recarga justo al enviar, puede mostrar el formulario antes de que el intento exista. Pagar otra vez consulta primero, y el servidor devuelve el mismo pago.
+
+**Descartado**
+
+- **Calcular la cuenta con `paymentDueAt` y la hora del teléfono:** un reloj mal puesto mostraría otro plazo.
+- **Decir "cancelado" al llegar a cero:** el pago pudo entrar en el último segundo.
+- **`Idempotency-Key` en el pago:** el pedido ya identifica lo que se cobra (BM-61).
 
 ## Consecuencias
 
