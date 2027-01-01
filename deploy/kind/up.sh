@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Temporary kind cluster with the chart bm-service, Kong with its Ingress Controller and metrics-server, to try
 # pod-recovery.sh and hpa-load.sh before AWS (README.md). It can run again, also with the other profile.
-#   1. Docker Compose: brokers, stores and token issuer. Its own services stop: they would take events of the
-#      ones of the cluster, because they share the consumer groups.
+#   1. Docker Compose: brokers, stores and token issuer, in a project of their own (env.sh). Their ports are the same as
+#      in the everyday project, so it stops here, without touching anything, while another one uses them.
 #   2. The cluster bm-local, in the network of Compose, with its own kubeconfig (~/.bm-academy/kind).
 #   3. Platform: metrics-server, Mosquitto and Kong, with the versions and values of scripts/academy.
 #   4. The services, from the local images, with the values of AWS Academy. Strapi goes last, with its own chart.
@@ -51,6 +51,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$PROFILE" == "integration" || "$PROFILE" == "full" ]] || fail "Invalid profile '${PROFILE}' (expected integration or full)."
 
+kind_check_project
 KIND="$(kind_command)"
 for cmd in docker kubectl helm node "$KIND"; do
   command -v "$cmd" >/dev/null 2>&1 || fail "'$cmd' is not installed (see deploy/kind/README.md)."
@@ -70,20 +71,30 @@ helmk() { helm --kube-context "$KIND_CONTEXT" "$@"; }
 source "${ROOT}/scripts/academy/lib/pinned.sh"
 
 # --- 1. Docker Compose ---------------------------------------------------------------
-COMPOSE=(docker compose -f deploy/compose/docker-compose.yml --profile infra --profile apps --profile web)
-"${COMPOSE[@]}" stop kong auth-tenant-service "${IMAGES[@]}" >/dev/null 2>&1
+COMPOSE=(kind_compose --profile infra --profile apps --profile web)
+ports="$(kind_compose --profile infra config --format json |
+  node -pe 'Object.values(JSON.parse(fs.readFileSync(0)).services).flatMap((s) => s.ports ?? []).map((p) => p.published).join(" ")')"
+for port in $ports; do
+  while read -r project name; do
+    [[ -z "$project" || "$project" == "$KIND_COMPOSE_PROJECT" ]] ||
+      fail "Port ${port} is used by ${name}, of the project '${project}' of Docker Compose. Stop it first: docker compose -p ${project} stop"
+  done <<<"$(docker ps --filter "publish=${port}" --format '{{or (.Label "com.docker.compose.project") "none"}} {{.Names}}')"
+done
 # With the jobs that create the topics and the table. They end, and --wait takes that as a failure: the loop
 # below checks what must be running.
-docker compose -f deploy/compose/docker-compose.yml --profile infra up -d --wait >/dev/null 2>&1 || true
+kind_compose --profile infra up -d --wait >/dev/null 2>&1 || true
 "${COMPOSE[@]}" up -d --wait token-issuer >/dev/null 2>&1
 for name in postgres kafka apicurio redis dynamodb token-issuer; do
   [[ -n "$("${COMPOSE[@]}" ps -q --status running "$name")" ]] || fail "${name} of Docker Compose is not running."
 done
 NETWORK="$(docker inspect "$("${COMPOSE[@]}" ps -q kafka)" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}')"
-log "Docker Compose ready (network ${NETWORK})."
+log "Docker Compose ready (project ${KIND_COMPOSE_PROJECT}, network ${NETWORK})."
 
 # --- 2. Cluster ----------------------------------------------------------------------
-if ! grep -qx "$KIND_CLUSTER" <<<"$("$KIND" get clusters 2>/dev/null)"; then
+if grep -qx "$KIND_CLUSTER" <<<"$("$KIND" get clusters 2>/dev/null)"; then
+  docker inspect "${KIND_CLUSTER}-worker" --format '{{json .NetworkSettings.Networks}}' | grep -qF "\"${NETWORK}\"" ||
+    fail "The cluster ${KIND_CLUSTER} is in the network of another project. Run bash deploy/kind/down.sh first."
+else
   rm -f "${KIND_HOME}/images"
   KIND_EXPERIMENTAL_DOCKER_NETWORK="$NETWORK" "$KIND" create cluster --config deploy/kind/cluster.yaml \
     --image "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5" \
