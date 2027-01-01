@@ -1,4 +1,4 @@
-import { changeCatalog, creations, goToCheckout, isPhone, NEXT_READ, openStore, orderButton, placeOrder } from './customer';
+import { changeCatalog, creations, goToCheckout, isPhone, leavePayment, NEXT_READ, onPayment, openStore, orderButton, placeOrder } from './customer';
 import { expect, signIn, test } from './fixtures';
 
 const add = 'Agregar Pan de yuca';
@@ -14,14 +14,13 @@ test('a customer buys: store, product, cart, checkout and a pending order', asyn
   await goToCheckout(page);
 
   await expect(page.getByRole('main')).toContainText('Subtotal$5,35Envío$0,90Total$6,25');
-  for (const name of ['Tarjeta', 'Efectivo']) await expect(page.getByRole('radio', { name })).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Pago' })).toContainText('Tarjeta de pruebaPagas en el siguiente paso');
   await page.getByRole('radio', { name: /Oficina/ }).check();
   await page.getByLabel('Referencia (opcional)').fill('Portón verde');
   const requests = creations(page);
   await page.getByRole('button', { name: 'Hacer pedido · $6,25' }).click();
 
-  await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
-  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
+  await leavePayment(page);
   await expect(page.getByText('Pendiente', { exact: true })).toBeVisible();
   await page.getByText('Ver pedido (3 productos)').click();
   await expect(page.getByRole('main')).toContainText('Total$6,25');
@@ -63,7 +62,7 @@ test('without an answer, it warns and keeps the cart, and trying again after a r
   await page.reload();
   await expect(page.getByText(/No pudimos consultar los precios/)).toBeVisible();
   await again.click();
-  await expect(page).toHaveURL(`/cliente/pedido?id=${orderId}`);
+  await expect(page).toHaveURL(`/cliente/pago?id=${orderId}`);
   expect(requests).toHaveLength(2);
   expect(requests[1]?.postData()).toBe(requests[0]?.postData());
   expect(requests[1]?.headers()['idempotency-key']).toBe(requests[0]?.headers()['idempotency-key']);
@@ -92,7 +91,7 @@ test('the rejections of the service keep the cart and explain', async ({ page })
     await page.unroute('**/api/v1/orders');
   }
   await orderButton(page).click();
-  await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
+  await onPayment(page);
 });
 
 test('without the catalog it sends no order, keeps the cart and can try again', async ({ page }) => {
@@ -108,7 +107,7 @@ test('without the catalog it sends no order, keeps the cart and can try again', 
   await page.unroute('**/api/v1/stores/la-espiga/menu');
   await page.getByRole('button', { name: 'Reintentar' }).click();
   await orderButton(page).click();
-  await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
+  await onPayment(page);
   expect(requests).toHaveLength(1);
 });
 
@@ -122,8 +121,7 @@ test('two taps on "Hacer pedido" create one order', async ({ page }) => {
     button.click();
     button.click();
   });
-  await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
-  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
+  await onPayment(page);
   expect(requests).toHaveLength(1);
 });
 
@@ -171,7 +169,7 @@ test('an order is placed from an insecure origin too', async ({ page, baseURL })
   await goToCheckout(page);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
   await orderButton(page).click();
-  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
+  await onPayment(page);
 });
 
 test('an order can be repeated, and it asks before replacing a cart', async ({ page }) => {

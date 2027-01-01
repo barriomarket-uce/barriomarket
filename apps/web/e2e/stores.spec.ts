@@ -1,4 +1,4 @@
-import { advance, changeCatalog, creations, findInOrders, goToCheckout, isOf, NEXT_READ, openStore, orderButton } from './customer';
+import { advance, changeCatalog, creations, findInOrders, goToCheckout, isOf, leavePayment, NEXT_READ, onPayment, openStore, orderButton } from './customer';
 import { expect, signIn, test } from './fixtures';
 
 const CUCHARA_TENANT = 'e9fad6d5-9f32-41c7-8c14-1e9bfb309843';
@@ -24,10 +24,9 @@ test('a customer buys in El Vecino, whose owner takes the order, and sees its na
   await goToCheckout(page);
   await expect(page.getByRole('main')).toContainText('Subtotal$2,10Envío$1,25Total$3,35');
   await page.getByRole('button', { name: 'Hacer pedido · $3,35' }).click();
-  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
+  const id = await leavePayment(page);
   const name = page.getByRole('main').getByText('Minimarket El Vecino');
   await expect(name).toBeVisible();
-  const id = new URL(page.url()).searchParams.get('id') ?? '';
   isOf(id, 'el-vecino');
   await advance(id, 'pay', 'accept');
   await expect(page.getByText('La tienda está preparando tu pedido')).toBeVisible(NEXT_READ);
@@ -127,8 +126,7 @@ test('without the catalog the cart is kept and the orders are there, with a neut
   await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();
   await goToCheckout(page);
   await orderButton(page).click();
-  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
-  const id = new URL(page.url()).searchParams.get('id') ?? '';
+  const id = await onPayment(page);
   await page.goto('/cliente/tienda?tienda=la-espiga');
   await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();
 
@@ -166,7 +164,7 @@ test('a customer buys in La Cuchara while it is open', async ({ page }) => {
   await page.getByRole('button', { name: 'Agregar Almuerzo completo' }).click();
   await goToCheckout(page);
   await page.getByRole('button', { name: 'Hacer pedido · $5,25' }).click();
-  await expect(page).toHaveURL('/cliente/pedido?id=1a2b3c4d-0000-4000-8000-000000000001');
+  await expect(page).toHaveURL('/cliente/pago?id=1a2b3c4d-0000-4000-8000-000000000001');
   expect(requests.map((request) => request.postDataJSON())).toEqual([
     expect.objectContaining({ tenantId: CUCHARA_TENANT, lines: [{ productId: 'SKU-ALMUERZO-COMPLETO', quantity: 1 }] }),
   ]);

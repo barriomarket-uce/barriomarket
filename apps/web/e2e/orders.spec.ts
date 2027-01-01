@@ -1,4 +1,4 @@
-import { advance, cancelButton, findInOrders, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder } from './customer';
+import { advance, cancelButton, findInOrders, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder, unpaid } from './customer';
 import { expect, test } from './fixtures';
 
 test('the store confirms the payment and accepts, and the screen changes by itself', async ({ page }) => {
@@ -63,7 +63,7 @@ test('a reload keeps the order', async ({ page }) => {
   const id = await placeOrder(page);
   await page.reload();
   await expect(page).toHaveURL(`/cliente/pedido?id=${id}`);
-  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
+  await expect(unpaid(page)).toBeVisible(NEXT_READ);
 });
 
 test('an id that is not one, or the order of another customer, is not found', async ({ page }) => {

@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { advance, cancelButton, changeCatalog, goToCheckout, isPhone, NEXT_READ, openStore, orderButton } from './customer';
+import { advance, cancelButton, changeCatalog, goToCheckout, isPhone, leavePayment, NEXT_READ, openStore, orderButton, orderToPay, payButton, writeCard } from './customer';
 import { expect, signIn, test } from './fixtures';
 import { expectSoon, LONELY_OWNER, openBoard, orderIn, panelOf, placeWithoutCouriers, showColumn } from './merchant';
 
+/** The serious problems of the screen, which also has to fit in the width of the window. */
 async function seriousProblems(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'pixels out of the screen').toBeLessThanOrEqual(0);
   const { violations } = await new AxeBuilder({ page }).analyze();
   return violations
     .filter(({ impact }) => impact === 'serious' || impact === 'critical')
@@ -121,7 +123,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Agregar Pan de yuca' }).click();
       await goToCheckout(page);
       await orderButton(page).click();
-      await expect(cancelButton(page)).toBeVisible(NEXT_READ);
+      await leavePayment(page);
       expect(await seriousProblems(page)).toEqual([]);
       await cancelButton(page).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Tarda mucho' }).click();
@@ -133,6 +135,40 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await seriousProblems(page)).toEqual([]);
       await page.getByRole('link', { name: 'Volver' }).click();
       await expect(page.getByRole('region', { name: 'Anteriores' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+    });
+
+    test('payment: empty, with errors, declined, in process, without an answer and closed', async ({ page }) => {
+      const id = await orderToPay(page);
+      await expect(page.getByRole('timer')).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await payButton(page).click();
+      await expect(page.getByRole('main').getByRole('alert')).toHaveCount(3);
+      expect(await seriousProblems(page)).toEqual([]);
+      await writeCard(page, { number: '4000000000000002' });
+      await payButton(page).click();
+      await expect(page.getByText(/^Tu tarjeta fue rechazada/)).toBeVisible(NEXT_READ);
+      expect(await seriousProblems(page)).toEqual([]);
+      // The states that end by themselves are held here
+      await page.route(`**/api/v1/payments/${id}`, (route) => route.fulfill({ json: { paymentId: 'x', code: 'PAYMENT_IN_PROGRESS' } }));
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Estamos confirmando tu pago' })).toBeVisible(NEXT_READ);
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.unroute(`**/api/v1/payments/${id}`);
+      await page.reload();
+      await expect(payButton(page)).toBeVisible(NEXT_READ);
+      await page.route('**/api/v1/payments', (route) => route.abort());
+      await writeCard(page, { number: '4242424242424242' });
+      await payButton(page).click();
+      await expect(page.getByRole('heading', { name: 'No sabemos si se cobró' })).toBeVisible();
+      expect(await seriousProblems(page)).toEqual([]);
+      await page.unroute('**/api/v1/payments');
+      await page.goto(`/cliente/pedido?id=${id}`);
+      await cancelButton(page).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancelar pedido' }).click();
+      await expect(page.getByText('No se cobró nada.')).toBeVisible(NEXT_READ);
+      await page.goto(`/cliente/pago?id=${id}`);
+      await expect(page.getByRole('heading', { name: 'Este pedido se canceló' })).toBeVisible(NEXT_READ);
       expect(await seriousProblems(page)).toEqual([]);
     });
 
