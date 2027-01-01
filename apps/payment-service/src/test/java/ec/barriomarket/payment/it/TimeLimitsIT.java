@@ -1,8 +1,11 @@
 package ec.barriomarket.payment.it;
 
+import ec.barriomarket.payment.adapters.in.rest.RequestDeadline;
 import ec.barriomarket.payment.it.HookedGateway.Step;
 import ec.barriomarket.payment.it.Instance.Answer;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -11,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -104,12 +108,56 @@ class TimeLimitsIT extends AbstractIntegrationTest {
         assertPayable(order);
     }
 
-    /** The same, right after the charge: it is in process and the resolver finds it. */
+    /**
+     * The same, right after the charge: it is in process. The work of the request goes on and may store the result
+     * when the database is back, before or after this test looks. Whoever ends it, there is one charge and one event.
+     */
     @Test
     void withTheDatabaseFrozenAfterTheCharge() {
         TestOrder order = newOrder();
-        first.gateway().on(Step.AFTER_CHARGE,
-                key -> POSTGRES.getDockerClient().pauseContainerCmd(POSTGRES.getContainerId()).exec());
+        payWithTheDatabaseFrozenAfterTheCharge(order, () -> { });
+        assertPayable(order);
+    }
+
+    /** Of the two that can end it, the resolver is first. */
+    @Test
+    void afterTheFrozenDatabaseTheResolverEndsThePayment() {
+        TestOrder order = newOrder();
+        CountDownLatch goOn = new CountDownLatch(1);
+        payWithTheDatabaseFrozenAfterTheCharge(order, () -> await(goOn));
+        assertThat(statuses(order)).containsExactly("PROCESSING");
+
+        resolve(second, order);
+        assertThat(statuses(order)).containsExactly("CAPTURED");
+        goOn.countDown();
+        awaitTheWorkOfTheRequests();
+
+        assertChargedOnce(order);
+    }
+
+    /** And here, the request. */
+    @Test
+    void afterTheFrozenDatabaseTheRequestEndsThePayment() {
+        TestOrder order = newOrder();
+        CountDownLatch goOn = new CountDownLatch(1);
+        payWithTheDatabaseFrozenAfterTheCharge(order, () -> await(goOn));
+        assertThat(statuses(order)).containsExactly("PROCESSING");
+
+        goOn.countDown();
+        awaitTheWorkOfTheRequests();
+        assertThat(statuses(order)).containsExactly("CAPTURED");
+        makeDue(order);
+        assertThat(second.resolveNext()).as("a pending payment").isFalse();
+
+        assertChargedOnce(order);
+    }
+
+    /** @param then what the work of the request does between the charge and storing it */
+    private void payWithTheDatabaseFrozenAfterTheCharge(TestOrder order, Runnable then) {
+        first.gateway().on(Step.AFTER_CHARGE, key -> {
+            POSTGRES.getDockerClient().pauseContainerCmd(POSTGRES.getContainerId()).exec();
+            then.run();
+        });
         Answer answer;
         try {
             answer = first.pay(order, Instance.APPROVED);
@@ -118,10 +166,21 @@ class TimeLimitsIT extends AbstractIntegrationTest {
         }
         assertInTime(answer, "202 PAYMENT_IN_PROGRESS");
         first.gateway().reset();
-        if (statuses(order).equals(List.of("PROCESSING"))) {
-            resolve(second, order);
+    }
+
+    /** What the requests were doing when their answer was sent is over. */
+    private void awaitTheWorkOfTheRequests() {
+        ThreadPoolExecutor workers = (ThreadPoolExecutor) ReflectionTestUtils.getField(
+                first.bean(RequestDeadline.class), "workers");
+        Awaitility.await().until(() -> workers.getActiveCount() == 0);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
-        assertPayable(order);
     }
 
     /** The cut arrives while the attempt is being stored: the gateway is not called later. */
@@ -136,7 +195,7 @@ class TimeLimitsIT extends AbstractIntegrationTest {
             lock.rollback();
         }
         // The work of the request goes on, stores the attempt and finds the gate closed
-        org.awaitility.Awaitility.await().until(() -> statuses(order).equals(List.of("PROCESSING")));
+        Awaitility.await().until(() -> statuses(order).equals(List.of("PROCESSING")));
         ((org.springframework.context.ConfigurableApplicationContext) hurried.context()).close();
         assertThat(called.getCount()).isEqualTo(1);
         assertThat(gatewayRecords(order)).isEmpty();
@@ -154,6 +213,10 @@ class TimeLimitsIT extends AbstractIntegrationTest {
                 second.resolveNext();
             }
         }
+        assertChargedOnce(order);
+    }
+
+    private void assertChargedOnce(TestOrder order) {
         assertThat(statuses(order)).contains("CAPTURED");
         assertThat(gatewayRecords(order).stream().filter("APPROVED"::equals)).hasSize(1);
         assertThat(events(order)).containsExactly("PaymentCaptured");
