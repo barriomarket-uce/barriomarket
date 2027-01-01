@@ -22,6 +22,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 K8S="${ROOT}/infra/k8s/academy"
 VALUES="${ROOT}/infra/helm/values/academy"
+# shellcheck source=scripts/academy/lib/secrets.sh
+source "${ROOT}/scripts/academy/lib/secrets.sh"
 
 # --- Pinned versions (Kubernetes 1.37, Helm 4) ------------------------------------
 METRICS_SERVER_CHART_VERSION="3.14.0"     # metrics-server 0.9.0
@@ -69,22 +71,6 @@ done
 [[ "$PROFILE" == "integration" || "$PROFILE" == "full" ]] ||
   fail "Invalid profile '${PROFILE}' (expected integration or full)."
 [[ "$PROFILE" == "full" ]] && WITH_AUTOSCALER=true
-
-# Reads one key of a Secret (empty when the Secret or the key does not exist).
-secret_value() {
-  local ns="$1" name="$2" key="$3" encoded
-  encoded="$(kubectl -n "$ns" get secret "$name" -o "jsonpath={.data.${key}}" 2>/dev/null || true)"
-  [[ -n "$encoded" ]] && printf '%s' "$encoded" | base64 -d
-  return 0
-}
-
-# Applies a generic Secret built from --from-literal pairs.
-apply_secret() {
-  local ns="$1" name="$2"
-  shift 2
-  kubectl -n "$ns" create secret generic "$name" "$@" --dry-run=client -o yaml |
-    kubectl apply -f - >/dev/null
-}
 
 # --- Preconditions -------------------------------------------------------------
 for cmd in kubectl helm openssl base64 awk; do

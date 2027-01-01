@@ -378,7 +378,7 @@ Prerequisites: JDK 21, Docker Desktop, Node 22 (`npm ci` at the repository root)
 PowerShell, from the repository root:
 
 ```powershell
-# Infrastructure: PostGIS 16 with the 13 schemas, Kafka 4.3 + topics, Apicurio, Redis
+# Infrastructure: PostGIS 16 with the 11 schemas, Kafka 4.3 + topics, Apicurio, Redis
 docker compose -f deploy/compose/docker-compose.yml --profile infra up -d
 
 # Option 1: the service in Docker (host port 8081)

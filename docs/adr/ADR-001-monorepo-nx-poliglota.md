@@ -7,7 +7,7 @@
 
 ## Contexto
 
-> **Alcance (2026-12-28):** son 13 servicios, no 16 ([ADR-016](ADR-016-recorte-13-servicios.md)). Los scopes `billing` y `merchant` quedan en `eslint.config.mjs` hasta BM-64.
+> **Alcance (2026-12-28):** son 13 servicios, no 16 ([ADR-016](ADR-016-recorte-13-servicios.md)). Los scopes `billing` y `merchant` quedan en `eslint.config.mjs` hasta BM-64. Hecho en BM-64 (2027-01-01).
 
 BarrioMarket se compone de 16 microservicios escritos en cuatro runtimes (Java 21, Go 1.23, Node 22 + TypeScript y Python 3.12) más clientes web, móviles y de escritorio. Los servicios comparten contratos (`.proto`, Avro, GraphQL y JSON Schemas de MQTT) y deben compilarse, probarse y empaquetarse en un único pipeline de GitHub Actions. Los ciclos en AWS Academy son efímeros y con tope de gasto, por lo que cada imagen publicada en ECR debe corresponder a un commit verificado de forma hermética (propuesta §9.1–9.2).
 

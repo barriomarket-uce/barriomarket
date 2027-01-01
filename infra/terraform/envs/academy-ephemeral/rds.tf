@@ -1,4 +1,4 @@
-# Single RDS instance with 13 role-isolated schemas (infra/sql/bm-schemas.sql), ADR-013.
+# Single RDS instance with 11 role-isolated schemas (infra/sql/bm-schemas.sql), ADR-013.
 
 resource "random_password" "db_admin" {
   length  = 24

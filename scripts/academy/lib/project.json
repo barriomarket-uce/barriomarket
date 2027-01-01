@@ -1,0 +1,24 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "academy-scripts",
+  "projectType": "library",
+  "sourceRoot": "scripts/academy/lib",
+  "tags": ["scope:shared", "type:lib", "lang:ts"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "default",
+        "{workspaceRoot}/scripts/academy/*.sh",
+        "{workspaceRoot}/infra/sql/bm-schemas.sql",
+        "{workspaceRoot}/infra/helm/values/academy/**/*",
+        "{workspaceRoot}/infra/helm/bm-service/Chart.yaml"
+      ],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "node --test scripts/academy/lib/passwords.test.mjs"
+      }
+    }
+  }
+}

@@ -39,7 +39,8 @@ Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, 
 - **Edición del catálogo:** en el panel de Strapi, que no se publica en Internet.
 - **Web del comercio:** muestra los productos, marca agotados y ajusta el stock. No edita productos.
 - **Datos de la tienda:** en Strapi, porque no habrá `merchant-ops-service`.
-- **Restos del recorte (BM-64):** esquemas `billing` y `merchant`, tópico `billing-events`, y los nombres en `up.sh`, Terraform y eslint. Hasta entonces siguen siendo 13 esquemas; después quedan 11.
+- **Restos del recorte (BM-64):** retirados. Quedan 11 esquemas, uno por cada servicio con base relacional. El tópico `billing-events` ya no existe.
+- **BM-64 va en dos PR:** la primera quita los restos del recorte y conserva las contraseñas al repetir `up.sh`; la segunda es la capacidad del clúster.
 
 ## Datos del sistema actual que condicionan el sprint
 
