@@ -1,5 +1,7 @@
 package ec.barriomarket.shared.outbox;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.avro.Schema;
 import org.apache.avro.io.DatumReader;
 import org.apache.avro.io.DatumWriter;
@@ -15,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -22,6 +25,8 @@ import java.util.Map;
  * decoding a payload gives back a record equal to the encoded one.
  */
 public final class AvroJsonCodec implements OutboxPayloadCodec {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final Map<String, Class<? extends SpecificRecord>> types;
 
@@ -57,11 +62,30 @@ public final class AvroJsonCodec implements OutboxPayloadCodec {
             throw new IllegalArgumentException("Unknown event type: " + eventType);
         }
         Schema schema = SpecificData.get().getSchema(type);
-        DatumReader<SpecificRecord> reader = new SpecificDatumReader<>(schema, schema, SpecificData.getForClass(type));
         try {
-            return reader.read(null, DecoderFactory.get().jsonDecoder(schema, json));
+            Schema written = writtenWith(schema, json);
+            DatumReader<SpecificRecord> reader = new SpecificDatumReader<>(written, schema, SpecificData.getForClass(type));
+            return reader.read(null, DecoderFactory.get().jsonDecoder(written, json));
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot decode " + eventType, e);
         }
+    }
+
+    /**
+     * The schema that the row was written with. The JSON decoder of Avro ignores the defaults, so a row from before an
+     * optional field existed would fail, and it would stop the relay: the rows go out in order. Without the fields that
+     * the row lacks, the resolution of schemas gives them their default. Only for the fields of the event itself, not
+     * for the ones of its nested records.
+     */
+    private static Schema writtenWith(Schema schema, String json) throws IOException {
+        JsonNode row = JSON.readTree(json);
+        List<Schema.Field> present = schema.getFields().stream()
+                .filter(field -> row.has(field.name()) || !field.hasDefaultValue())
+                .toList();
+        if (present.size() == schema.getFields().size()) {
+            return schema;
+        }
+        return Schema.createRecord(schema.getName(), schema.getDoc(), schema.getNamespace(), false,
+                present.stream().map(field -> new Schema.Field(field, field.schema())).toList());
     }
 }
