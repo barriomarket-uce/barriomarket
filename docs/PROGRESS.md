@@ -1252,7 +1252,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **`up.sh` se detiene antes de Terraform** si, con las instancias que no son de este clúster, se pasaría de 9. También si la base admite menos conexiones de las necesarias. Probado con una AWS CLI falsa, también al repetirlo con el clúster levantado.
   - **Conexiones por réplica: de 5 a 3** en los seis servicios con PostgreSQL. Strapi sigue en 5.
 
-    Medido en local: nueve ejecuciones de 5 min, cada una con una base nueva. Carga: crear, pagar y aceptar pedidos, leerlos y 50 lecturas de stock por segundo. Los límites se fijaron antes de medir.
+    Medido en local: nueve ejecuciones de 5 min y una repetición, cada una con una base nueva. Carga: crear, pagar y aceptar pedidos, leerlos y 50 lecturas de stock por segundo. Los límites se fijaron antes de medir.
 
     | Ejecución | Conexiones | p95 de cambios | p95 de pagar | p95 de leer pedidos | p95 de stock | Cumple |
     |---|---|---|---|---|---|---|
@@ -1265,9 +1265,13 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | 7 | 3 | 13,3 ms | 10,7 ms | 3,2 ms | 3,5 ms | Sí |
     | 8 | 5 | 13,4 ms | 10,7 ms | 3,3 ms | 3,6 ms | Sí |
     | 9 | 4 | 13,7 ms | 10,9 ms | 3,4 ms | 3,7 ms | Sí |
+    | 10, repetición de la 6 | 5 | 13,6 ms | 10,7 ms | 3,3 ms | 3,7 ms | Sí |
 
-    - En las nueve: 0 errores, 0 pagos fallidos, 0 esperas agotadas y 0 eventos pendientes al final. El p95 de la espera por una conexión fue de 1 ms como mucho.
-    - **La 6 no cumple** porque k6 no lanzó 74 iteraciones: varias rutas se pararon a la vez unos 1,6 s. No se encontró la causa en los registros. En la 4, una lectura de stock tardó 6,1 s.
+    - En las diez: 0 errores, 0 pagos fallidos, 0 esperas agotadas y 0 eventos pendientes al final. El p95 de la espera por una conexión fue de 1 ms como mucho.
+    - **La 6 no cumplió, y con ella se incumplió una regla del plan:** si la referencia con 5 no cumple sus límites, la medición no vale y no se decide nada. Aun así se eligió 3, sin decirlo. Se corrigió después con una sola repetición, la 10, con su regla escrita antes: cumple todo, así que la referencia vale y el pool se queda en 3.
+    - **Qué falló en la 6:** k6 no lanzó 74 iteraciones, porque varias rutas se pararon a la vez unos 1,6 s. Ese límite (0 iteraciones sin lanzar) se escribió antes de medir, pero no estaba en la tabla del plan. No es de k6, que solo las cuenta y terminó sin error.
+    - **La causa de esa pausa sigue sin conocerse.** La 10 registró cada segundo la CPU, el disco y las pausas: ninguna pausa de más de 1 ms en la máquina de Docker ni de 60 ms en Windows, y ningún contenedor congelado.
+    - En la 4, una lectura de stock tardó 6,1 s.
     - **Límites de la medición:** la base está en el mismo equipo, así que responde antes que la RDS. `auth-tenant-service` y `fleet-dispatch-engine` no pasaron de 2 conexiones: esta carga no los pone a prueba. Flota se prueba con la carga de despacho.
   - **Pruebas que ocupan el pool:** las de pedidos, inventario y pagos leen ahora su tamaño, así que lo agotan con cualquier valor. Sus límites de tiempo no cambian.
   - **Apicurio:** de 320 a 384 MiB pedidos y de 384 a 512 de límite. Con la carga de lecturas de BM-62 llegó a 372 MiB, sin reinicios; con el límite anterior, el pico fue de 375 de 384. Con una carga mucho mayor, 7.500 solicitudes por segundo que también registran, llegó a 484 sin agotarse, y 8 de 1,35 millones no respondieron en 60 s.
