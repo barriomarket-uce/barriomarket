@@ -7,8 +7,9 @@
 FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build
 WORKDIR /app
 ENV NODE_ENV=production STRAPI_TELEMETRY_DISABLED=true STRAPI_DISABLE_EE=true
+COPY tools/npm/npm-ci.mjs /tools/
 COPY apps/catalog-cms/package.json apps/catalog-cms/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --include=dev --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm node /tools/npm-ci.mjs --include=dev --no-audit --no-fund
 COPY apps/catalog-cms/ ./
 RUN node node_modules/@strapi/strapi/bin/strapi.js build
 
@@ -17,10 +18,11 @@ RUN node node_modules/@strapi/strapi/bin/strapi.js build
 FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS dependencies
 ARG TARGETARCH
 WORKDIR /app
+COPY tools/npm/npm-ci.mjs /tools/
 COPY apps/catalog-cms/package.json apps/catalog-cms/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     cpu="$TARGETARCH"; if [ "$cpu" = amd64 ]; then cpu=x64; fi; \
-    npm ci --omit=dev --ignore-scripts --no-audit --no-fund --os=linux --libc=glibc --cpu="$cpu" \
+    node /tools/npm-ci.mjs --omit=dev --ignore-scripts --no-audit --no-fund --os=linux --libc=glibc --cpu="$cpu" \
     && find node_modules -type d -name @esbuild -prune -exec rm -rf {} +
 
 # Node without npm and without a shell. User 65532, no root.

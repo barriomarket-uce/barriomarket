@@ -9,12 +9,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 # npm checks the lock file against every workspace
 COPY package.json package-lock.json ./
+COPY tools/npm/npm-ci.mjs tools/npm/
 COPY apps/web/package.json apps/web/
 COPY apps/e2e-tests/package.json apps/e2e-tests/
 COPY apps/catalog-service/package.json apps/catalog-service/
 # No install scripts: the one of the root is husky, and the dependencies of this app need none
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts --no-audit --no-fund --workspace apps/web --include-workspace-root=false
+    node tools/npm/npm-ci.mjs --ignore-scripts --no-audit --no-fund --workspace apps/web --include-workspace-root=false
 
 COPY apps/web/ apps/web/
 # For /docs/api

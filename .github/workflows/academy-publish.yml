@@ -90,7 +90,7 @@ jobs:
           cache: true
           cache-dependency-path: apps/*/go.sum
 
-      - run: npm ci
+      - run: node tools/npm/npm-ci.mjs
 
       - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
         with:

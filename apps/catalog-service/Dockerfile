@@ -7,18 +7,19 @@ FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:83d923b3c7447fd998cbada9d91
 WORKDIR /src
 # npm checks the lock file against every workspace
 COPY package.json package-lock.json ./
+COPY tools/npm/npm-ci.mjs tools/npm/
 COPY apps/catalog-service/package.json apps/catalog-service/
 COPY apps/web/package.json apps/web/
 COPY apps/e2e-tests/package.json apps/e2e-tests/
 # No install scripts: the one of the root is husky, and the dependencies of this service need none
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts --no-audit --no-fund --workspace apps/catalog-service --include-workspace-root=false
+    node tools/npm/npm-ci.mjs --ignore-scripts --no-audit --no-fund --workspace apps/catalog-service --include-workspace-root=false
 COPY apps/catalog-service/tsconfig.json apps/catalog-service/tsconfig.build.json apps/catalog-service/
 COPY apps/catalog-service/src/ apps/catalog-service/src/
 RUN cd apps/catalog-service && npx --no-install tsc -p tsconfig.build.json
 # Only what runs. The links to the workspaces point outside the image
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev --ignore-scripts --no-audit --no-fund --workspace apps/catalog-service --include-workspace-root=false \
+    node tools/npm/npm-ci.mjs --omit=dev --ignore-scripts --no-audit --no-fund --workspace apps/catalog-service --include-workspace-root=false \
     && rm -rf node_modules/@barriomarket && mkdir -p apps/catalog-service/node_modules
 
 # Node without npm and without a shell. User 65532, no root.

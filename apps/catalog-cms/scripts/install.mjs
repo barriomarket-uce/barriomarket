@@ -12,7 +12,8 @@ const wanted = createHash('sha256').update(readFileSync(join(root, 'package-lock
 if (existsSync(stamp) && readFileSync(stamp, 'utf8') === wanted) {
   console.log('The dependencies match package-lock.json.');
 } else {
-  const { status } = spawnSync('npm ci --no-audit --no-fund', { cwd: root, stdio: 'inherit', shell: true });
+  const npmCi = join(root, '..', '..', 'tools', 'npm', 'npm-ci.mjs');
+  const { status } = spawnSync(process.execPath, [npmCi, '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit' });
   if (status !== 0) process.exit(status ?? 1);
   writeFileSync(stamp, wanted);
 }

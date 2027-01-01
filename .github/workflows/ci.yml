@@ -30,7 +30,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - run: npm ci
+      - run: node tools/npm/npm-ci.mjs
 
       - run: >-
           npx commitlint

@@ -75,7 +75,7 @@ jobs:
           cache: true
           cache-dependency-path: apps/*/go.sum
 
-      - run: npm ci
+      - run: node tools/npm/npm-ci.mjs
 
       - name: Start the Compose stack
         run: $COMPOSE up -d --build --wait --wait-timeout 600
