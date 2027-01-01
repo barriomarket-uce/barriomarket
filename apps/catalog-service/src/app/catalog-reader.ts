@@ -23,6 +23,9 @@ interface CachedIndex {
  *
  * A read that started before a change never replaces a newer copy: it takes the version of the cache before reading
  * the source, and the cache only saves while that is still the version. A notice removes it.
+ *
+ * Requests at the same time share one read. One that found the cache empty and goes on after that read has ended makes
+ * another: it returns and saves the same, and looking at the cache again would make every miss slower.
  */
 export class CatalogReader {
   /** The last read of the source failed. */
