@@ -1,7 +1,7 @@
 package ec.barriomarket.orderquery.it;
 
 import io.confluent.kafka.serializers.KafkaAvroSerializer;
-import org.apache.avro.specific.SpecificRecord;
+import org.apache.avro.generic.IndexedRecord;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -41,7 +41,7 @@ final class EventsTestProducer implements AutoCloseable {
     }
 
     /** Sends and waits for the broker acknowledgement, so the publication order is the log order. */
-    void send(String topic, String tenantId, SpecificRecord event) {
+    void send(String topic, String tenantId, IndexedRecord event) {
         ProducerRecord<String, Object> record = new ProducerRecord<>(topic, tenantId, event);
         String eventId = String.valueOf(event.get(event.getSchema().getField("eventId").pos()));
         record.headers().add("eventId", eventId.getBytes(StandardCharsets.UTF_8));

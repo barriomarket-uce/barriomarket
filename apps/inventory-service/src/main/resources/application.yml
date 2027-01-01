@@ -43,6 +43,10 @@ spring:
         spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
         spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
         schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
+        # Its client would wait 60 s, four times. The error handler tries again
+        http.connect.timeout.ms: 5000
+        http.read.timeout.ms: 5000
+        max.retries: 0
         specific.avro.reader: true
         avro.use.logical.type.converters: true
     producer:
@@ -54,10 +58,14 @@ spring:
         max.in.flight.requests.per.connection: 5
         linger.ms: 0
         request.timeout.ms: 5000
-        # A relay cycle waits at most max.block.ms + delivery.timeout.ms (< outbox.relay.transaction-timeout)
+        # A relay cycle waits at most max.block.ms + registry + delivery.timeout.ms (< outbox.relay.transaction-timeout)
         delivery.timeout.ms: 15000
         max.block.ms: 5000
         schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
+        # Its client would wait 60 s, four times. The relay tries again in its next cycle
+        http.connect.timeout.ms: 5000
+        http.read.timeout.ms: 5000
+        max.retries: 0
         # inventory-events carries several record types
         value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
         # The registry is empty when a cluster, or a new Kafka, starts
@@ -91,6 +99,11 @@ inventory:
   reservation-time-to-live: 15m
   # Whole seconds. Cancels a statement that waits for a lock
   transaction-timeout: 2s
+  # The REST API, with the limits of gRPC: every request is answered within this time, whatever the database does.
+  # A change out of time may have been stored or not
+  request:
+    timeout: 2500ms
+    max-concurrent: 100
   orders:
     group-id: inventory-service-orders
   expiration:
@@ -122,7 +135,7 @@ outbox:
     enabled: true
     fixed-delay-ms: 500
     batch-size: 100
-    transaction-timeout: 30s
+    transaction-timeout: 40s
   cleanup:
     retention: 7d
     batch-size: 1000

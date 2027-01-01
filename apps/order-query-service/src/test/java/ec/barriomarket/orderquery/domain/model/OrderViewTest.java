@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -398,6 +399,24 @@ class OrderViewTest {
         assertThat(restored.rejectedAt()).isEqualTo(Snapshots.REJECTED_AT);
         assertThat(restored.inTransitAt()).isEqualTo(Snapshots.IN_TRANSIT_AT);
         assertThat(restored.deliveredAt()).isEqualTo(Snapshots.DELIVERED_AT);
+        assertThat(restored.paymentDueAt()).isEqualTo(Snapshots.PAYMENT_DUE_AT);
+    }
+
+    @Test
+    void theTimeLeftToPayIsNeverNegative() {
+        OrderView view = project(List.of(created()));
+
+        assertThat(view.paymentTimeLeft(Facts.PAYMENT_DUE.minusSeconds(90))).contains(Duration.ofSeconds(90));
+        assertThat(view.paymentTimeLeft(Facts.PAYMENT_DUE)).contains(Duration.ZERO);
+        assertThat(view.paymentTimeLeft(Facts.PAYMENT_DUE.plusSeconds(3))).contains(Duration.ZERO);
+    }
+
+    @Test
+    void thereIsNoTimeLeftWhenItDoesNotWaitForAPayment() {
+        assertThat(project(List.of(created(), paid())).paymentTimeLeft(T0)).isEmpty();
+        assertThat(project(List.of(created(), cancelled(1))).paymentTimeLeft(T0)).isEmpty();
+        assertThat(Facts.partial().paymentTimeLeft(T0)).as("before OrderCreated").isEmpty();
+        assertThat(project(List.of(Facts.createdBeforeTheTimeLimit())).paymentTimeLeft(T0)).isEmpty();
     }
 
     @Test

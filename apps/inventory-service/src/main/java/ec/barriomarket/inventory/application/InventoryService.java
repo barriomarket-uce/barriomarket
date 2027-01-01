@@ -6,6 +6,7 @@ import ec.barriomarket.inventory.domain.model.StockLevel;
 import ec.barriomarket.inventory.domain.model.TenantId;
 import ec.barriomarket.inventory.ports.in.AdjustStockUseCase;
 import ec.barriomarket.inventory.ports.in.GetInventoryUseCase;
+import ec.barriomarket.inventory.ports.in.StartPermit;
 import ec.barriomarket.inventory.ports.out.StockRepository;
 
 import java.util.List;
@@ -20,12 +21,14 @@ public final class InventoryService implements GetInventoryUseCase, AdjustStockU
     }
 
     @Override
-    public List<StockLevel> inventoryOf(TenantId tenantId) {
+    public List<StockLevel> inventoryOf(TenantId tenantId, StartPermit permit) {
+        permit.start();
         return stock.findByTenant(tenantId);
     }
 
     @Override
-    public StockLevel setAvailable(TenantId tenantId, Sku sku, AvailableUnits available) {
+    public StockLevel setAvailable(TenantId tenantId, Sku sku, AvailableUnits available, StartPermit permit) {
+        permit.start();
         return stock.setAvailable(tenantId, sku, available);
     }
 }

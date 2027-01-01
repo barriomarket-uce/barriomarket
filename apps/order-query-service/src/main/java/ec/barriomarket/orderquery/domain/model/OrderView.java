@@ -14,9 +14,11 @@ import ec.barriomarket.orderquery.domain.fact.TripFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.CourierAssignedFact;
 import ec.barriomarket.orderquery.domain.fact.TripFact.DispatchFailedFact;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Read model of one order (order_read.orders). Events of three topics reach it in any order and
@@ -68,6 +70,7 @@ public final class OrderView {
     private Instant assignedAt;
     private Instant inTransitAt;
     private Instant deliveredAt;
+    private Instant paymentDueAt;
     private Instant updatedAt;
 
     private OrderView(Snapshot s) {
@@ -99,6 +102,7 @@ public final class OrderView {
         this.assignedAt = s.assignedAt();
         this.inTransitAt = s.inTransitAt();
         this.deliveredAt = s.deliveredAt();
+        this.paymentDueAt = s.paymentDueAt();
         this.updatedAt = Objects.requireNonNull(s.updatedAt(), "updatedAt");
     }
 
@@ -106,7 +110,7 @@ public final class OrderView {
     public static OrderView partial(String orderId, String tenantId, Instant now) {
         return new OrderView(new Snapshot(orderId, tenantId, null, null, null, NO_VERSION, null, null, null, null,
                 null, null, null, null, null, null, null, NO_VERSION, null, null, null, null, null, null, null, null,
-                null, null, now));
+                null, null, null, now));
     }
 
     public static OrderView restore(Snapshot snapshot) {
@@ -216,6 +220,7 @@ public final class OrderView {
         pickup = f.pickup();
         dropoff = f.dropoff();
         createdAt = f.occurredAt();
+        paymentDueAt = f.paymentDueAt();
         return true;
     }
 
@@ -282,11 +287,23 @@ public final class OrderView {
         return createdAt;
     }
 
+    /**
+     * How long it can still be paid, never negative. Empty when it does not wait for a payment, or when nobody said
+     * until when. With zero it may still be paid for a moment: what closes it is its cancellation.
+     */
+    public Optional<Duration> paymentTimeLeft(Instant now) {
+        if (orderStatus != ReadStatus.CREATED || paymentDueAt == null) {
+            return Optional.empty();
+        }
+        Duration left = Duration.between(now, paymentDueAt);
+        return Optional.of(left.isNegative() ? Duration.ZERO : left);
+    }
+
     public Snapshot snapshot() {
         return new Snapshot(orderId, tenantId, customerId, status, orderStatus, orderVersion, currency, lines,
                 deliveryFee, discount, total, pickup, dropoff, cancellationReason, rejectionReason, tripId, courierId,
                 tripVersion, dispatchFailure, createdAt, paidAt, acceptedAt, readyAt, cancelledAt, rejectedAt,
-                assignedAt, inTransitAt, deliveredAt, updatedAt);
+                assignedAt, inTransitAt, deliveredAt, paymentDueAt, updatedAt);
     }
 
     /** Every column of the row, for persistence and for the API. */
@@ -296,6 +313,7 @@ public final class OrderView {
                            String cancellationReason, String rejectionReason, String tripId, String courierId,
                            long tripVersion, DispatchFailure dispatchFailure, Instant createdAt, Instant paidAt,
                            Instant acceptedAt, Instant readyAt, Instant cancelledAt, Instant rejectedAt,
-                           Instant assignedAt, Instant inTransitAt, Instant deliveredAt, Instant updatedAt) {
+                           Instant assignedAt, Instant inTransitAt, Instant deliveredAt, Instant paymentDueAt,
+                           Instant updatedAt) {
     }
 }

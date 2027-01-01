@@ -6,15 +6,15 @@ import type { ReactNode } from 'react';
 import { useSession } from '../session/app-session';
 import { Icon } from '../ui/icon';
 import { Brand } from '../ui/logo';
-import { CART_PATH, CHECKOUT_PATH, ORDERS_PATH, STORE_PATH, STORES_PATH } from './paths';
+import { CART_PATH, CHECKOUT_PATH, ORDERS_PATH, PAYMENT_PATH, STORE_PATH, STORES_PATH } from './paths';
 import styles from './shell.module.css';
 
 /** Only what exists. On a phone it is at the bottom, except where the main action of the screen is there. */
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { session } = useSession();
-  const inPurchase = pathname === CART_PATH || pathname === CHECKOUT_PATH;
-  const inShop = pathname === STORES_PATH || pathname === STORE_PATH || inPurchase;
+  const inShop = [STORES_PATH, STORE_PATH, CART_PATH, CHECKOUT_PATH].includes(pathname);
+  const inPurchase = [CART_PATH, CHECKOUT_PATH, PAYMENT_PATH].includes(pathname);
   return (
     <div className={inPurchase ? styles.shell : `${styles.shell} ${styles.withNavigation}`}>
       <header className={inPurchase ? `${styles.header} ${styles.purchase}` : styles.header}>

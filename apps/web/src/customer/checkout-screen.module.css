@@ -15,9 +15,10 @@
   cursor: pointer;
 }
 
-.unavailable {
-  color: var(--text-secondary);
-  cursor: not-allowed;
+.payment {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .text {

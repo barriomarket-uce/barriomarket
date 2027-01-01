@@ -4,6 +4,7 @@ import ec.barriomarket.orderquery.domain.model.OrderView;
 import ec.barriomarket.orderquery.domain.model.ReadStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -35,15 +36,30 @@ public record OrderResponse(
         Instant assignedAt,
         @Schema(description = "When the courier picked the order up; null until IN_TRANSIT") Instant inTransitAt,
         @Schema(description = "When the courier delivered the order; null until DELIVERED") Instant deliveredAt,
+        @Schema(description = """
+                Until when the order can be paid; then it is cancelled. Null for the orders from before the service \
+                knew it""") Instant paymentDueAt,
+        @Schema(description = """
+                Whole seconds left to pay when this answer was written, so a client does not need its own clock to \
+                count them. Zero does not mean that the order is cancelled yet: its status says it. Null unless the \
+                order waits for its payment and paymentDueAt is known""", minimum = "0", example = "840")
+        Long paymentTimeLeftSeconds,
         @Schema(description = "Last change of this projection") Instant updatedAt) {
 
-    public static OrderResponse from(OrderView view) {
+    public static OrderResponse from(OrderView view, Instant now) {
         OrderView.Snapshot s = view.snapshot();
         return new OrderResponse(s.orderId(), s.tenantId(), s.customerId(), s.status(), s.orderVersion(),
                 s.currency(), s.lines().stream().map(OrderLineResponse::from).toList(), s.deliveryFee(),
                 s.discount(), s.total(), GeoPointResponse.from(s.pickup()), GeoPointResponse.from(s.dropoff()),
                 s.courierId(), s.tripId(), DispatchFailureResponse.from(s.dispatchFailure()),
                 s.cancellationReason(), s.rejectionReason(), s.createdAt(), s.paidAt(), s.acceptedAt(), s.readyAt(),
-                s.cancelledAt(), s.rejectedAt(), s.assignedAt(), s.inTransitAt(), s.deliveredAt(), s.updatedAt());
+                s.cancelledAt(), s.rejectedAt(), s.assignedAt(), s.inTransitAt(), s.deliveredAt(),
+                s.paymentDueAt(), view.paymentTimeLeft(now).map(OrderResponse::wholeSeconds).orElse(null),
+                s.updatedAt());
+    }
+
+    /** Rounded up: a count that starts here does not end before the time does. */
+    private static long wholeSeconds(Duration left) {
+        return left.plusNanos(999_999_999).toSeconds();
     }
 }

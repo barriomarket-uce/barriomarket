@@ -21,7 +21,8 @@ public record OrderCreated(
         Money discount,
         Money total,
         GeoPoint pickup,
-        GeoPoint dropoff) implements DomainEvent {
+        GeoPoint dropoff,
+        Instant paymentDueAt) implements DomainEvent {
 
     public OrderCreated {
         lines = List.copyOf(lines);

@@ -4,6 +4,7 @@
 !libs/**
 !package.json
 !package-lock.json
+!tools/npm/npm-ci.mjs
 !go.work
 !go.work.sum
 !pom.xml

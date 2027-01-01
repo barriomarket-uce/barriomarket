@@ -10,7 +10,7 @@ import { Banner } from '../ui/banner';
 import { Button, ButtonLink, TextButton } from '../ui/button';
 import { EmptyState } from '../ui/empty-state';
 import { Skeleton } from '../ui/skeleton';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon } from '../ui/icon';
 import { closedText } from '../ui/store-state';
 import { TextField } from '../ui/text-field';
 import { TopBar } from '../ui/top-bar';
@@ -18,7 +18,7 @@ import { CartWarnings } from './cart-contents';
 import styles from './checkout-screen.module.css';
 import { useCustomer } from './customer';
 import page from './page.module.css';
-import { CART_PATH, orderPath, ORDERS_PATH, STORES_PATH } from './paths';
+import { CART_PATH, ORDERS_PATH, paymentPath, STORES_PATH } from './paths';
 import { Totals } from './totals';
 import { type CartView, useCartView } from './use-cart-view';
 
@@ -107,7 +107,7 @@ export function CheckoutScreen() {
       return;
     }
     setCartNotice(undefined);
-    if (mounted.current) router.replace(created.orderId ? orderPath(created.orderId) : ORDERS_PATH);
+    if (mounted.current) router.replace(created.orderId ? paymentPath(created.orderId) : ORDERS_PATH);
   }
 
   if (view.status === 'empty' && !busy) {
@@ -151,14 +151,18 @@ export function CheckoutScreen() {
           />
         </fieldset>
 
-        <fieldset className={page.card} disabled={busy}>
-          <legend className={styles.legend}>
-            <span className={page.overline}>Pago</span>
-          </legend>
-          <PaymentOption icon="store" name="Pago de demostración" text="Todavía no se paga desde aquí. Sin pago, el pedido se cancela en 15 minutos" available />
-          <PaymentOption icon="card" name="Tarjeta" text="Próximamente" />
-          <PaymentOption icon="cash" name="Efectivo" text="Próximamente" />
-        </fieldset>
+        <section className={page.card} aria-labelledby="pago">
+          <h2 id="pago" className={page.overline}>
+            Pago
+          </h2>
+          <div className={styles.payment}>
+            <Icon name="card" size={22} />
+            <span className={styles.text}>
+              <b>Tarjeta de prueba</b>
+              <span className={page.muted}>Pagas en el siguiente paso</span>
+            </span>
+          </div>
+        </section>
 
         <section className={page.card} aria-labelledby="resumen">
           <h2 id="resumen" className={page.overline}>
@@ -233,18 +237,5 @@ function Summary({ view: { status, units, store, items, subtotal, blocked, retry
       {/* Without some of the products it would be the total of another order */}
       {blocked !== 'products' && <Totals subtotal={subtotal} deliveryFee={store.deliveryFee} />}
     </>
-  );
-}
-
-function PaymentOption({ icon, name, text, available = false }: { icon: IconName; name: string; text: string; available?: boolean }) {
-  return (
-    <label className={available ? styles.option : `${styles.option} ${styles.unavailable}`}>
-      <input type="radio" name="payment" className={styles.radio} checked={available} disabled={!available} readOnly />
-      <Icon name={icon} size={22} />
-      <span className={styles.text}>
-        <b>{name}</b>
-        <span className={page.muted}>{text}</span>
-      </span>
-    </label>
   );
 }

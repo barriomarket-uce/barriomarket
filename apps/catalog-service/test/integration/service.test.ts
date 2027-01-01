@@ -8,7 +8,7 @@ import {
   CatalogServiceClient,
   type GetStoreProductsResponse,
 } from '../../src/adapters/grpc/generated/barriomarket/catalog/v1/catalog.js';
-import { COPY_TTL_S, INDEX_KEY, storeKey, VERSION_KEY, VERSION_TTL_S } from '../../src/adapters/redis/redis-cache.js';
+import { COPY_TTL_S, INDEX_KEY, RedisCache, storeKey, VERSION_KEY, VERSION_TTL_S } from '../../src/adapters/redis/redis-cache.js';
 import { type Service, startService } from '../../src/service.js';
 import { documents, ESPIGA, VECINO } from '../support/documents.js';
 import { FakeStrapi } from '../support/fake-strapi.js';
@@ -78,6 +78,20 @@ describe('catalog-service with Redis', () => {
   const price = async () => {
     const response = await get('/api/v1/products/SKU-PAN');
     return response.ok ? ((await response.json()) as { price: string }).price : response.status;
+  };
+  /** Strapi answers once the 50 wait for it: a request that is late finds the read of the others already over. */
+  const fiftyAtOnce = async () => {
+    const open = holdStrapi();
+    // The last thing that a request asks Redis before it reads Strapi, or joins who is reading it
+    const version = vi.spyOn(RedisCache.prototype, 'openVersion');
+    const answers = Array.from({ length: 50 }, price);
+    try {
+      await vi.waitFor(() => expect(version.mock.settledResults.filter(({ type }) => type !== 'incomplete')).toHaveLength(50));
+    } finally {
+      version.mockRestore();
+      open();
+    }
+    return Promise.all(answers);
   };
   const notify = (key = KEY, seconds = 0) => {
     const body = '{"changes":1}';
@@ -170,14 +184,14 @@ describe('catalog-service with Redis', () => {
   });
 
   test('50 requests at once make one read, and two without Redis', async () => {
-    expect(new Set(await Promise.all(Array.from({ length: 50 }, price)))).toEqual(new Set(['1.00']));
+    expect(new Set(await fiftyAtOnce())).toEqual(new Set(['1.00']));
     expect(strapi.reads).toBe(1);
     proxy.cut();
     await vi.waitFor(async () => expect((await notify()).status).toBe(503));
     strapi.reads = 0;
     strapi.documents = documents('2.00');
-    expect(new Set(await Promise.all(Array.from({ length: 50 }, price)))).toEqual(new Set(['2.00']));
-    expect(strapi.reads).toBeLessThanOrEqual(2);
+    expect(new Set(await fiftyAtOnce())).toEqual(new Set(['2.00']));
+    expect(strapi.reads).toBe(2);
     const metrics = await (await get('/metrics')).text();
     expect(metrics).toContain('catalog_dependency_up{dependency="redis"} 0');
     expect(metrics).toMatch(/catalog_cache_reads_total{result="direct"} \d+/);

@@ -8,7 +8,9 @@ mapping and topic routing.
 
 The relay is concurrency-sensitive code: a transaction-scoped advisory lock so only one replica
 publishes, rows sent in id order, results checked in order, marking stops at the first failure and
-sending stops at the first failed `send()` so a cycle waits at most one `max.block.ms`. Two copies
+sending stops at the first failed `send()`, so a cycle waits at most once for Kafka and once for the
+schema registry. It also stops after half of the time that this worst case leaves in the transaction:
+a cycle that outlived it would be rolled back with its events already in Kafka. Two copies
 that drift apart would break the delivery guarantees of one service without any test noticing.
 `order-command-service`, `auth-tenant-service`, `inventory-service` and `payment-service` use it.
 
@@ -49,14 +51,14 @@ Kafka record: key = tenant id; headers `eventId`, `eventType`, `tenantId`, the a
 repeated when the aggregate is the tenant) and `correlationId`.
 
 Properties (`outbox.*`): `relay.enabled` (true), `relay.batch-size` (100),
-`relay.transaction-timeout` (30 s, must exceed `delivery.timeout.ms` + `max.block.ms`, checked at
-startup), `relay.fixed-delay-ms` (500), `cleanup.retention` (7 days), `cleanup.batch-size` (1000)
+`relay.transaction-timeout` (40 s, must exceed `delivery.timeout.ms` + `max.block.ms` + the schema
+registry, checked at startup: a longer cycle would be rolled back and send its events twice), `relay.fixed-delay-ms` (500), `cleanup.retention` (7 days), `cleanup.batch-size` (1000)
 and `cleanup.fixed-delay-ms` (1 h).
 
 Metrics: `outbox_backlog_events` and `outbox_publish_latency_seconds`.
 
 ## Build
 
-Nx project `shared-outbox`. `build` runs `mvnw install -DskipTests -am`, so the parent POM and the
+Nx project `shared-outbox`. `build` runs `mvnw install -DskipTests` after `java-parent`, so the parent POM and the
 jar are in the local Maven repository before the services build (not cached by Nx: a cached build
 would skip the install). The tests use a test-only Avro record (`src/test/avro`).

@@ -66,12 +66,6 @@ const PATHS = {
       <path d="M3 10h18" />
     </>
   ),
-  cash: (
-    <>
-      <rect x="2" y="6" width="20" height="12" rx="2" />
-      <circle cx="12" cy="12" r="3" />
-    </>
-  ),
   list: <path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" />,
   clock: (
     <>

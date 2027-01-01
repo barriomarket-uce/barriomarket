@@ -8,5 +8,5 @@ import java.util.List;
 public interface GetInventoryUseCase {
 
     /** Every product with stock registered in the store, by SKU. */
-    List<StockLevel> inventoryOf(TenantId tenantId);
+    List<StockLevel> inventoryOf(TenantId tenantId, StartPermit permit);
 }

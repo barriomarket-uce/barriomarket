@@ -17,7 +17,7 @@ export interface StatusView {
 
 /** The only map from the statuses of the API to the screen, for every zone of the app. */
 const VIEWS: Record<string, StatusView> = {
-  CREATED: { label: 'Pendiente', note: 'Esperando la confirmación del pago', tone: 'pending', phase: 'waiting' },
+  CREATED: { label: 'Pendiente', note: 'Falta pagar tu pedido', tone: 'pending', phase: 'waiting' },
   PAID: { label: 'Pendiente', note: 'Esperando que la tienda acepte', tone: 'pending', phase: 'waiting' },
   ACCEPTED: { label: 'Preparando', tone: 'preparing', phase: 'active' },
   // order-query-service has no such status today
@@ -36,6 +36,9 @@ const UNKNOWN: StatusView = { label: 'En proceso', tone: 'pending', phase: 'acti
 export function statusView(status: string): StatusView {
   return Object.hasOwn(VIEWS, status) ? (VIEWS[status] ?? UNKNOWN) : UNKNOWN;
 }
+
+/** It ended without delivery, so it is not charged and what was charged is given back. */
+export const isClosed = (status: string): boolean => status === 'CANCELLED' || status === 'REJECTED';
 
 /** A customer cancels only until the store accepts (order-command-service decides). */
 export function isCancellableByCustomer(status: string): boolean {

@@ -7,13 +7,12 @@ import { OrderWatcher } from '../orders/order-watcher';
 import { useStoreLookup } from '../shop/use-catalog';
 import { useObservable } from '../state/use-observable';
 import { Banner } from '../ui/banner';
-import { ButtonLink } from '../ui/button';
-import { EmptyState } from '../ui/empty-state';
 import { Skeleton } from '../ui/skeleton';
 import { TopBar } from '../ui/top-bar';
 import { CancelDialog, CANCELLATION_MESSAGES } from './cancel-dialog';
 import { useCustomer } from './customer';
 import { OrderDetail } from './order-detail';
+import { OrderNotFound } from './order-not-found';
 import { OrderTracking } from './order-tracking';
 import { orderView } from './order-view';
 import { OrderWaiting } from './order-waiting';
@@ -92,12 +91,15 @@ export function OrderScreen({ id, detail = false }: { id: string; detail?: boole
       <p className="visually-hidden" aria-live="polite">
         {announcement}
       </p>
-      {view === 'waiting' && <OrderWaiting order={order} store={store} notices={notices} cancelling={isCancelling} onCancel={ask} />}
+      {view === 'waiting' && (
+        <OrderWaiting order={order} store={store} notices={notices} cancelling={isCancelling} onCancel={ask} readAgain={() => watcher.refresh()} />
+      )}
       {view === 'map' && <OrderTracking order={order} store={store} notices={notices} refresh={() => watcher.refresh()} />}
       {view === 'detail' && <OrderDetail order={order} store={store} notices={notices} />}
       {asking && !isCancelling && phase !== 'final' && (
         <CancelDialog
           cancellation={cancellation}
+          order={order}
           cancellable={cancellable}
           onClose={() => {
             cancellation.open();
@@ -105,17 +107,6 @@ export function OrderScreen({ id, detail = false }: { id: string; detail?: boole
           }}
         />
       )}
-    </main>
-  );
-}
-
-/** Also for the order of another customer: the API gives the same answer. */
-export function OrderNotFound() {
-  return (
-    <main className={page.screen}>
-      <EmptyState icon="search" heading="h1" title="No encontramos este pedido" text="Revisa el enlace o búscalo en tu lista de pedidos.">
-        <ButtonLink href={ORDERS_PATH}>Ver mis pedidos</ButtonLink>
-      </EmptyState>
     </main>
   );
 }

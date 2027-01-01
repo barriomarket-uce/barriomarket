@@ -1,7 +1,7 @@
 import Link from '../ui/link';
 import type { ReactNode } from 'react';
 import { type Order, shortNumber } from '../orders/order';
-import { deliveryStep, statusView } from '../orders/order-status';
+import { deliveryStep, isClosed, statusView } from '../orders/order-status';
 import type { StoreLookup } from '../shop/catalog-reader';
 import { Banner } from '../ui/banner';
 import { formatDay, formatTime } from '../ui/dates';
@@ -15,6 +15,7 @@ import { DeliveredRoute } from './delivered-route';
 import styles from './order-detail.module.css';
 import page from './page.module.css';
 import { orderPath, ORDERS_PATH, storePath } from './paths';
+import { Refund } from './refund';
 import { RepeatButton } from './repeat-button';
 
 /** CUS-15: once the order is over, and before that when the user asks for it from the map. */
@@ -50,6 +51,7 @@ export function OrderDetail({ order, store, notices }: { order: Order; store: St
         {order.status === 'CANCELLED' && (
           <Banner tone="error">Pedido cancelado{order.cancellationReason ? `: ${order.cancellationReason}` : '.'}</Banner>
         )}
+        {isClosed(order.status) && <Refund order={order} />}
         {order.status === 'DELIVERED' && <DeliveredRoute order={order} />}
         {store.status === 'known' ? (
           <Link href={storePath(store.store.slug)} className={styles.store}>

@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "java-parent",
+  "projectType": "library",
+  "tags": ["scope:shared", "type:lib", "lang:java"],
+  "targets": {
+    "build": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": false,
+      "inputs": ["{workspaceRoot}/pom.xml"],
+      "options": {
+        "task": "install -B -N",
+        "skipProject": true
+      }
+    }
+  }
+}

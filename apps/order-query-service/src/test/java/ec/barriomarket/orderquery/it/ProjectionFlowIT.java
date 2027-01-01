@@ -77,6 +77,30 @@ class ProjectionFlowIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void anOrderSaysHowLongItCanBePaid() {
+        Instant now = Instant.now();
+        events.send(ORDER_EVENTS, tenant, AvroEvents.created(orderId, tenant, "customer-1", now));
+
+        OrderApi.Response response = api.await(path(), null, "customer-1", "CUSTOMER", hasStatus("CREATED"), WAIT);
+
+        assertThat(time(response, "paymentDueAt")).isEqualTo(now.plusSeconds(900).truncatedTo(ChronoUnit.MILLIS));
+        assertThat(response.body().path("paymentTimeLeftSeconds").asLong()).isBetween(880L, 900L);
+    }
+
+    /** An event from before BM-63, that was still in the topic. */
+    @Test
+    void anEventWithoutTimeLimitIsStillAnOrder() {
+        events.send(ORDER_EVENTS, tenant, AvroEvents.createdBeforeTheTimeLimit(orderId, tenant, "customer-1", t0));
+
+        OrderApi.Response response = api.await(path(), null, "customer-1", "CUSTOMER", hasStatus("CREATED"), WAIT);
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.body().path("total").asText()).isEqualTo("10.50");
+        assertThat(response.body().path("paymentDueAt").isNull()).isTrue();
+        assertThat(response.body().path("paymentTimeLeftSeconds").isNull()).isTrue();
+    }
+
+    @Test
     void outOfOrderAndRepeatedEventsEndInTheSameState() {
         // Fleet and the ready event arrive before the order exists; then everything is repeated
         events.send(FLEET_EVENTS, tenant, AvroEvents.courierAssigned(orderId, tenant, "courier-8", t0.plusSeconds(4)));

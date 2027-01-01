@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { type Order, shortNumber, unitsOf } from '../orders/order';
 import { statusView } from '../orders/order-status';
+import { useTimeToPay } from '../orders/time-left';
 import type { StoreLookup } from '../shop/catalog-reader';
-import { Button } from '../ui/button';
+import { formatMoney } from '../shop/money';
+import { Button, ButtonLink } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { OrderAmounts } from '../ui/order-amounts';
 import { StatusChip } from '../ui/status-chip';
@@ -10,7 +12,8 @@ import { StoreLogo, StoreName } from '../ui/store-brand';
 import { TopBar } from '../ui/top-bar';
 import styles from './order-waiting.module.css';
 import page from './page.module.css';
-import { ORDERS_PATH } from './paths';
+import { ORDERS_PATH, paymentPath } from './paths';
+import { TimeLeft } from './time-to-pay';
 
 interface OrderWaitingProps {
   order: Order;
@@ -18,11 +21,14 @@ interface OrderWaitingProps {
   notices: ReactNode;
   cancelling: boolean;
   onCancel: () => void;
+  readAgain: () => Promise<unknown>;
 }
 
-/** CUS-11: until the store accepts. Without countdown: the API of the orders does not say until when it can be paid. */
-export function OrderWaiting({ order, store, notices, cancelling, onCancel }: OrderWaitingProps) {
+/** CUS-11: until the store accepts, and before that, until it is paid. */
+export function OrderWaiting({ order, store, notices, cancelling, onCancel, readAgain }: OrderWaitingProps) {
   const units = unitsOf(order);
+  const time = useTimeToPay(order, readAgain);
+  const isPayable = order.status === 'CREATED' && !cancelling && !time.isOver;
   return (
     <>
       <TopBar title={`Pedido ${shortNumber(order.id)}`} back={ORDERS_PATH} heading={false} />
@@ -37,11 +43,14 @@ export function OrderWaiting({ order, store, notices, cancelling, onCancel }: Or
         <StatusChip status={order.status} />
         <h1 className={styles.title}>{cancelling ? 'Cancelando…' : statusView(order.status).note}</h1>
         <p className={styles.text}>
-          {cancelling
-            ? 'Estamos esperando la confirmación.'
-            : order.status === 'CREATED'
-              ? 'Si no se paga en 15 minutos, se cancela solo. Esta pantalla cambia sola.'
-              : 'Esta pantalla cambia sola cuando la tienda responda.'}
+          {cancelling && 'Estamos esperando la confirmación.'}
+          {isPayable && (
+            <>
+              <TimeLeft time={time} /> Si no se paga a tiempo, se cancela solo.
+            </>
+          )}
+          {!cancelling && time.isOver && 'Se acabó el tiempo para pagar. Estamos comprobando tu pedido…'}
+          {!cancelling && order.status !== 'CREATED' && 'Esta pantalla cambia sola cuando la tienda responda.'}
         </p>
         <details className={`${page.card} ${page.flat} ${styles.summary}`}>
           <summary className={styles.toggle}>
@@ -52,6 +61,11 @@ export function OrderWaiting({ order, store, notices, cancelling, onCancel }: Or
         </details>
         {!cancelling && (
           <div className={styles.action}>
+            {isPayable && (
+              <ButtonLink href={paymentPath(order.id)} wide>
+                Pagar {formatMoney(order.total)}
+              </ButtonLink>
+            )}
             <Button size="md" tone="danger-outline" wide onClick={onCancel}>
               Cancelar pedido
             </Button>

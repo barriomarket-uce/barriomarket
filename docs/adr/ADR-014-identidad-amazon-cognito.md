@@ -195,7 +195,6 @@ Un cliente compra en varias tiendas, así que **`CUSTOMER` no pertenece a un ten
 | Leer un pedido, pedir el ticket y ver el recorrido | Los propios, de cualquier tienda | Los de su tienda | Los de su tienda | Los de su tienda y los que compró en otras |
 | Listar | Los propios, de cualquier tienda | Los de su tienda | Los de su tienda | Solo los de su tienda |
 | Cancelar | El propio, en CREATED o PAID | El de su tienda, antes de IN_TRANSIT | 403 | Ver abajo |
-| Confirmar el pago | 403 | El de su tienda | 403 | Según su rol de comercio, solo en su tienda |
 | Aceptar, rechazar y marcar listo | 403 | El de su tienda | El de su tienda | Solo en su tienda; su compra en otra da 404 |
 | Cabecera `X-Tenant-Id` | Se ignora, aunque venga o esté mal formada | Obligatoria (400) | Obligatoria (400) | Obligatoria (400), también para comprar |
 

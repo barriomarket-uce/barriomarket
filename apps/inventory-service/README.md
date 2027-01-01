@@ -21,7 +21,7 @@ ec.barriomarket.inventory
 ├── application   One service per use case, without Spring
 └── adapters
     ├── in/grpc            InventoryGrpcService, the server and its limits (CallLimits, CallObserver)
-    ├── in/rest            InventoryController, TenantResolver, ProblemDetailsAdvice, OpenAPI
+    ├── in/rest            InventoryController, RequestDeadline, TenantResolver, ProblemDetailsAdvice, OpenAPI
     ├── in/messaging       OrderEventsListener (order-events)
     ├── in/scheduling      ExpirationJob
     ├── out/persistence    JDBC repositories (JdbcClient; no JPA) and the clock of PostgreSQL
@@ -61,13 +61,15 @@ The three are idempotent. Business results are values of the response. The compl
 
 ### Time of a call
 
-**Every call is answered in less than 3 seconds. Callers use a deadline of 3 s.**
+**Every call is answered in less than 3 seconds, except perhaps the first one after a pod starts:** it runs code for the
+first time before its time starts to count, and can take somewhat longer on a slow machine. Callers use a deadline of 3 s,
+so that one may end with `DEADLINE_EXCEEDED`; it can be repeated like any other.
 
 | Limit | Value |
 |---|---|
 | Wait for a connection of the pool | 1 s |
 | Transaction, with every wait for a lock | 2 s |
-| The whole call, from its arrival, whatever happens | 2.5 s |
+| The whole call, from when its headers reach the service, whatever happens | 2.5 s |
 | Calls in progress; the next ones are refused at once | 100 |
 
 `UNAVAILABLE` does not say if the operation was done: the work of a call out of time can still end. Repeating the same
@@ -100,8 +102,19 @@ Through Kong, `/api/v1/inventory` ([openapi.yaml](openapi.yaml), also in `/docs/
 | `PUT /api/v1/inventory/{sku}` with `{"available": 0..9999}` | `TENANT_OWNER` |
 
 `PUT` sets the units for sale. The server adds the ones that are set aside, so it never breaks a reservation, and
-repeating it gives the same result. Any other group gets `403`. Errors are RFC 9457 problem details; a database that does
-not answer in time is `503` with `Retry-After` and `code: INVENTORY_UNAVAILABLE`.
+repeating it gives the same result. Any other group gets `403`. Errors are RFC 9457 problem details; a request
+without a result in time is `503` with `Retry-After` and `code: INVENTORY_UNAVAILABLE`.
+
+A request has 2.5 s (`inventory.request.timeout`), counted from when it reaches the controller. **Its answer takes less than
+3 seconds, except perhaps the first one after a pod starts**, which can take somewhat longer on a slow machine. There are
+100 in progress at most; the next ones get the same `503` at once.
+
+**A `503` to a `PUT` does not say if the change was stored.** Read the stock again before changing it.
+
+| When the time is over | What happens to the change |
+|---|---|
+| It was still waiting for a connection | It never starts, so it cannot overwrite what the owner saves later |
+| Its transaction had started | It goes on, and may be stored after the answer |
 
 Regenerate `openapi.yaml` with `./mvnw verify -pl :inventory-service -am -Dopenapi.regenerate=true`.
 

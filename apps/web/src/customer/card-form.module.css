@@ -1,0 +1,86 @@
+.form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Up to the edges of the screen, as in the other ones */
+.form > :last-child {
+  margin: auto -20px -20px;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+}
+
+.sample {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.sample:last-child {
+  border-bottom: 0;
+}
+
+.sample > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.digits {
+  font-variant-numeric: tabular-nums;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+/* A fieldset is as wide as what it has, unless it is told */
+.expiry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  padding: 0;
+}
+
+.choice {
+  color: inherit;
+  font-family: inherit;
+}
+
+.part {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.invalid {
+  border-color: var(--status-cancelled-fg);
+}
+
+.error {
+  color: var(--status-cancelled-fg);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+@media (min-width: 1024px) {
+  .form > :last-child {
+    margin: 0;
+  }
+}

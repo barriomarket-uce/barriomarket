@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -45,10 +46,12 @@ public class OrderQueryController {
 
     private final GetOrderUseCase getOrder;
     private final ListOrdersUseCase listOrders;
+    private final Clock clock;
 
-    public OrderQueryController(GetOrderUseCase getOrder, ListOrdersUseCase listOrders) {
+    public OrderQueryController(GetOrderUseCase getOrder, ListOrdersUseCase listOrders, Clock clock) {
         this.getOrder = getOrder;
         this.listOrders = listOrders;
+        this.clock = clock;
     }
 
     @GetMapping(path = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -65,7 +68,7 @@ public class OrderQueryController {
             not been projected yet (eventual consistency; retry with backoff).""",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public OrderResponse get(@Parameter(hidden = true) Viewer viewer, @PathVariable String orderId) {
-        return OrderResponse.from(getOrder.get(viewer, orderId));
+        return OrderResponse.from(getOrder.get(viewer, orderId), clock.instant());
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -90,7 +93,8 @@ public class OrderQueryController {
                 Optional.ofNullable(to));
         PageRequest page = new PageRequest(limit, Optional.ofNullable(cursor).map(CursorCodec::decode));
         OrderPage result = listOrders.list(viewer, filter, page);
-        return new OrderPageResponse(result.items().stream().map(OrderResponse::from).toList(),
+        Instant now = clock.instant();
+        return new OrderPageResponse(result.items().stream().map(order -> OrderResponse.from(order, now)).toList(),
                 result.next().map(CursorCodec::encode).orElse(null));
     }
 }

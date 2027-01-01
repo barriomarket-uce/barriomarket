@@ -1,0 +1,18 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "npm-tools",
+  "projectType": "library",
+  "sourceRoot": "tools/npm",
+  "tags": ["scope:shared", "type:lib", "lang:ts"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default"],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "node --test tools/npm/npm-ci.test.mjs"
+      }
+    }
+  }
+}

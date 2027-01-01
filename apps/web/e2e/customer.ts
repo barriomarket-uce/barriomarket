@@ -76,22 +76,68 @@ export async function goToCheckout(page: Page): Promise<void> {
 }
 
 export const orderButton = (page: Page) => page.getByRole('button', { name: /^Hacer pedido/ });
+export const payButton = (page: Page) => page.getByRole('button', { name: /^Pagar \$/ });
+export const unpaid = (page: Page) => page.getByRole('heading', { name: 'Falta pagar tu pedido' });
 export const cancelButton = (page: Page) => page.getByRole('button', { name: 'Cancelar pedido' });
 
 /** The marker of the courier, whose place changes with each position. */
 export const courierMarker = (page: Page) => page.locator('[data-map=courier]');
 
-/** Buys two "Pan de yuca" and gives the id of the order, whose screen stays open. */
-export async function placeOrder(page: Page): Promise<string> {
+/** After "Hacer pedido": the screen where the order is paid. Gives the id of the order. */
+export async function onPayment(page: Page): Promise<string> {
+  await expect(page).toHaveURL(/\/cliente\/pago\?id=/);
+  await expect(payButton(page)).toBeVisible(NEXT_READ);
+  return new URL(page.url()).searchParams.get('id') ?? '';
+}
+
+/** From the payment to the order, which still waits for it. */
+export async function leavePayment(page: Page): Promise<string> {
+  const id = await onPayment(page);
+  await page.getByRole('link', { name: 'Volver' }).click();
+  await expect(page).toHaveURL(`/cliente/pedido?id=${id}`);
+  await expect(unpaid(page)).toBeVisible(NEXT_READ);
+  return id;
+}
+
+/** Buys two "Pan de yuca", and the screen to pay them stays open. */
+export async function orderToPay(page: Page): Promise<string> {
   await openStore(page);
   const add = page.getByRole('button', { name: 'Agregar Pan de yuca' });
   await add.click();
   await add.click();
   await goToCheckout(page);
   await orderButton(page).click();
-  await expect(page).toHaveURL(/\/cliente\/pedido\?id=/);
-  await expect(page.getByRole('heading', { name: 'Esperando la confirmación del pago' })).toBeVisible(NEXT_READ);
-  return new URL(page.url()).searchParams.get('id') ?? '';
+  return onPayment(page);
+}
+
+/** The same order, without paying it: its screen stays open. */
+export async function placeOrder(page: Page): Promise<string> {
+  await orderToPay(page);
+  return leavePayment(page);
+}
+
+export interface WrittenCard {
+  number: string;
+  month?: string;
+  year?: string;
+  cvc?: string;
+}
+
+/** Key by key, as a person does it. */
+export async function writeCard(page: Page, { number, month = '11', year = '2039', cvc = '739' }: WrittenCard): Promise<void> {
+  await page.getByLabel('Número de tarjeta de prueba').pressSequentially(number);
+  await page.getByRole('combobox', { name: 'Mes' }).selectOption(month);
+  await page.getByRole('combobox', { name: 'Año' }).selectOption(year);
+  await page.getByLabel('CVC').pressSequentially(cvc);
+}
+
+/** The requests that carry a card, as they leave the page. */
+export function charges(page: Page): Request[] {
+  const requests: Request[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/payments') requests.push(request);
+  });
+  return requests;
 }
 
 /** demo-customer pays and the store does the rest, through the API and each one with their own token. */

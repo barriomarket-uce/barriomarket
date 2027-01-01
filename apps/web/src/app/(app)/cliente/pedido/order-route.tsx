@@ -1,7 +1,8 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { OrderNotFound, OrderScreen } from '../../../../customer/order-screen';
+import { OrderNotFound } from '../../../../customer/order-not-found';
+import { OrderScreen } from '../../../../customer/order-screen';
 import { wantsDetail } from '../../../../customer/paths';
 import { parseOrderId } from '../../../../orders/order';
 

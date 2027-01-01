@@ -27,7 +27,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.web.bind.annotation.GetMapping;
 
 import java.lang.reflect.Method;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -57,6 +59,12 @@ class OrderQueryControllerTest {
         OrderQueryService orderQueryService(OrderViewStore store) {
             return new OrderQueryService(store);
         }
+
+        /** 100.3 seconds before the end of the time to pay of Facts.created() */
+        @Bean
+        Clock clock() {
+            return Clock.fixed(Facts.PAYMENT_DUE.minusMillis(100_300), ZoneOffset.UTC);
+        }
     }
 
     @Autowired
@@ -81,6 +89,36 @@ class OrderQueryControllerTest {
         List.of(Facts.created(), Facts.paid(), Facts.accepted(), Facts.ready(), Facts.assigned())
                 .forEach(f -> view.apply(f, Facts.T0.plusSeconds(10)));
         return view;
+    }
+
+    @Test
+    void anOrderThatWaitsForItsPaymentSaysHowLong() throws Exception {
+        OrderView view = Facts.partial();
+        view.apply(Facts.created(), Facts.T0);
+        when(store.findById(ORDER)).thenReturn(Optional.of(view));
+
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), CUSTOMER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentDueAt").value("2026-12-10T12:15:00Z"))
+                .andExpect(jsonPath("$.paymentTimeLeftSeconds").value(101));
+    }
+
+    @Test
+    void thereIsNoTimeLeftOnceItIsPaidOrWhenNobodyKnowsIt() throws Exception {
+        OrderView paid = Facts.partial();
+        List.of(Facts.created(), Facts.paid()).forEach(f -> paid.apply(f, Facts.T0));
+        OrderView old = Facts.partial();
+        old.apply(Facts.createdBeforeTheTimeLimit(), Facts.T0);
+        when(store.findById(ORDER)).thenReturn(Optional.of(paid), Optional.of(old));
+
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), CUSTOMER))
+                .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.paymentDueAt").isNotEmpty())
+                .andExpect(jsonPath("$.paymentTimeLeftSeconds").isEmpty());
+        mvc.perform(asCustomer(get("/api/v1/orders/{id}", ORDER), CUSTOMER))
+                .andExpect(jsonPath("$.status").value("CREATED"))
+                .andExpect(jsonPath("$.paymentDueAt").isEmpty())
+                .andExpect(jsonPath("$.paymentTimeLeftSeconds").isEmpty());
     }
 
     @Test
@@ -276,7 +314,8 @@ class OrderQueryControllerTest {
         OrderView view = OrderView.partial(orderId, TENANT, Facts.T0);
         OrderCreatedFact base = Facts.created();
         view.apply(new OrderCreatedFact(0, Facts.T0.plusSeconds(second), CUSTOMER, "USD", base.lines(),
-                base.deliveryFee(), base.discount(), base.total(), base.pickup(), base.dropoff()), Facts.T0);
+                base.deliveryFee(), base.discount(), base.total(), base.pickup(), base.dropoff(),
+                base.paymentDueAt()), Facts.T0);
         return view;
     }
 }

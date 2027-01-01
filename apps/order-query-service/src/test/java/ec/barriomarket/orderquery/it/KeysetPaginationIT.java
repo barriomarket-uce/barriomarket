@@ -60,7 +60,7 @@ class KeysetPaginationIT extends AbstractIntegrationTest {
             String orderId = UUID.randomUUID().toString();
             projection.project(new ProjectionCommand(orderId, tenant, new OrderCreatedFact(0,
                     t0.plusSeconds(i / 2), customerId, "USD", List.of(new OrderLineView("SKU-1", "Empanada", "1.50", 2)),
-                    "1.00", "0.00", "4.00", new GeoPoint(-0.18, -78.46), new GeoPoint(-0.19, -78.47))));
+                    "1.00", "0.00", "4.00", new GeoPoint(-0.18, -78.46), new GeoPoint(-0.19, -78.47), null)));
             ids.add(orderId);
         }
         return ids;

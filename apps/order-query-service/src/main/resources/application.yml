@@ -34,6 +34,10 @@ spring:
         spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
         spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
         schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8085/apis/ccompat/v7}
+        # Its client would wait 60 s, four times. The error handler tries again
+        http.connect.timeout.ms: 5000
+        http.read.timeout.ms: 5000
+        max.retries: 0
         specific.avro.reader: true
         avro.use.logical.type.converters: true
   lifecycle:

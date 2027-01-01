@@ -178,7 +178,8 @@ class ApplicationServicesTest {
             String id = customerId + "-order-" + i;
             OrderCreatedFact base = Facts.created();
             project(id, new OrderCreatedFact(0, Facts.T0.plusSeconds(i), customerId, "USD", base.lines(),
-                    base.deliveryFee(), base.discount(), base.total(), base.pickup(), base.dropoff()));
+                    base.deliveryFee(), base.discount(), base.total(), base.pickup(), base.dropoff(),
+                    base.paymentDueAt()));
             ids.add(id);
         }
         return ids;

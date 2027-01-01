@@ -15,6 +15,7 @@ live map of the delivery (BM-48); and the zone of the store (BM-43).
 | `/cliente/tienda?tienda=<slug>` | `CUSTOMER` | CUS-06, the store, and CUS-07, the product, over it. CUS-08.m1, over any screen that adds to the cart |
 | `/cliente/carrito` | `CUSTOMER` | CUS-08 |
 | `/cliente/confirmar` | `CUSTOMER` | CUS-09 |
+| `/cliente/pago?id=<uuid>` | `CUSTOMER` | CUS-10, the payment of an order that exists already |
 | `/cliente/pedidos` | `CUSTOMER` | CUS-14 |
 | `/cliente/pedido?id=<uuid>` | `CUSTOMER` | CUS-11 and CUS-12.m1 until the store answers, CUS-12 (the map) until the delivery, then CUS-15 |
 | `/cliente/pedido?id=<uuid>&vista=detalle` | `CUSTOMER` | CUS-15, also while there is a map |
@@ -35,6 +36,7 @@ src/session   Cognito client, session, roles and zones
 src/api       the only HTTP client of the API
 src/shop      stores and menus of the catalog, money in cents, cart, checkout and demonstration addresses
 src/orders    order, status map with the rules of the store, reads, actions and lists, for both zones
+src/payment   the payment of an order, its refund and the test cards
 src/state     state outside React, and the periodic reads
 src/tracking  live position of the courier (WebSocket) and the saved route, without React
 src/map       the map of an order, with Leaflet, and where its images come from
@@ -178,10 +180,10 @@ Sign in again after that.
 
 The session belongs to the tab, so two windows of the same browser are enough:
 
-1. In one, sign in as `demo-customer` and buy something.
+1. In one, sign in as `demo-customer` and buy something. It ends in the payment.
 2. In the other, sign in as `demo-owner`. The order is in "Nuevos", under "Esperando el pago del cliente".
-3. The customer cannot pay on the web yet (BM-63): run `order.mjs pay` of the next section. The order moves to
-   "Por aceptar" and the alert rings. An order that nobody pays is cancelled after 15 minutes.
+3. The customer presses "Usar" on one of the test cards, and "Pagar". The order moves to "Por aceptar" and the alert
+   rings. An order that nobody pays is cancelled after 15 minutes.
 4. Press "Aceptar", then "Listo". The customer sees each change within 5 s.
 5. With the simulator of the next section, "Repartidor asignado" appears, and the order leaves the board when the
    courier picks it up. It stays in "Historial". Without the simulator, it ends in "Sin repartidor disponible" and
@@ -189,11 +191,21 @@ The session belongs to the tab, so two windows of the same browser are enough:
 
 `demo-staff` accepts, rejects and marks ready, but does not cancel.
 
+### Pay, and what each answer looks like
+
+The screen accepts only the four test cards of payment-service. One of them charges and never answers: the screen says
+"Estamos confirmando tu pago" for about 10 s, and then goes on by itself. To see an answer that is lost, set the browser
+offline right after "Pagar". The rules are in ADR-017.
+
+The web sends the card only in the body of its request, and keeps it nowhere (`e2e/payment.spec.ts` looks for it in the
+storage, the address, the console and the other requests). Keep it so: never put it in a state, an error or a log.
+Edge remembers the month and the year on its own: ADR-017 says what was measured.
+
 ### Move an order without the screens of the store
 
 A script pays as `demo-customer`, with a test card, and does the rest as `demo-owner`; the tests use it. It refuses any
 address that is not this computer. The id is
-the one in the address of the order, `/cliente/pedido?id=<uuid>`:
+the one in the address of the order, `/cliente/pedido?id=<uuid>`, or of its payment:
 
 ```powershell
 $id = '<uuid>'

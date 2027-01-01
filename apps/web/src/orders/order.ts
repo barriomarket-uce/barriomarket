@@ -1,5 +1,6 @@
 import { parseUuid } from '../api/uuid';
 import type { GeoPoint } from '../map/geo';
+import { monotonicNow } from '../state/monotonic';
 import { type Cents, parseAmount } from '../shop/money';
 
 export interface OrderLine {
@@ -42,6 +43,10 @@ export interface Order {
   dispatchFailed: boolean;
   cancellationReason?: string;
   rejectionReason?: string;
+  /** It was cancelled because nobody paid it in time */
+  paymentExpired?: boolean;
+  /** Until when it can be paid, as monotonicNow: the service says how long is left, not the clock of the device */
+  payBy?: number;
   dates: Partial<Record<Moment, Date>>;
 }
 
@@ -72,13 +77,16 @@ export function parsePoint(value: unknown): GeoPoint | undefined {
 }
 
 /** Why order-command-service cancels an order by itself. The people write any other reason. */
+const PAYMENT_EXPIRED = 'PAYMENT_EXPIRED';
 const PLATFORM_REASONS: Record<string, string> = {
-  PAYMENT_EXPIRED: 'No se pagó a tiempo',
+  [PAYMENT_EXPIRED]: 'No se pagó a tiempo',
   RESERVATION_LOST: 'Las unidades ya no estaban reservadas. El pago se devuelve completo',
 };
 
 const cancellationText = (reason?: string) =>
   reason !== undefined && Object.hasOwn(PLATFORM_REASONS, reason) ? PLATFORM_REASONS[reason] : reason;
+
+const payBy = (seconds: unknown) => (typeof seconds === 'number' && seconds >= 0 ? monotonicNow() + seconds * 1_000 : undefined);
 
 export function parseOrder(value: unknown): Order {
   const raw = (value ?? {}) as Record<string, unknown>;
@@ -113,6 +121,8 @@ export function parseOrder(value: unknown): Order {
       dispatchFailed: typeof raw['dispatchFailure'] === 'object' && raw['dispatchFailure'] !== null,
       cancellationReason: cancellationText(text('cancellationReason')),
       rejectionReason: text('rejectionReason'),
+      paymentExpired: text('cancellationReason') === PAYMENT_EXPIRED,
+      payBy: payBy(raw['paymentTimeLeftSeconds']),
       dates,
     };
   } catch (error) {

@@ -4,6 +4,7 @@ import ec.barriomarket.order.adapters.out.grpc.FakeInventoryServer.State;
 import ec.barriomarket.order.it.Instance.Answer;
 import ec.barriomarket.order.it.Instance.NewOrder;
 import io.grpc.Status;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,6 +44,19 @@ class CreationTimeLimitsIT extends AbstractIntegrationTest {
     private final String tenant = UUID.randomUUID().toString();
     private final NewOrder order = NewOrder.in(tenant);
     private final CountDownLatch never = new CountDownLatch(1);
+
+    @BeforeAll
+    static void prepareTheSharedInstance(@Autowired ApplicationContext context) {
+        prepare(new Instance(context));
+    }
+
+    /**
+     * The first order of a process runs code for the first time, before its time starts to count. These tests measure
+     * what an order waits for, so each instance creates a normal one first, in another store.
+     */
+    private static void prepare(Instance service) {
+        assertThat(service.create(NewOrder.in(UUID.randomUUID().toString())).summary()).isEqualTo("201");
+    }
 
     @BeforeEach
     void instance(@Autowired ApplicationContext context) {
@@ -156,6 +170,7 @@ class CreationTimeLimitsIT extends AbstractIntegrationTest {
         try (PostgresProxy proxy = new PostgresProxy(POSTGRES.getHost(), POSTGRES.getMappedPort(5432));
              Instance other = startInstance(Map.of("spring.datasource.url", "jdbc:postgresql://localhost:" + proxy.port()
                      + "/barriomarket?prepareThreshold=0&connectTimeout=2&socketTimeout=10"))) {
+            prepare(other);
             INVENTORY.afterReserve(tenant, id -> proxy.loseTheNextCommit(PostgresProxy.Fault.LATE_COMMIT));
             assertInTime("Commit without an answer", other.create(order), "503", 12.4, 13.1);
             assertThat(orders()).isZero();

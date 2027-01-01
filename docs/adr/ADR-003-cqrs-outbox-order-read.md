@@ -30,8 +30,8 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
   2. Bloquea las filas pendientes más antiguas (`ORDER BY id LIMIT <lote> FOR UPDATE`).
   3. Las envía con `send()` sin bloquear, con producer idempotente y `acks=all`, y hace `flush()`.
   4. Revisa los resultados en orden. Marca `published_at` hasta el primer fallo; en la fila fallida incrementa `attempts` y guarda `last_error`, y las siguientes se reintentan en el próximo ciclo (nunca se saltan).
-  5. Si un `send()` lanza una excepción o devuelve un *future* ya fallido (Kafka caído), deja de enviar el resto del lote: el peor caso por ciclo es un solo `max.block.ms`.
-  6. `delivery.timeout.ms` + `max.block.ms` (15 s + 5 s) se mantienen por debajo del timeout de la transacción (30 s), y se valida al arrancar.
+  5. Si un `send()` lanza una excepción o devuelve un *future* ya fallido (Kafka caído, o el registro de esquemas sin responder), deja de enviar el resto del lote: cada ciclo espera como mucho una vez a cada uno.
+  6. El peor caso de un ciclo queda por debajo del timeout de la transacción (40 s), y se valida al arrancar: `max.block.ms` (5 s), el registro de esquemas (5 s para conectar y 5 s para leer) y `delivery.timeout.ms` (15 s). Además, a los 5 s deja de enviar filas nuevas, porque un registro lento puede tardar en cada esquema. **Un ciclo más largo se desharía con sus eventos ya en Kafka, y el siguiente los repetiría.** Ver [Plazos del registro de esquemas](#plazos-del-registro-de-esquemas-bm-63).
   7. Una tarea programada borra por lotes los eventos publicados hace más de 7 días.
   8. Que Kafka no esté disponible no afecta la readiness del servicio: el outbox absorbe la caída.
 - **Lectura:** `order-query-service` mantiene una proyección propia en el esquema **`order_read`** de la misma RDS (rol `svc_order_qry`), alimentada por `order-events`, `order-ready-topic` y `fleet-events`. El detalle está en [Lado de lectura (BM-34)](#lado-de-lectura-bm-34).
@@ -91,6 +91,22 @@ La librería `libs/java/kafka-consumer` fija la regla para `order-command-servic
 - **Por qué se termina saltando:** un esquema que de verdad no existe bloquearía la partición para siempre. Solo puede pasar si se pierde Kafka, y con él también los eventos.
 - `fleet-dispatch-engine` no salta un 404: lo repite sin límite.
 - Cada caso tiene una prueba unitaria. Una de integración corta el registry, lo recupera y comprueba que el evento se aplica.
+
+### Plazos del registro de esquemas (BM-63)
+
+El cliente Java de Confluent espera 60 s por respuesta y reintenta 3 veces por su cuenta. Con un registro que acepta la conexión y no responde:
+
+| Relay, una sola solicitud sin respuesta | Antes | Ahora |
+|---|---|---|
+| Duración del ciclo | 61,0 s | 5,0 s |
+| Transacción | Vencida a los 30 s y deshecha | Guarda lo enviado antes del fallo |
+| Eventos en Kafka | Los ya enviados, **dos veces** | Cada uno una vez y en orden |
+
+- **Plazos:** 5 s para conectar, 5 s para leer y `max.retries: 0`, en los productores y consumidores de los cinco servicios Java. Con 5 s y los 3 reintentos, el relay aún podría esperar más de 20 s. Ya reintentan el relay, en el ciclo siguiente, y los consumidores, sin límite y sin saltar el evento.
+- **Arranque lento:** con el registro cerrado, después con 503 y después tardando 3 s por respuesta, todo se publica una vez y en orden.
+- **Go no tenía el problema:** su cliente corta a los 10 s y no reintenta solo. Cada intento de `tracking-service` tiene 5 s, y cada ciclo del relay de `fleet-dispatch-engine`, 20 s.
+- **Cómo apareció:** Functional Tests falló con un ciclo de 61 s y 8 eventos publicados dos veces. No se sabe por qué Apicurio dejó esa solicitud sin respuesta. El relay sigue siendo de entrega al menos una vez: los consumidores descartan repetidos.
+- Lo prueban `RegistryOutageIT` y `FleetEventsConsumerIT`.
 
 ### Métricas del lado de lectura y gate de REQ-16
 

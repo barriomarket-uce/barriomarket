@@ -37,7 +37,8 @@ class AvroEventMapperTest {
     static Stream<DomainEvent> events() {
         return Stream.of(
                 new OrderCreated(UUID.randomUUID(), ORDER, "tenant-1", 0, AT, "customer-1", OrderFixtures.lines(),
-                        Money.of("1.00"), Money.of("0.50"), Money.of("11.00"), OrderFixtures.PICKUP, DROPOFF),
+                        Money.of("1.00"), Money.of("0.50"), Money.of("11.00"), OrderFixtures.PICKUP, DROPOFF,
+                        AT.plusSeconds(900)),
                 new OrderPaid(UUID.randomUUID(), ORDER, "tenant-1", 1, AT, Money.of("11.00"), "PAY-1"),
                 new OrderPaid(UUID.randomUUID(), ORDER, "tenant-1", 1, AT, Money.of("11.00"), null),
                 new OrderAccepted(UUID.randomUUID(), ORDER, "tenant-1", 2, AT),

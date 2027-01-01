@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { CANCELLATION_REASONS } from '../orders/customer-cancellation';
+import type { Order } from '../orders/order';
 import type { ActionFailure, OrderAction } from '../orders/order-action';
+import { formatMoney } from '../shop/money';
 import { useObservable } from '../state/use-observable';
 import { Banner } from '../ui/banner';
 import { Button } from '../ui/button';
@@ -22,13 +24,14 @@ export const CANCELLATION_MESSAGES: Record<ActionFailure, string> = {
 
 interface CancelDialogProps {
   cancellation: OrderAction;
+  order: Order;
   /** False when the store accepted while the dialog was open */
   cancellable: boolean;
   onClose: () => void;
 }
 
-/** CUS-12.m1. It does not mention the refund, which payment-service makes by itself. */
-export function CancelDialog({ cancellation, cancellable, onClose }: CancelDialogProps) {
+/** CUS-12.m1. payment-service gives the money back by itself, and the whole of it. */
+export function CancelDialog({ cancellation, order, cancellable, onClose }: CancelDialogProps) {
   const state = useObservable(cancellation);
   const [reason, setReason] = useState<string>();
   const busy = state.step === 'sending';
@@ -39,7 +42,12 @@ export function CancelDialog({ cancellation, cancellable, onClose }: CancelDialo
     <Modal variant="dialog" title="¿Cancelar tu pedido?" onClose={onClose}>
       {failure !== 'changed' && (
         <>
-          <p className={styles.text}>Puedes cancelarlo mientras la tienda no lo acepte.</p>
+          <p className={styles.text}>
+            Puedes cancelarlo mientras la tienda no lo acepte.{' '}
+            {order.status === 'PAID'
+              ? `Te devolvemos el total: ${formatMoney(order.total)}.`
+              : 'Si un pago está en camino, se devuelve completo.'}
+          </p>
           <fieldset className={styles.reasons} disabled={busy}>
             <legend>Motivo (opcional)</legend>
             {CANCELLATION_REASONS.map((option) => (

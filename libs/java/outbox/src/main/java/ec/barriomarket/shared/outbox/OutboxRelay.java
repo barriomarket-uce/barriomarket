@@ -31,8 +31,10 @@ import java.util.concurrent.TimeoutException;
  * without blocking, flushes the producer and then checks the results in id order: rows up to the
  * first failure are marked published, the failed row gets attempts + 1 and last_error, and the rest
  * stay pending for the next cycle. Sending stops at the first send() that throws or returns an
- * already failed future (for example metadata timeouts while Kafka is down), so a cycle waits at most
- * one max.block.ms.
+ * already failed future (for example metadata timeouts while Kafka is down, or a schema registry that
+ * does not answer), so a cycle waits at most once for each of them. It also stops when the cycle has been
+ * sending for sendFor, because each new schema of a slow registry takes its own time: the rows that are
+ * left wait for the next cycle, and this one ends before its transaction does.
  *
  * <p>The record key is the tenant id and the headers are eventId, eventType, tenantId, the aggregate
  * id (named by {@link OutboxIdentity#aggregateName()}) and correlationId. The relay runs outside any
@@ -58,10 +60,11 @@ public class OutboxRelay {
     private final OutboxIdentity identity;
     private final int batchSize;
     private final Duration resultTimeout;
+    private final Duration sendFor;
 
     public OutboxRelay(OutboxStore store, OutboxPayloadCodec codec, Producer<String, Object> producer,
                        TransactionTemplate transaction, OutboxMetrics metrics, Clock clock, OutboxIdentity identity,
-                       int batchSize, Duration resultTimeout) {
+                       int batchSize, Duration resultTimeout, Duration sendFor) {
         this.store = store;
         this.codec = codec;
         this.producer = producer;
@@ -71,6 +74,7 @@ public class OutboxRelay {
         this.identity = identity;
         this.batchSize = batchSize;
         this.resultTimeout = resultTimeout;
+        this.sendFor = sendFor;
     }
 
     @Scheduled(fixedDelayString = "${outbox.relay.fixed-delay-ms:500}",
@@ -106,7 +110,11 @@ public class OutboxRelay {
 
         List<Future<RecordMetadata>> futures = new ArrayList<>(batch.size());
         Throwable sendError = null;
+        Instant stopSendingAt = clock.instant().plus(sendFor);
         for (OutboxRecord row : batch) {
+            if (!futures.isEmpty() && clock.instant().isAfter(stopSendingAt)) {
+                break;
+            }
             try (RowMdc ignored = new RowMdc(row)) {
                 Future<RecordMetadata> future = producer.send(toProducerRecord(row));
                 futures.add(future);

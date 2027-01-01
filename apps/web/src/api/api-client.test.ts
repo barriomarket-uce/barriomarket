@@ -61,6 +61,41 @@ describe('401', () => {
   });
 });
 
+describe('a request that is sent once', () => {
+  const once = () => api.request('/api/v1/payments', { method: 'POST', body: '{"card":1}', once: true });
+
+  test('a 401 renews the session and does not repeat it', async () => {
+    fetchFn.mockImplementation(async (_, init) => new Response(null, { status: tokenOf(init) === NEW ? 200 : 401 }));
+    await expect(once()).rejects.toMatchObject({ status: 401 });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn.mock.calls[0]?.[1]).not.toHaveProperty('once');
+    expect(session.getState().status).toBe('signed-in');
+    // The next one, which the user sends, has the new token
+    expect((await once()).status).toBe(200);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  test('a 401 when the session is over ends it, and does not repeat it either', async () => {
+    fetchFn.mockImplementation(async () => new Response(null, { status: 401 }));
+    cognito.refresh.mockRejectedValue(new SessionEndedError('over'));
+    await expect(once()).rejects.toThrow(SessionEndedError);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  test('a 401 without network to renew is still a 401: the gateway refused the request', async () => {
+    fetchFn.mockImplementation(async () => new Response(null, { status: 401 }));
+    cognito.refresh.mockRejectedValue(new NetworkError());
+    await expect(once()).rejects.toMatchObject({ status: 401 });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  test('without an answer it is not repeated', async () => {
+    fetchFn.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(once()).rejects.toThrow(NetworkError);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+});
+
 test('403 does not end the session or renew the token', async () => {
   fetchFn.mockResolvedValue(new Response(null, { status: 403 }));
   await expect(api.request('/api/v1/tenants/1')).rejects.toThrow(ForbiddenError);

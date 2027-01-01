@@ -1,0 +1,18 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "kind-scripts",
+  "projectType": "library",
+  "sourceRoot": "deploy/kind",
+  "tags": ["scope:edge", "type:lib", "lang:ts"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default"],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "node --test deploy/kind/down.test.mjs"
+      }
+    }
+  }
+}

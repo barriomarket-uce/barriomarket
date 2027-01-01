@@ -80,7 +80,7 @@ public abstract class AbstractIntegrationTest {
         ENGINE.start();
         ENGINE.warmUp(); // the tests use the deadline of production
         Startables.deepStart(POSTGRES, KAFKA, APICURIO).join();
-        createSchemasAndRoles();
+        createSchemasAndRoles("barriomarket");
         createTopics();
     }
 
@@ -142,18 +142,28 @@ public abstract class AbstractIntegrationTest {
     }
 
     /** Runs the shared SQL exactly as Compose and up.sh do (one dev password per role). */
-    private static void createSchemasAndRoles() {
+    private static void createSchemasAndRoles(String database) {
         List<String> command = new java.util.ArrayList<>(List.of(
-                "psql", "-v", "ON_ERROR_STOP=1", "-U", "bm_admin", "-d", "barriomarket"));
+                "psql", "-v", "ON_ERROR_STOP=1", "-U", "bm_admin", "-d", database));
         for (String role : List.of("auth", "order_cmd", "order_qry", "payment", "inventory", "catalog", "fleet",
                 "billing", "notification", "reporting", "ai", "merchant", "n8n", "backup")) {
             command.addAll(List.of("-v", "pw_" + role + "=dev_" + role));
         }
         command.addAll(List.of("-f", "/schemas/bm-schemas.sql"));
+        runInPostgres(command);
+    }
+
+    /** One more database, for a test that cannot share the outbox with the relays of the others. */
+    protected static void createDatabase(String name) {
+        runInPostgres(List.of("createdb", "-U", "bm_admin", name));
+        createSchemasAndRoles(name);
+    }
+
+    private static void runInPostgres(List<String> command) {
         try {
             Container.ExecResult result = POSTGRES.execInContainer(command.toArray(String[]::new));
             if (result.getExitCode() != 0) {
-                throw new IllegalStateException("bm-schemas.sql failed: " + result.getStderr());
+                throw new IllegalStateException(command.getFirst() + " failed: " + result.getStderr());
             }
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e);

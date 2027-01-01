@@ -23,8 +23,14 @@ bash scripts/academy/gateway-balancer.sh --target kind   # Kong as in PROD; up.s
 bash deploy/kind/down.sh
 ```
 
-`up.sh` can run again to change the profile or to load new images. It stops the services of Docker Compose, which share
-the consumer groups of Kafka with the ones of the cluster, and keeps its brokers and stores.
+`up.sh` can run again to change the profile or to load new images.
+
+The brokers and the stores run in the project `barriomarket-kind` of Docker Compose, with its own volumes: the orders of
+the load tests never reach the everyday database (`barriomarket`). The ports are the same, so `up.sh` stops at once,
+without touching anything, while another project uses one. `down.sh` deletes the containers **and the volumes** of that
+project. `KIND_COMPOSE_PROJECT` gives it another name, which must start with `barriomarket-kind`: with any other, both
+scripts refuse.
+
 `--chart-args "--set shutdown.preStopSeconds=0"` adds Helm arguments to every service.
 
 The cluster is `bm-local`, and its kubeconfig is `~/.bm-academy/kind/kubeconfig`. The scripts of this folder use only
@@ -42,8 +48,8 @@ Three workers in two zones. With `--profile full`, an HAProxy on `http://localho
 with the same health check (HTTP every 10 s, two answers to change the state).
 
 Strapi of the cluster uses the database of Compose, but it has its own volume for the photos. It loads both on its first
-start, so if the one of Compose has already started, the stores are there and their photos answer 404. To have them,
-start from an empty database.
+start, so with a new cluster over an old database the stores are there and their photos answer 404. `down.sh` and
+`up.sh` start from an empty one.
 
 ## What it does not test
 

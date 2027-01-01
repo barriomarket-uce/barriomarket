@@ -8,6 +8,7 @@ import ec.barriomarket.inventory.domain.model.Sku;
 import ec.barriomarket.inventory.domain.model.StockLevel;
 import ec.barriomarket.inventory.domain.model.TenantId;
 import ec.barriomarket.inventory.ports.in.AdjustStockUseCase;
+import ec.barriomarket.inventory.ports.in.StartPermit;
 import ec.barriomarket.inventory.ports.in.ExpireReservationUseCase;
 import org.junit.jupiter.api.Test;
 
@@ -107,7 +108,7 @@ class StockConcurrencyIT extends AbstractIntegrationTest {
             int call = i;
             if (i % 10 == 0) {
                 tasks.add(repeating(() -> instance(call / 10).bean(AdjustStockUseCase.class)
-                        .setAvailable(tenant, sku, new AvailableUnits(call % 30))));
+                        .setAvailable(tenant, sku, new AvailableUnits(call % 30), StartPermit.ALWAYS)));
             } else {
                 tasks.add(() -> {
                     UUID order = UUID.randomUUID();
@@ -126,7 +127,7 @@ class StockConcurrencyIT extends AbstractIntegrationTest {
         }
         store.assertReservedMatchesTheOpenReservations();
         int reserved = store.units("SKU-A").reserved();
-        StockLevel last = first.bean(AdjustStockUseCase.class).setAvailable(tenant, sku, new AvailableUnits(7));
+        StockLevel last = first.bean(AdjustStockUseCase.class).setAvailable(tenant, sku, new AvailableUnits(7), StartPermit.ALWAYS);
         assertThat(last.available()).isEqualTo(7);
         assertThat(store.units("SKU-A")).isEqualTo(new StockFixture.Units(reserved + 7, reserved));
     }

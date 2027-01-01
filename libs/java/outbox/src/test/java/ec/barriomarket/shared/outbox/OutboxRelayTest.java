@@ -40,6 +40,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** Relay behaviour with a simulated Kafka producer and an in-memory outbox. */
 class OutboxRelayTest {
@@ -64,7 +66,7 @@ class OutboxRelayTest {
         transactionManager = new CountingTransactionManager();
         relay = new OutboxRelay(store, codec, producer, new TransactionTemplate(transactionManager),
                 new OutboxMetrics(new SimpleMeterRegistry(), store), Clock.fixed(NOW, ZoneOffset.UTC), IDENTITY, 10,
-                Duration.ofSeconds(1));
+                Duration.ofSeconds(1), Duration.ofSeconds(5));
         for (int i = 0; i < 4; i++) {
             store.add(i == 3 ? "ready-topic" : "sample-events");
         }
@@ -208,11 +210,32 @@ class OutboxRelayTest {
         assertThat(store.pendingIds()).hasSize(4);
     }
 
+    /** Each send takes 3 s, as when a slow registry learns a schema: the third row does not fit in the 5 s. */
+    @Test
+    void stopsSendingWhenTheTimeOfTheCycleIsOverAndLeavesTheRestForTheNextOne() {
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenAnswer(call -> NOW.plusSeconds(3L * producer.sendCalls));
+        relay = new OutboxRelay(store, codec, producer, new TransactionTemplate(transactionManager),
+                new OutboxMetrics(new SimpleMeterRegistry(), store), clock, IDENTITY, 10,
+                Duration.ofSeconds(1), Duration.ofSeconds(5));
+
+        OutboxRelay.RelayResult result = relay.relayOnce();
+
+        assertThat(result.failed()).isFalse();
+        assertThat(result.published()).isEqualTo(2);
+        assertThat(store.pendingIds()).containsExactly(3L, 4L);
+
+        relay.relayOnce();
+
+        assertThat(store.pendingIds()).isEmpty();
+        assertThat(producer.sent).hasSize(4);
+    }
+
     @Test
     void doesNotRepeatTheTenantHeaderWhenTheAggregateIsTheTenant() {
         relay = new OutboxRelay(store, codec, producer, new TransactionTemplate(transactionManager),
                 new OutboxMetrics(new SimpleMeterRegistry(), store), Clock.fixed(NOW, ZoneOffset.UTC),
-                new OutboxIdentity(IDENTITY.advisoryLockKey(), "tenantId"), 10, Duration.ofSeconds(1));
+                new OutboxIdentity(IDENTITY.advisoryLockKey(), "tenantId"), 10, Duration.ofSeconds(1), Duration.ofSeconds(5));
 
         relay.relayOnce();
 
