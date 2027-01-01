@@ -61,13 +61,15 @@ The three are idempotent. Business results are values of the response. The compl
 
 ### Time of a call
 
-**Every call is answered in less than 3 seconds. Callers use a deadline of 3 s.**
+**Every call is answered in less than 3 seconds, except perhaps the first one after a pod starts:** it runs code for the
+first time before its time starts to count, and can take somewhat longer on a slow machine. Callers use a deadline of 3 s,
+so that one may end with `DEADLINE_EXCEEDED`; it can be repeated like any other.
 
 | Limit | Value |
 |---|---|
 | Wait for a connection of the pool | 1 s |
 | Transaction, with every wait for a lock | 2 s |
-| The whole call, from its arrival, whatever happens | 2.5 s |
+| The whole call, from when its headers reach the service, whatever happens | 2.5 s |
 | Calls in progress; the next ones are refused at once | 100 |
 
 `UNAVAILABLE` does not say if the operation was done: the work of a call out of time can still end. Repeating the same
@@ -103,8 +105,9 @@ Through Kong, `/api/v1/inventory` ([openapi.yaml](openapi.yaml), also in `/docs/
 repeating it gives the same result. Any other group gets `403`. Errors are RFC 9457 problem details; a request
 without a result in time is `503` with `Retry-After` and `code: INVENTORY_UNAVAILABLE`.
 
-**Every request is answered in less than 3 seconds**, with the limits of a gRPC call: 2.5 s in all
-(`inventory.request.timeout`) and 100 in progress. The next ones get the same `503` at once.
+A request has 2.5 s (`inventory.request.timeout`), counted from when it reaches the controller. **Its answer takes less than
+3 seconds, except perhaps the first one after a pod starts**, which can take somewhat longer on a slow machine. There are
+100 in progress at most; the next ones get the same `503` at once.
 
 **A `503` to a `PUT` does not say if the change was stored.** Read the stock again before changing it.
 

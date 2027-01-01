@@ -1170,7 +1170,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **CI:** el POM padre se instala una vez antes que las librerías de Java, y `npm ci` se repite solo si se corta una descarga. Los dos fallos de `qa` se reprodujeron antes de corregirlos.
   - **kind:** `deploy/kind` tiene su propio proyecto de Compose, `barriomarket-kind`, y `down.sh` se niega con cualquier otro. Probado sin levantar el clúster.
   - **Sin probar:** AWS, un ciclo completo de kind con el proyecto nuevo, y el pago en teléfonos reales, Firefox y Safari.
-- 2027-01-01: **Functional Tests falló cuatro veces en la misma PR, cada vez por una causa distinta** (`feat/BM-63-customer-payment`, BM-63). Las cuatro existían antes.
+- 2027-01-01: **Functional Tests falló cinco veces en la misma PR** (`feat/BM-63-customer-payment`, BM-63). Cuatro causas existían antes; la quinta era de una prueba nueva.
   - **El relay repetía eventos si el registro de esquemas no respondía.** Esperaba 61 s, su transacción vencía a los 30 s y el ciclo siguiente publicaba otra vez lo enviado. Ahora espera 5 s. Antes y después en [ADR-003](adr/ADR-003-cqrs-outbox-order-read.md#plazos-del-registro-de-esquemas-bm-63).
   - **`TimeLimitsIT` (pagos):** la solicitud original puede guardar el cobro después de responder 202, y la prueba exigía que lo hiciera el proceso periódico. Ahora prueba los dos órdenes, con un cobro y un evento en cada uno.
   - **`service.test.ts` (catálogo):** una petición que vio la caché vacía y siguió cuando la lectura de las demás ya había terminado hace otra. Es aceptable: devuelve y guarda lo mismo. La prueba espera ahora a que las 50 coincidan.
@@ -1182,6 +1182,24 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     | Base de datos congelada | 10.020 ms (GET) | 2.515 ms (GET) y 1.018 ms (PUT) |
 
     Un PUT que vence esperando la conexión ya no cambia el stock. Si su transacción había empezado, puede guardarse después del 503: hay que volver a leer.
+  - **Las pruebas de tiempo medían también el arranque.** La prueba nueva de la API de inventario falló en GitHub con 3,11 s: era la primera petición del proceso, que ejecuta código por primera vez antes de que empiece a contar su plazo. `TimeLimitsIT` de inventario y de pagos y `CreationTimeLimitsIT` de pedidos hacen ahora antes peticiones normales. Ningún límite ni plazo cambia.
+
+    Medido en frío en local: cada prueba sola, en un proceso nuevo, con 4 procesadores compartidos con 8 procesos de carga. Así, la prueba que falló en GitHub tarda 3,14 s. Una ejecución de cada una, y hasta cuatro de las de menos margen. Se da el peor tiempo.
+
+    | Prueba | Antes | Después | Límite | Margen |
+    |---|---|---|---|---|
+    | Inventario, REST: conexión ocupada y después stock bloqueado | 3,15 s, falla | 2,71 s | 3 s | 0,29 s |
+    | Inventario, REST: stock bloqueado | 3,21 s, falla | 2,33 s | 3 s | 0,67 s |
+    | Inventario, REST: cambio que no llegó a empezar | 3,43 s, falla | 2,69 s | 3 s | 0,31 s |
+    | Inventario, REST: base congelada | 1,38 s | 2,64 s | 3 s | 0,36 s |
+    | Inventario, gRPC: 30 llamadas con el stock bloqueado | 2,81 s | 2,31 s | 3 s | 0,69 s |
+    | Pedidos: el commit que nadie responde | Falla: el catálogo agota su tiempo | 12,55 s | 13,1 s | 0,55 s |
+    | Pedidos: inventario colgado | 7,78 s, falla | 6,17 s | 7,5 s | 1,33 s |
+    | Pagos: base congelada después del cobro | 7,71 s | 7,04 s | 8,2 s | 1,16 s |
+
+    En frío fallaban 3 de las 8 pruebas de inventario y 4 de las 7 de pedidos; ahora ninguna por tiempo. En los servicios, la primera petición de un pod recién arrancado puede pasar algo de los 3 s en una máquina lenta. No se añadió código de arranque.
+
+    **Sin explicar:** con esa carga, 3 de las 65 ejecuciones no llegaron a medir porque la segunda instancia no consiguió a tiempo una conexión al arrancar. No aparece en los registros de GitHub guardados.
   - **Para BM-64: otras rutas REST de Java que suman esperas sin plazo total.** No se corrigieron. Leído en el código y la configuración, sin medir:
 
     | Servicio | Rutas | Lo que se suma |

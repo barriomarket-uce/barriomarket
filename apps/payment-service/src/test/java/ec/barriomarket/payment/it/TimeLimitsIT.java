@@ -3,8 +3,12 @@ package ec.barriomarket.payment.it;
 import ec.barriomarket.payment.adapters.in.rest.RequestDeadline;
 import ec.barriomarket.payment.it.HookedGateway.Step;
 import ec.barriomarket.payment.it.Instance.Answer;
+import ec.barriomarket.payment.ports.in.TrackOrderUseCase;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.sql.DataSource;
@@ -26,6 +30,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TimeLimitsIT extends AbstractIntegrationTest {
 
     private static final Duration LIMIT = Duration.ofMillis(8200);
+
+    /**
+     * The first request of a process runs code for the first time, before its time starts to count. These tests measure
+     * what a request waits for, so the instance attends a normal payment and its reading first.
+     */
+    @BeforeAll
+    static void prepareTheSharedInstance(@Autowired ApplicationContext context) {
+        Instance service = Instance.of(context);
+        TestOrder other = TestOrder.random();
+        service.bean(TrackOrderUseCase.class).track(other.created());
+        assertThat(service.pay(other, Instance.APPROVED).summary()).isEqualTo("201 PAYMENT_APPROVED");
+        assertThat(service.read(other).status()).isEqualTo(200);
+    }
 
     private static void assertInTime(Answer answer, String expected) {
         System.out.println(answer.summary() + " after " + answer.elapsed().toMillis() + " ms");
@@ -81,6 +98,8 @@ class TimeLimitsIT extends AbstractIntegrationTest {
             answers = atOnce(IntStream.range(0, 60)
                     .<Callable<Answer>>mapToObj(i -> () -> first.pay(order, Instance.APPROVED)).toList());
         }
+        System.out.println("The slowest of 60: " + answers.stream().map(Answer::elapsed).max(Duration::compareTo).orElseThrow()
+                .toMillis() + " ms");
         assertThat(answers).allSatisfy(answer -> {
             assertThat(answer.summary()).isEqualTo("503 PAYMENT_UNAVAILABLE");
             assertThat(answer.elapsed()).isLessThan(LIMIT);

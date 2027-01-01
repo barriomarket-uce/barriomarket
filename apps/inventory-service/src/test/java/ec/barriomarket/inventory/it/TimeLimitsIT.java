@@ -6,14 +6,17 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 import javax.sql.DataSource;
@@ -41,6 +44,23 @@ class TimeLimitsIT extends AbstractIntegrationTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(3);
     private static final Map<String, Integer> LINES = Map.of("SKU-A", 1);
+
+    @BeforeAll
+    static void prepareTheSharedInstance(@Autowired ApplicationContext context) {
+        prepare(Instance.of(context));
+    }
+
+    /**
+     * The first request of a process runs code for the first time, before its time starts to count. These tests measure
+     * what a request waits for, so each instance answers a normal one of each kind first, for another store.
+     */
+    private static void prepare(Instance service) {
+        StockFixture other = new StockFixture(JdbcClient.create(service.bean(DataSource.class))).with("SKU-A", 10);
+        assertThat(get(service, other).status()).isEqualTo(200);
+        assertThat(put(service, other, 5, "corr-prepare").status()).isEqualTo(200);
+        assertThat(service.reserve(UUID.randomUUID(), other.tenantId, LINES).getResult())
+                .isEqualTo(ReserveResult.RESERVE_RESULT_RESERVED);
+    }
 
     private static void assertUnavailableInTime(Callable<?> call) throws Exception {
         long start = System.nanoTime();
@@ -170,13 +190,7 @@ class TimeLimitsIT extends AbstractIntegrationTest {
     void theApiAsksToRetryWithTheStockLocked() throws Exception {
         StockFixture store = new StockFixture(db).with("SKU-A", 10);
         try (Connection lock = lockStock(store)) {
-            long start = System.nanoTime();
-            HttpStatusCode status = RestClient.create("http://localhost:" + first.httpPort()).put()
-                    .uri("/api/v1/inventory/SKU-A").contentType(MediaType.APPLICATION_JSON)
-                    .header("X-Tenant-Id", store.tenantId.toString()).header("X-User-Groups", "TENANT_OWNER")
-                    .body("{\"available\": 1}").exchange((request, response) -> response.getStatusCode());
-            assertThat(status.value()).isEqualTo(503);
-            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(LIMIT);
+            assertUnavailableInTime(put(first, store, 1, "corr-locked"));
             lock.rollback();
         }
     }
@@ -219,6 +233,7 @@ class TimeLimitsIT extends AbstractIntegrationTest {
         Instance slow = startInstance(Map.of("spring.datasource.hikari.connection-timeout", 20_000,
                 "outbox.relay.enabled", false));
         try {
+            prepare(slow);
             List<Connection> connections = takeThePool(slow);
             try {
                 assertUnavailableInTime(put(slow, store, 1, "corr-late"));
