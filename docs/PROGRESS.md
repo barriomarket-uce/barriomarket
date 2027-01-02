@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `docs/BM-65-qa-cycle-h4` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-69-e2e-cancelled-payment` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). REQ-06 y REQ-11 cumplen su checkpoint de QA (BM-65). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** nada de código. BM-65, el ciclo de QA del Sprint 4, se hizo el 2027-01-02 con `c058177`; esta PR trae su evidencia. BM-54 a BM-64, BM-66 y BM-67 ya se probaron en QA: [qué se confirmó y qué falta en PROD](#qué-confirmó-qa-y-qué-falta-en-prod-bm-65). BM-68 (arreglos de los scripts, PR #70) está en `qa` y sin probar en AWS. Lo construido hasta H3 está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-69, dos pruebas E2E que pagan un pedido cancelado; ningún servicio cambia. BM-65, el ciclo de QA del Sprint 4, se hizo el 2027-01-02 con `c058177` y su evidencia está en `qa` (PR #71). BM-54 a BM-64, BM-66 y BM-67 ya se probaron en QA: [qué se confirmó y qué falta en PROD](#qué-confirmó-qa-y-qué-falta-en-prod-bm-65). BM-68 (arreglos de los scripts, PR #70) está en `qa` y sin probar en AWS. Lo construido hasta H3 está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 4.36 (7 ciclos QA y 2 de PROD, 15.89 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2027-01-02
 
@@ -62,7 +62,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 - **Sprint 1 (H1 — Plataforma AWS):** cerrado.
 - **Sprint 2 (H2 — Núcleo transaccional):** cerrado el 2026-12-24 con sus 12 issues terminados.
 - **Sprint 3 (H3 — Logística en vivo + web):** cerrado el 2026-12-28, con BM-37 a BM-51 terminados. Plan y corte real en [`docs/planning/sprint-3.md`](planning/sprint-3.md).
-- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-68. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
+- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-69. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
 - **Convención:** cada rama, PR y commit lleva la clave del issue (rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)`, clave al final del asunto del commit).
 - **Automatización de Jira:** las reglas "PR to qa → In Review" y "PR merged to qa → Done" identifican el issue por la clave del **título** del PR, así que el título debe llevarla (por ejemplo `feat(order): add order command service (BM-23)`).
 - **PR de entrega `qa → main` (BM-16):** el PR #8 se cerró sin mergear. El release de H0 + H1 se mergeó en `main` con el PR #14 (2026-12-09, *Create a merge commit*, aprobado por el profesor). Los checkpoints de PROD de REQ-18 y REQ-22 se probaron en el ciclo de PROD (BM-25); el de REQ-22 se cumplió en BM-51 y el de REQ-18 sigue abierto por Payment.
@@ -1402,6 +1402,15 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Confirma lo que BM-64 solo había calculado para QA:** memoria, conexiones, `MINIMAL`, Apicurio y arranques. El límite del 80 % de memoria es de todo el clúster, no de cada nodo.
   - **Entre End Lab y Start Lab se esperan al menos 30 minutos.** Es un margen prudente, no medido.
   - **Pendiente antes de PROD:** [lista en `sprint-4.md`](planning/sprint-4.md#pendiente-antes-del-ciclo-de-prod-de-h4).
+- 2027-01-02: **Dos pruebas E2E que pagan un pedido cancelado aceptan todos los finales de ADR-017** (`fix/BM-69-e2e-cancelled-payment`, BM-69). Sin AWS. Ningún servicio ni plazo cambia. No se marca ningún REQ.
+  - **El fallo:** el E2E de `qa` en `84ab02f` (PR #71, solo documentación). La prueba (ac) esperaba 404 `PAYMENT_NOT_FOUND` y recibió 200 `REFUND_IN_PROGRESS`.
+  - **La causa es de la prueba, no del servicio.** Suponía que un 409 al pagar un pedido cancelado significa que no hubo cobro. En ese run, `payment-service` recibió la creación y la cancelación con 10 ms de diferencia, y el cobro cayó en medio. Es un caso de [ADR-017](adr/ADR-017-flujo-de-compra.md): 409 y reembolso, que terminó unos 0,6 s después. La comprobación final (aj) pasó.
+  - **(ac) ahora:** con 409 `ORDER_NOT_PAYABLE` y sin intento, 404 `PAYMENT_NOT_FOUND`. En los demás casos, el pago tiene que terminar en `PAYMENT_REFUNDED`.
+  - **(ai) tenía otra suposición:** que `payment-service` ya conoce el vencimiento cuando lo muestra `order-query-service`. No se ha visto fallar. Ahora acepta también 201 y 202, si el dinero vuelve. Las unidades no cambian en esos finales: un cobro de un pedido cerrado no toca el stock.
+  - **Demostrado en (ac), forzando cada caso con los servicios reales:** pasa con 409 sin intento, con 201 y reembolso, y con 409 y reembolso. Con este último, la prueba anterior falla igual que en el CI. También falla si el pago se queda en `PAYMENT_APPROVED` o en `REFUND_IN_PROGRESS`.
+  - **Los finales nuevos de (ai) no se forzaron.** En la ejecución completa salió el de siempre: 409 sin intento.
+  - **E2E completo en Compose:** 37 casos, 220 pruebas de la web (5 omitidas en escritorio) y la fase de vencimiento, con pedidos, stock y dinero de acuerdo.
+  - **El tercer caso ya estaba cubierto de forma controlada** en `PaymentRacesIT`, así que no se añaden pruebas de integración.
 
 ---
 

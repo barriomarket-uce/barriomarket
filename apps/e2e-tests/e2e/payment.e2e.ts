@@ -139,9 +139,12 @@ describe('Payment of an order', () => {
       const answer = await payOnce(orderId, APPROVED);
       expect([...summary(answer), answer.body?.reason]).toEqual([409, 'ORDER_NOT_PAYABLE', reason]);
     }
-    // Its two events may not have arrived: whatever happens, it ends without money
+    // Its two events may not have arrived, or the second one arrives during the charge, which is a 409 with an attempt
+    // (ADR-017): whatever happens, it ends without money
     const late = await pay(unpaid, APPROVED);
-    if (late.status === 409) expect(summary(await read(unpaid))).toEqual([404, 'PAYMENT_NOT_FOUND']);
+    if (late.status === 409) expect(late.body?.code).toBe('ORDER_NOT_PAYABLE');
+    const attempt = await read(unpaid);
+    if (late.status === 409 && attempt.status === 404) expect(summary(attempt)).toEqual([404, 'PAYMENT_NOT_FOUND']);
     else await untilCode(unpaid, 'PAYMENT_REFUNDED');
   });
 

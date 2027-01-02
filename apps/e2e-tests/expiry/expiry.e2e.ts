@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/lib/config.js';
 import { CARDS } from '../src/lib/payment-client.js';
 import { findProblems, summary, type Snapshot } from '../src/purchase/consistency.js';
-import { ADJUSTED, BASELINE, buy, pay, setAvailable, signInUsers, units, untilOrder, untilPayment, untilUnits } from '../src/purchase/shopper.js';
+import { ADJUSTED, BASELINE, buy, pay, readPayment, setAvailable, signInUsers, units, untilOrder, untilPayment, untilUnits } from '../src/purchase/shopper.js';
 import { composeSource, snapshotAtRest } from '../src/purchase/snapshot.js';
 
 // What happens when nobody pays in time (BM-62). In production the time is 15 minutes; docker-compose.expiry.yml makes
@@ -34,8 +34,13 @@ describe('An order that is not paid in time', () => {
     expect((await pay(late, CARDS.noAnswer)).status).toBe(202);
 
     expect((await untilOrder(unpaid, 'CANCELLED', EXPIRED_WITHIN_MS)).cancellationReason).toBe('PAYMENT_EXPIRED');
-    const refused = await pay(unpaid);
-    expect([refused.status, refused.body?.code, refused.body?.reason]).toEqual([409, 'ORDER_NOT_PAYABLE', 'CANCELLED']);
+    // payment-service may learn of the cancellation later than the customer, even during the charge: then it is refunded
+    const tooLate = await pay(unpaid);
+    if (tooLate.status === 409) expect([tooLate.body?.code, tooLate.body?.reason]).toEqual(['ORDER_NOT_PAYABLE', 'CANCELLED']);
+    else expect([201, 202]).toContain(tooLate.status);
+    const attempt = await readPayment(unpaid);
+    if (tooLate.status === 409 && attempt.status === 404) expect(attempt.body?.code).toBe('PAYMENT_NOT_FOUND');
+    else await untilPayment(unpaid, 'PAYMENT_REFUNDED', 40_000);
 
     const expired = await untilOrder(late, 'CANCELLED', EXPIRED_WITHIN_MS);
     expect(['PAYMENT_EXPIRED', 'RESERVATION_LOST']).toContain(expired.cancellationReason);
