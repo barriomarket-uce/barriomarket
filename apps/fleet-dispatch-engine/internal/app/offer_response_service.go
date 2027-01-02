@@ -93,10 +93,8 @@ func (s *DispatchService) HandleOfferResponse(ctx context.Context, courierID, tr
 	switch {
 	case assigned:
 		s.Metrics.OfferOutcome(domain.OfferAccepted)
-		if err := s.Couriers.MarkAssigned(context.WithoutCancel(ctx), courierID, tripID); err != nil {
-			s.Log.Warn("courier state not updated after assignment", append(ref.attrs(courierID), "error", err)...)
-		}
-		s.releaseIfCancelled(ctx, ref, courierID)
+		s.markAssigned(ctx, ref, courierID)
+		s.releaseIfEnded(ctx, ref, courierID)
 		s.Log.Info("offer accepted", ref.attrs(courierID)...)
 		s.Log.Info("trip assigned", ref.attrs(courierID)...)
 	case rejected:
@@ -108,42 +106,57 @@ func (s *DispatchService) HandleOfferResponse(ctx context.Context, courierID, tr
 	return nil
 }
 
-// releaseBackoff are the waits before the second and the third attempt of releaseIfCancelled.
+// markTimeout bounds MarkAssigned. The Redis client repeats a command that failed, so without a limit a slow
+// Redis could hold the MQTT worker longer than the lock of the courier (lockMargin).
+const markTimeout = time.Second
+
+// markAssigned records the trip in the state of the courier. If Redis fails, the lock expires on its own and
+// the courier can receive offers during its trip. It cannot take them: the acceptance counts the active trips
+// in the database.
+func (s *DispatchService) markAssigned(ctx context.Context, ref tripRef, courierID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
+	defer cancel()
+	if err := s.Couriers.MarkAssigned(ctx, courierID, ref.tripID); err != nil {
+		s.Log.Warn("courier state not updated after assignment", append(ref.attrs(courierID), "error", err)...)
+	}
+}
+
+// releaseBackoff are the waits before the second and the third attempt of releaseIfEnded.
 var releaseBackoff = []time.Duration{50 * time.Millisecond, 200 * time.Millisecond}
 
-// releaseIfCancelled frees the courier when the trip was cancelled between the commit of the
-// acceptance and MarkAssigned: that cancellation released a courier that did not hold the trip yet, so
-// MarkAssigned left it busy with a cancelled trip. A cancellation that commits after this read finds
-// the courier already marked and releases it.
+// releaseIfEnded frees the courier when the trip ended between the commit of the acceptance and the last
+// attempt of MarkAssigned. A cancellation or a delivery in that window releases a courier that does not hold the
+// trip yet, or that a repeated MarkAssigned marks again, and it would stay busy with a trip that is over. One
+// that commits after this read finds the courier already marked and releases it.
 //
-// It retries because the order is already cancelled and nobody will call CancelTrip again. If every
-// attempt fails, the next event the courier reports for the trip repeats the release.
-func (s *DispatchService) releaseIfCancelled(ctx context.Context, ref tripRef, courierID string) {
+// It retries because nobody will cancel or deliver the trip again. If every attempt fails, the next event the
+// courier reports for the trip repeats the release.
+func (s *DispatchService) releaseIfEnded(ctx context.Context, ref tripRef, courierID string) {
 	ctx = context.WithoutCancel(ctx)
 	for attempt := 0; ; attempt++ {
-		released, err := s.tryReleaseIfCancelled(ctx, ref.tripID, courierID)
+		released, err := s.tryReleaseIfEnded(ctx, ref.tripID, courierID)
 		if err == nil {
 			if released {
-				s.Log.Info("courier released: the trip was cancelled while it was being assigned", ref.attrs(courierID)...)
+				s.Log.Info("courier released: the trip ended while it was being assigned", ref.attrs(courierID)...)
 			}
 			return
 		}
 		if attempt == len(releaseBackoff) {
-			s.Log.Warn("cancellation not checked after the assignment", append(ref.attrs(courierID), "error", err)...)
+			s.Log.Warn("end of the trip not checked after the assignment", append(ref.attrs(courierID), "error", err)...)
 			return
 		}
 		time.Sleep(releaseBackoff[attempt])
 	}
 }
 
-func (s *DispatchService) tryReleaseIfCancelled(ctx context.Context, tripID, courierID string) (bool, error) {
+func (s *DispatchService) tryReleaseIfEnded(ctx context.Context, tripID, courierID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
 	trip, _, err := s.Trips.Get(ctx, tripID)
 	if err != nil {
 		return false, fmt.Errorf("read trip: %w", err)
 	}
-	if trip.Status != domain.TripCancelled {
+	if !trip.Status.Terminal() {
 		return false, nil
 	}
 	if err := s.Couriers.ReleaseCourier(ctx, courierID, tripID); err != nil {
