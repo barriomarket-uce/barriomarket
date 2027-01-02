@@ -114,6 +114,10 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
   checks with `EXPLAIN` that each list uses its own. There is no
   full-text search (YAGNI, see ADR-003).
 
+- **Time:** a read takes 6.5 s at most: 2.5 s for a connection and 4 s for a database that does not answer. Then it is a
+  `503` with `Retry-After`. Before that, a statement is cancelled at 2 s. The transaction of the projection ends at 2 s
+  too, before the limit of the socket; the consumer repeats the event. `RequestTimeLimitsIT` measures each case.
+
 ## Metrics
 
 At `/actuator/prometheus`, recorded after the commit, with the label `topic`:

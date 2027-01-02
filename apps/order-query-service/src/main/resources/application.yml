@@ -7,14 +7,22 @@ spring:
   application:
     name: order-query-service
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-query-service
+    # The web waits 10 s for a read, and Kong can take 1.8 s of them (ADR-010). A read is one statement: 2.5 s for a
+    # connection and 4 s for a database that does not answer. cancelSignalTimeout is what the driver waits for the
+    # cancellation of a statement out of time: its default is 10 s
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-query-service&connectTimeout=2&socketTimeout=4&cancelSignalTimeout=1
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     hikari:
       # 13 services share one db.t4g.micro. Measured under load in BM-64 (ADR-013); capacity.mjs adds them all up
       maximum-pool-size: 3
       minimum-idle: 1
-      connection-timeout: 5000
+      connection-timeout: 2000
+      validation-timeout: 500
+  # Before the limit of the socket, so a statement that waits for a lock ends and its connection stays
+  jdbc:
+    template:
+      query-timeout: 2s
   flyway:
     schemas: order_read
     default-schema: order_read
@@ -71,6 +79,8 @@ bm:
   projection:
     group-id: order-query-service-projection
     auto-startup: true
+    # Before the limit of the socket (datasource.url). An event out of time is tried again
+    transaction-timeout: 2s
 
 # Trace of every line in the plain-text logs (the ECS logs of the academy profile carry the whole MDC)
 logging:

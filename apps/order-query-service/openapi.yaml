@@ -124,6 +124,18 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "The caller is in none of the groups CUSTOMER, TENANT_OWNER,\
             \ TENANT_STAFF"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The database did not answer in time; try again after Retry-After
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: "List orders, newest first"
       tags:
       - orders
@@ -201,6 +213,18 @@ paths:
           description: "No such order for the caller: it does not exist, belongs to\
             \ another tenant or customer, or has not been projected yet (eventual\
             \ consistency; retry with backoff)."
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: The database did not answer in time; try again after Retry-After
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: Read one order
       tags:
       - orders
