@@ -22,6 +22,7 @@ import ec.barriomarket.tenant.ports.in.RegisterTenantUseCase;
 import ec.barriomarket.tenant.ports.in.SuspendTenantUseCase;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -55,6 +56,9 @@ import java.util.UUID;
 public class TenantController {
 
     private static final String PROBLEM_JSON = "application/problem+json";
+    private static final String NOT_READ = "The database did not answer in time; nothing changes, try again after Retry-After";
+    private static final String NOT_CONFIRMED = """
+            Nobody knows if the change was stored: it may have been, now or later. Read the tenant before repeating it""";
 
     private final RegisterTenantUseCase registerTenant;
     private final GetTenantUseCase getTenant;
@@ -63,11 +67,12 @@ public class TenantController {
     private final ChangeTenantPlanUseCase changePlan;
     private final AssignUserUseCase assignUser;
     private final ListTenantUsersUseCase listUsers;
+    private final RequestDeadline deadline;
 
-    public TenantController(RegisterTenantUseCase registerTenant, GetTenantUseCase getTenant,
-                            SuspendTenantUseCase suspendTenant, ReactivateTenantUseCase reactivateTenant,
-                            ChangeTenantPlanUseCase changePlan, AssignUserUseCase assignUser,
-                            ListTenantUsersUseCase listUsers) {
+    TenantController(RegisterTenantUseCase registerTenant, GetTenantUseCase getTenant,
+                     SuspendTenantUseCase suspendTenant, ReactivateTenantUseCase reactivateTenant,
+                     ChangeTenantPlanUseCase changePlan, AssignUserUseCase assignUser,
+                     ListTenantUsersUseCase listUsers, RequestDeadline deadline) {
         this.registerTenant = registerTenant;
         this.getTenant = getTenant;
         this.suspendTenant = suspendTenant;
@@ -75,6 +80,7 @@ public class TenantController {
         this.changePlan = changePlan;
         this.assignUser = assignUser;
         this.listUsers = listUsers;
+        this.deadline = deadline;
     }
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -83,6 +89,11 @@ public class TenantController {
     @AllowedGroups(Group.GLOBAL_ADMIN)
     @ApiResponse(responseCode = "201", description = "Tenant registered; Location points to it")
     @ApiResponse(responseCode = "409", description = "A tenant with this RUC already exists",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = """
+            Nobody knows if the tenant was stored: it may have been, now or later. Repeating the request is safe: a \
+            tenant that was stored answers 409 (Duplicate RUC)""",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<TenantResponse> register(@Parameter(hidden = true) Actor actor,
                                                    @Valid @RequestBody RegisterTenantRequest body) {
@@ -100,6 +111,9 @@ public class TenantController {
     @ApiResponse(responseCode = "200", description = "The tenant")
     @ApiResponse(responseCode = "404", description = "No such tenant, or it is not the caller's tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = NOT_READ,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public TenantResponse get(@Parameter(hidden = true) Actor actor, @PathVariable UUID tenantId) {
         return TenantResponse.of(getTenant.get(actor, new TenantId(tenantId)));
     }
@@ -112,6 +126,9 @@ public class TenantController {
     @ApiResponse(responseCode = "404", description = "No such tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = "The tenant is not ACTIVE",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = NOT_CONFIRMED,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> suspend(@Parameter(hidden = true) Actor actor, @PathVariable UUID tenantId) {
         suspendTenant.suspend(actor, new TenantId(tenantId));
@@ -127,6 +144,9 @@ public class TenantController {
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = "The tenant is not SUSPENDED",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = NOT_CONFIRMED,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> reactivate(@Parameter(hidden = true) Actor actor, @PathVariable UUID tenantId) {
         reactivateTenant.reactivate(actor, new TenantId(tenantId));
         return ResponseEntity.noContent().build();
@@ -140,6 +160,9 @@ public class TenantController {
     @ApiResponse(responseCode = "404", description = "No such tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = "Concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = NOT_CONFIRMED,
+            headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public TenantResponse changePlan(@Parameter(hidden = true) Actor actor, @PathVariable UUID tenantId,
                                      @Valid @RequestBody ChangePlanRequest body) {
@@ -159,13 +182,16 @@ public class TenantController {
     @ApiResponse(responseCode = "409", description = """
             The tenant is suspended, or the e-mail belongs to another tenant or group""",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "503", description = "The identity directory is unavailable; retry",
+    @ApiResponse(responseCode = "503", description = """
+            The identity directory or the database did not answer in time. The user may exist in the directory, without \
+            its group or without its assignment here. The same request, with the same e-mail and group, completes it""",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<TenantUserResponse> assignUser(@Parameter(hidden = true) Actor actor,
                                                          @PathVariable UUID tenantId,
                                                          @Valid @RequestBody AssignUserRequest body) {
-        AssignmentResult result = assignUser.assign(
-                new AssignUserCommand(actor, new TenantId(tenantId), body.email(), body.group()));
+        AssignmentResult result = deadline.change(() -> assignUser.assign(
+                new AssignUserCommand(actor, new TenantId(tenantId), body.email(), body.group())));
         return ResponseEntity.status(result.created() ? 201 : 200).body(TenantUserResponse.of(result.account()));
     }
 
@@ -176,9 +202,12 @@ public class TenantController {
     @ApiResponse(responseCode = "200", description = "Users of the tenant, ordered by e-mail")
     @ApiResponse(responseCode = "404", description = "No such tenant, or it is not the caller's tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "503", description = "The identity directory is unavailable; retry",
+    @ApiResponse(responseCode = "503", description = """
+            The identity directory or the database did not answer in time; nothing changes, try again after Retry-After""",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public List<TenantUserResponse> listUsers(@Parameter(hidden = true) Actor actor, @PathVariable UUID tenantId) {
-        return listUsers.list(actor, new TenantId(tenantId)).stream().map(TenantUserResponse::of).toList();
+        return deadline.read(() -> listUsers.list(actor, new TenantId(tenantId))).stream().map(TenantUserResponse::of)
+                .toList();
     }
 }

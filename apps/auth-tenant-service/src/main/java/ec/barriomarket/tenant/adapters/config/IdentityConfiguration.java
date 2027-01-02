@@ -60,7 +60,7 @@ public class IdentityConfiguration {
                 .region(Region.of(properties.region()))
                 .credentialsProvider(DefaultCredentialsProvider.builder().build())
                 .httpClientBuilder(UrlConnectionHttpClient.builder())
-                .overrideConfiguration(c -> c.apiCallTimeout(properties.callTimeout()));
+                .overrideConfiguration(c -> c.apiCallTimeout(properties.operationTimeout()));
         if (properties.endpoint() != null) {
             builder.endpointOverride(properties.endpoint());
         }
@@ -74,6 +74,6 @@ public class IdentityConfiguration {
         if (properties.userPoolId() == null || properties.userPoolId().isBlank()) {
             throw new IllegalStateException("bm.cognito.user-pool-id (USER_POOL_ID) is required outside the local profile");
         }
-        return new CognitoIdentityDirectory(cognitoClient, properties.userPoolId());
+        return new CognitoIdentityDirectory(cognitoClient, properties.userPoolId(), properties.operationTimeout());
     }
 }

@@ -9,14 +9,24 @@ spring:
   application:
     name: auth-tenant-service
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=auth-tenant-service&currentSchema=auth_tenant
+    # A client waits 10 s for a read and 15 s for a change, and Kong can take 1.8 s of them (ADR-010). Reading a tenant
+    # is 2.5 s for a connection and 4 s for a database that does not answer; a change adds its transaction. bm.request
+    # covers the routes that also call Cognito. cancelSignalTimeout is what the driver waits for the cancellation of a
+    # statement out of time: its default is 10 s
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=auth-tenant-service&currentSchema=auth_tenant&connectTimeout=2&socketTimeout=4&cancelSignalTimeout=1
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     hikari:
       # 13 services share one db.t4g.micro. Measured under load in BM-64 (ADR-013); capacity.mjs adds them all up
       maximum-pool-size: 3
       minimum-idle: 1
-      connection-timeout: 5000
+      connection-timeout: 2000
+      validation-timeout: 500
+  # Of the statements outside a transaction. Before the limit of the socket, so one that waits for a lock ends and its
+  # connection stays
+  jdbc:
+    template:
+      query-timeout: 2s
   flyway:
     schemas: auth_tenant
     default-schema: auth_tenant
@@ -81,11 +91,21 @@ management:
       application: auth-tenant-service
 
 bm:
+  # Limit of the statements of a change, before the one of the socket. Cognito is called after the last one, so its time
+  # is not part of it
+  transaction-timeout: 2s
+  # Total time of the routes that call Cognito: list the users (read) and assign one (change)
+  request:
+    read-timeout: 7500ms
+    change-timeout: 12500ms
+    # The threads of the server: only the work that goes on after its answer can reach it
+    max-concurrent: 200
   cognito:
     user-pool-id: ${USER_POOL_ID:}
     # AWS Academy only allows us-east-1
     region: ${AWS_REGION:us-east-1}
-    call-timeout: 5s
+    # All the calls of one operation together, retries included
+    operation-timeout: 5s
     # GET /api/v1/config. The public app client bm-api; the service does not start without it
     api-client-id: ${BM_API_CLIENT_ID:}
     # Only for the token issuer of Docker Compose; refused with the academy profile

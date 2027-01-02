@@ -34,7 +34,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -42,6 +45,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -49,6 +53,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -63,6 +69,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(TenantController.class)
+@Import(RequestDeadline.class)
 class TenantControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -278,7 +285,54 @@ class TenantControllerTest {
         mvc.perform(asMember(post("/api/v1/tenants/{id}/users", TENANT), "TENANT_OWNER")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.title").value("Identity directory unavailable"));
+                .andExpect(header().string("Retry-After", "2"))
+                .andExpect(jsonPath("$.title").value("Identity directory unavailable"))
+                .andExpect(jsonPath("$.detail").value(containsString("may exist there without the assignment")));
+    }
+
+    /** The same failure of the database means something else in a read and in a change. */
+    @Test
+    void aDatabaseThatDoesNotAnswerIsA503ThatSaysWhatMayHaveChanged() throws Exception {
+        QueryTimeoutException late = new QueryTimeoutException("late");
+        when(getTenant.get(any(), any())).thenThrow(late);
+        when(listUsers.list(any(), any())).thenThrow(late);
+        when(registerTenant.register(any())).thenThrow(late);
+        doThrow(late).when(suspendTenant).suspend(any(), any());
+        doThrow(late).when(reactivateTenant).reactivate(any(), any());
+        when(changePlan.changePlan(any(), any(), any())).thenThrow(late);
+        when(assignUser.assign(any())).thenThrow(late);
+
+        for (MockHttpServletRequestBuilder read : List.of(get("/api/v1/tenants/{id}", TENANT),
+                get("/api/v1/tenants/{id}/users", TENANT))) {
+            expectNotConfirmed(read, "Nothing changes");
+        }
+        for (MockHttpServletRequestBuilder change : List.of(
+                post("/api/v1/tenants").content(VALID_TENANT),
+                post("/api/v1/tenants/{id}/suspension", TENANT),
+                post("/api/v1/tenants/{id}/reactivation", TENANT),
+                put("/api/v1/tenants/{id}/plan", TENANT).content("{\"plan\": \"PRO\"}"),
+                post("/api/v1/tenants/{id}/users", TENANT)
+                        .content("{\"email\": \"a@x.ec\", \"group\": \"COURIER\"}"))) {
+            expectNotConfirmed(change, "may have been stored");
+        }
+    }
+
+    private void expectNotConfirmed(MockHttpServletRequestBuilder request, String detail) throws Exception {
+        mvc.perform(asAdmin(request).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "2"))
+                .andExpect(jsonPath("$.title").value("Not confirmed"))
+                .andExpect(jsonPath("$.detail").value(containsString(detail)));
+    }
+
+    /** Trying again would not help: it is not hidden behind a 503. */
+    @Test
+    void anErrorOfTheServiceIsNotA503() {
+        when(getTenant.get(any(), any()))
+                .thenThrow(new BadSqlGrammarException("read", "SELECT", new SQLException("no table")));
+
+        assertThatThrownBy(() -> mvc.perform(asAdmin(get("/api/v1/tenants/{id}", TENANT))))
+                .hasCauseInstanceOf(BadSqlGrammarException.class);
     }
 
     @Test

@@ -22,6 +22,7 @@ import ec.barriomarket.tenant.ports.out.IdentityDirectory;
 import ec.barriomarket.tenant.ports.out.TenantActivityLog;
 import ec.barriomarket.tenant.ports.out.TenantRepository;
 import ec.barriomarket.tenant.ports.out.UserAccountRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,10 +30,11 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 
 /**
  * Wires the framework-free application services and wraps each write use case in a transactional
- * decorator (READ COMMITTED; 15 s, enough for one directory call of at most 5 s).
+ * decorator (READ COMMITTED; bm.transaction-timeout limits its statements).
  */
 @Configuration(proxyBeanMethods = false)
 public class BeanConfiguration {
@@ -58,10 +60,11 @@ public class BeanConfiguration {
     }
 
     @Bean
-    TransactionTemplate useCaseTransaction(PlatformTransactionManager transactionManager) {
+    TransactionTemplate useCaseTransaction(PlatformTransactionManager transactionManager,
+                                           @Value("${bm.transaction-timeout}") Duration timeout) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        template.setTimeout(15);
+        template.setTimeout((int) timeout.toSeconds());
         return template;
     }
 
