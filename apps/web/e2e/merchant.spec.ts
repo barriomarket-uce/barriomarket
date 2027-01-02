@@ -155,6 +155,8 @@ test('a cancellation that nobody confirmed, and the order is still active: it as
   const id = await placeWithoutCouriers();
   await advance(id, 'pay', 'accept', 'ready');
   const panel = await openPanel(page, id);
+  // The reason is offered only when the search is over
+  await expectSoon(panel.getByText(/^Sin repartidor disponible/));
   const sent = actionsSent(page, 'cancellation');
   await loseTheAnswer(page, 'cancellation', { stored: false });
   await panel.getByRole('button', { name: 'Cancelar pedido' }).click();
