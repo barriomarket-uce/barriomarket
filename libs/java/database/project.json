@@ -1,0 +1,29 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "shared-database",
+  "projectType": "library",
+  "sourceRoot": "libs/java/database/src",
+  "tags": ["scope:shared", "type:lib", "lang:java"],
+  "targets": {
+    "build": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": false,
+      "dependsOn": ["^build", { "projects": ["java-parent"], "target": "build" }],
+      "inputs": ["production", "javaShared"],
+      "outputs": ["{projectRoot}/target/shared-database-*.jar"],
+      "options": {
+        "task": "install -B -DskipTests"
+      }
+    },
+    "test": {
+      "executor": "@jnxplus/nx-maven:run-task",
+      "cache": true,
+      "dependsOn": ["build"],
+      "inputs": ["default", "javaShared"],
+      "outputs": ["{projectRoot}/target/surefire-reports"],
+      "options": {
+        "task": "test -B"
+      }
+    }
+  }
+}

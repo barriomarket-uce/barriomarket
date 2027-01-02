@@ -22,7 +22,8 @@
 | BM-62 | Flujo completo de compra: reservar, cobrar, confirmar y compensar | H4 | BM-58, BM-60, BM-61 |
 | BM-63 | Web: pago del cliente, y catálogo y stock del comercio | H5 | BM-62 |
 | BM-64 | Capacidad del clúster y restos del recorte | H4 | — |
-| BM-65 | Ciclo de QA del Sprint 4 con evidencia | H4 | BM-63, BM-64 |
+| BM-66 | Plazo total en las rutas REST de pedidos y tiendas | H4 | BM-64 |
+| BM-65 | Ciclo de QA del Sprint 4 con evidencia | H4 | BM-63, BM-64, BM-66 |
 
 **Si el sprint crece, BM-57 es la primera que sale.** En ese caso, cada cliente sigue atado a la tienda de su token: BM-59 y BM-65 muestran varias tiendas, pero un mismo cliente solo puede comprar en la suya.
 
@@ -41,7 +42,7 @@ Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, 
 - **Datos de la tienda:** en Strapi, porque no habrá `merchant-ops-service`.
 - **Restos del recorte (BM-64):** retirados. Quedan 11 esquemas, uno por cada servicio con base relacional. El tópico `billing-events` ya no existe.
 - **BM-64 va en dos PR:** la primera quita los restos del recorte y conserva las contraseñas al repetir `up.sh`; la segunda es la capacidad del clúster.
-- **Rutas REST sin plazo total:** fuera de BM-64. Tendrán su propia issue, antes de BM-65.
+- **Rutas REST sin plazo total:** resueltas en BM-66. Con la base congelada, las lecturas responden antes de 10 s y los cambios antes de 15 s, vistos desde la web.
 
 ## Datos del sistema actual que condicionan el sprint
 

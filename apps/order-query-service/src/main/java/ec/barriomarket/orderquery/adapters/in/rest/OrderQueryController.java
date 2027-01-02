@@ -13,6 +13,7 @@ import ec.barriomarket.shared.web.AllowedGroups;
 import ec.barriomarket.shared.web.Group;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -39,6 +40,9 @@ import java.util.Optional;
 @RequestMapping("/api/v1/orders")
 @Tag(name = "orders", description = "Order reads")
 @ApiResponse(responseCode = "400", description = "Invalid query parameters or identity headers",
+        content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+@ApiResponse(responseCode = "503", description = "The database did not answer in time; try again after Retry-After",
+        headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
         content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
 public class OrderQueryController {
 

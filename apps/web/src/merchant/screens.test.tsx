@@ -93,7 +93,8 @@ beforeEach(() => {
     if (init?.method === 'POST') {
       const response = await answer(path.split('/').pop() ?? '');
       if (response.status === 403) throw new ForbiddenError();
-      if (!response.ok) throw new HttpError(response.status, response.headers.has('Retry-After') ? 2_000 : undefined, response.statusText);
+      const problem = response.body ? ((await response.json()) as Record<string, unknown>) : undefined;
+      if (!response.ok) throw new HttpError(response.status, response.headers.has('Retry-After') ? 2_000 : undefined, response.statusText, problem);
       return response;
     }
     if (init?.method === 'PUT') {
@@ -365,6 +366,9 @@ test('reject: the products without stock go in the reason, that the customer wil
 });
 
 describe('MER-04 with the products marked as sold out', () => {
+  /** A 503 that does not say what happened: the order is read after Retry-After, for 3 s, before anything is said. */
+  const notConfirmed = () => new Response(null, { status: 503, headers: { 'Retry-After': '2' } });
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   const NAMES = ['Pan de yuca', 'Café pasado', 'Torta'];
   const REJECTED = { status: 'REJECTED', orderVersion: 2, rejectedAt: '2026-12-26T17:03:00Z', rejectionReason: 'Sin stock' };
   const lines = NAMES.map((name) => ({ productId: `SKU ${name}`, name, quantity: 1, unitPrice: '1.00' }));
@@ -424,32 +428,38 @@ describe('MER-04 with the products marked as sold out', () => {
   });
 
   test('the order is not rejected and the products are marked: it says both, and trying again marks nothing twice', async () => {
-    answer = () => new Response(null, { status: 503, headers: { 'Retry-After': '2' } });
+    vi.useFakeTimers();
+    answer = notConfirmed;
     reject(['Pan de yuca', 'Torta']);
     const both = 'El pedido no se rechazó, pero Pan de yuca y Torta quedaron agotados.';
-    expect(await dialog().findByText(both)).toBeVisible();
-    expect(dialog().getByText(/^No pudimos rechazar el pedido. El pedido no cambió./)).toBeVisible();
+    await pass(1_900);
+    expect(dialog().queryByText(both)).not.toBeInTheDocument();
+    await pass(3_200);
+    expect(dialog().getByText(both)).toBeVisible();
+    expect(dialog().getByText(/^No pudimos rechazar el pedido. No tuvimos confirmación y el pedido sigue igual./)).toBeVisible();
     fireEvent.click(dialog().getByRole('button', { name: 'Volver' }));
     // It stays above the board
     expect(screen.getByText(both)).toBeVisible();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Rechazar' })).toBeEnabled(), { timeout: 3_000 });
-    await userEvent.click(screen.getByRole('button', { name: 'Rechazar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rechazar' }));
     answer = done;
     fireEvent.click(dialog().getByRole('radio', { name: 'Sin stock de un producto' }));
     ['Pan de yuca', 'Torta', 'Marcarlos como agotados'].forEach((name) => fireEvent.click(dialog().getByRole('checkbox', { name })));
     fireEvent.click(dialog().getByRole('button', { name: 'Rechazar pedido' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await pass(1_000);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(marked()).toHaveLength(2);
   });
 
   test('the order is not rejected and one of the marks fails too: everything is said', async () => {
-    answer = () => new Response(null, { status: 503, headers: { 'Retry-After': '2' } });
+    vi.useFakeTimers();
+    answer = notConfirmed;
     mark = (sku) => (sku === 'SKU Torta' ? new Response(null, { status: 429 }) : Response.json(levelJson({ sku, soldOut: true })));
     reject(['Pan de yuca', 'Torta']);
+    await pass(5_100);
     expect(
-      await dialog().findByText('El pedido no se rechazó, pero Pan de yuca quedó agotado. No pudimos marcar agotado Torta. Hazlo en Productos.'),
+      dialog().getByText('El pedido no se rechazó, pero Pan de yuca quedó agotado. No pudimos marcar agotado Torta. Hazlo en Productos.'),
     ).toBeVisible();
   });
 
@@ -512,7 +522,7 @@ test('without a courier: the owner cancels, also after a 503', async () => {
   await userEvent.click(panel().getByRole('button', { name: 'Cancelar pedido' }));
   const dialog = within(screen.getByRole('dialog', { name: /^¿Cancelar/ }));
   await userEvent.click(dialog.getByRole('radio', { name: 'Sin repartidor disponible' }));
-  answer = () => new Response(null, { status: 503, headers: { 'Retry-After': '2' } });
+  answer = () => Response.json({ code: 'DISPATCH_UNAVAILABLE' }, { status: 503, headers: { 'Retry-After': '2' } });
   await userEvent.click(dialog.getByRole('button', { name: 'Cancelar pedido' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('El pedido no cambió.');
   expect(dialog.getByRole('button', { name: 'Cancelar pedido' })).toBeDisabled();

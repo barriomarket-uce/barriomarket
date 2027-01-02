@@ -21,12 +21,15 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.bind.annotation.GetMapping;
 
 import java.lang.reflect.Method;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -38,6 +41,7 @@ import static ec.barriomarket.orderquery.domain.model.Facts.CUSTOMER;
 import static ec.barriomarket.orderquery.domain.model.Facts.ORDER;
 import static ec.barriomarket.orderquery.domain.model.Facts.TENANT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -45,6 +49,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -317,5 +322,27 @@ class OrderQueryControllerTest {
                 base.deliveryFee(), base.discount(), base.total(), base.pickup(), base.dropoff(),
                 base.paymentDueAt()), Facts.T0);
         return view;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/orders", "/api/v1/orders/" + ORDER})
+    void aDatabaseThatDoesNotAnswerIsA503ThatCanBeTriedAgain(String path) throws Exception {
+        RuntimeException late = new QueryTimeoutException("late");
+        when(store.findById(any())).thenThrow(late);
+        when(store.findPage(any(), any(), any(), anyInt())).thenThrow(late);
+
+        mvc.perform(as(get(path), TENANT, "owner", "TENANT_OWNER"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "2"))
+                .andExpect(jsonPath("$.title").value("Orders unavailable"));
+    }
+
+    /** Trying again would not help: it is not hidden behind a 503. */
+    @Test
+    void anErrorOfTheServiceIsNotA503() {
+        when(store.findById(any())).thenThrow(new BadSqlGrammarException("read", "SELECT", new SQLException("no table")));
+
+        assertThatThrownBy(() -> mvc.perform(as(get("/api/v1/orders/" + ORDER), TENANT, "owner", "TENANT_OWNER")))
+                .hasCauseInstanceOf(BadSqlGrammarException.class);
     }
 }

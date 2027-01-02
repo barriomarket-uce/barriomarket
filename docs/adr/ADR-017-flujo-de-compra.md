@@ -321,7 +321,7 @@ Liberar y reembolsar no los pide nadie: `inventory-service` y `payment-service` 
 | | | La base deja de responder | 3,59 s |
 | Corte de la solicitud | 12,5 s | Un `COMMIT` sin respuesta | 12,76 s, 503 sin `code` |
 
-El corte no detiene el trabajo: el pedido puede guardarse después, y repetir con la misma clave lo devuelve. Por eso ese 503 no lleva `code`, y la web dice que no sabe si llegó. Solo afecta a `POST /orders`.
+El corte no detiene el trabajo: el pedido puede guardarse después, y repetir con la misma clave lo devuelve. Por eso ese 503 no lleva `code`, y la web dice que no sabe si llegó. Desde BM-66, cancelar un pedido tiene el mismo corte y la misma regla ([ADR-003](ADR-003-cqrs-outbox-order-read.md#cancelación-de-un-pedido-con-viaje-bm-45)).
 
 ### Cobrar
 

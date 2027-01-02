@@ -1,6 +1,6 @@
 package ec.barriomarket.inventory.it;
 
-import ec.barriomarket.inventory.adapters.common.DatabaseFailures;
+import ec.barriomarket.shared.database.DatabaseFailures;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import org.springframework.jdbc.core.simple.JdbcClient;

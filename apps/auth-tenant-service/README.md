@@ -28,7 +28,7 @@ ec.barriomarket.tenant
     ├── out/messaging      Avro mapper and outbox publisher (libs/java/outbox)
     ├── out/identity       CognitoIdentityDirectory (AWS SDK v2), InMemoryIdentityDirectory (local)
     ├── out/logging        command log and GLOBAL_ADMIN audit
-    └── config             wiring and Transactional*UseCase decorators (READ COMMITTED, 15 s)
+    └── config             wiring and Transactional*UseCase decorators (READ COMMITTED, 2 s)
 ```
 
 Shared code comes from `libs/java/web-identity` (identity headers, `@AllowedGroups`, correlation id)
@@ -104,8 +104,21 @@ identity comes from the headers Kong sets: `X-User-Id` (claim `sub`, required), 
 | `POST /api/v1/tenants/{id}/suspension` | `GLOBAL_ADMIN` | 204; 409 if not ACTIVE |
 | `POST /api/v1/tenants/{id}/reactivation` | `GLOBAL_ADMIN` | 204; 409 if not SUSPENDED |
 | `PUT /api/v1/tenants/{id}/plan` | `GLOBAL_ADMIN` | 200 |
-| `POST /api/v1/tenants/{id}/users` | `GLOBAL_ADMIN`; `TENANT_OWNER` of that tenant | 201 new, 200 same assignment again; 403 group not assignable; 409 suspended tenant or e-mail of another tenant or group; 503 Cognito unavailable |
+| `POST /api/v1/tenants/{id}/users` | `GLOBAL_ADMIN`; `TENANT_OWNER` of that tenant | 201 new, 200 same assignment again; 403 group not assignable; 409 suspended tenant or e-mail of another tenant or group |
 | `GET /api/v1/tenants/{id}/users` | `GLOBAL_ADMIN`; `TENANT_OWNER` of that tenant | 200 with `directoryStatus` |
+
+Any route gives a `503` with `Retry-After` when the database or Cognito do not answer in time. After a change, it says
+that nobody knows if it was stored: read the tenant or its users before repeating it. Repeating a change that was stored is
+safe: a `409` (register, suspend, reactivate) or the same result (plan, user).
+
+| Route | Longest sum | Limit |
+|---|---|---|
+| Read a tenant | 2.5 s for a connection + 4 s without an answer | 6.5 s |
+| Register, suspend, reactivate, plan | 2.5 s + 3 s of transaction + 4 s for a commit without an answer | 9.5 s |
+| List users | Two reads and Cognito | 7.5 s, by `RequestDeadline` |
+| Assign a user | A change and Cognito | 12.5 s, by `RequestDeadline` |
+
+The web waits 10 s for a read and 15 s for a change, and Kong can use 1.8 s of them to connect.
 
 A caller outside the groups gets 403 before any tenant rule; a tenant user asking for another tenant
 gets 404, so the API never reveals that a tenant exists. Errors are RFC 9457 problem details. The
@@ -147,18 +160,18 @@ reach IMDS.
 - **List**: `ListUsers` cannot filter on custom attributes, so the users of a tenant are found by
   paging through the whole pool and filtering `custom:tenant_id` in the service. Acceptable for the
   size of the demonstration pool; a larger pool would need a group per tenant or a stored index.
-- Every call has a 5 s timeout; a failure is a 503 and the request can be repeated.
+- All the calls of an operation share 5 s; a failure is a 503.
 
 ### Consistency between the database and Cognito
 
 `AssignUser` runs in one database transaction: it validates the rules, inserts the `user_accounts`
 row and calls Cognito last.
 
-- Cognito fails or times out: the transaction rolls back, nothing is stored, the caller gets 503 and
-  repeats the request.
-- Cognito succeeds but the commit fails (or `AdminAddUserToGroup` fails after `AdminCreateUser`): the
-  user exists in Cognito without its row or without its group. Repeating the same `POST` completes it,
-  because the Cognito call is idempotent for the same tenant.
+- Cognito fails or times out: the transaction rolls back and there is no row, but the user may exist in Cognito, perhaps
+  without its group.
+- Cognito succeeds but the commit fails: the user exists in Cognito without its row.
+- In both cases, repeating the **same** `POST` completes it, because the Cognito call is idempotent for the same tenant.
+  **Known limit:** repeating it with another group leaves the user in both groups, with the permissions of both.
 - `GET /users` joins the rows with the pool and shows `directoryStatus` per user
   (`FORCE_CHANGE_PASSWORD`, `CONFIRMED`... or `MISSING` when the pool has no such user of the tenant),
   which makes a partial assignment visible.

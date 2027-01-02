@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { advance, cancelButton, isPhone, NEXT_READ, placeOrder } from './customer';
 import { expect, signIn, test } from './fixtures';
-import { actionsSent, expectSoon, listen, LONELY_OWNER, LONELY_STAFF, onlyPaid, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
+import { actionsSent, expectSoon, listen, LONELY_OWNER, LONELY_STAFF, loseTheAnswer, onlyPaid, openBoard, openPanel, orderIn, panelOf, placeWithoutCouriers, showColumn, shortNumber, untilRead } from './merchant';
 
 test('the store takes an order from the payment to the courier, and the customer sees each change', async ({ page, otherPage: store }) => {
   test.setTimeout(60_000);
@@ -111,13 +111,13 @@ test('to cancel: 503 lets the owner repeat it, and "Trip already started" does n
   const id = await placeWithoutCouriers();
   await advance(id, 'pay', 'accept', 'ready');
   const panel = await openPanel(page, id);
-  const problem = (status: number, title: string, headers = {}) => ({
+  const problem = (status: number, title: string, headers = {}, code?: string) => ({
     status,
     contentType: 'application/problem+json',
     headers,
-    body: JSON.stringify({ title, status }),
+    body: JSON.stringify({ title, status, code }),
   });
-  const answers = [problem(503, 'Dispatch unavailable', { 'Retry-After': '2' }), problem(409, 'Trip already started')];
+  const answers = [problem(503, 'Dispatch unavailable', { 'Retry-After': '2' }, 'DISPATCH_UNAVAILABLE'), problem(409, 'Trip already started')];
   await page.route('**/cancellation', (route) => route.fulfill(answers.shift()));
 
   await panel.getByRole('button', { name: 'Cancelar pedido' }).click();
@@ -135,6 +135,41 @@ test('to cancel: 503 lets the owner repeat it, and "Trip already started" does n
   await dialog.getByRole('button', { name: 'Volver' }).click();
   await expect(panel.getByRole('alert')).toHaveText('El repartidor ya retiró este pedido y no se puede cancelar.');
   await expect(panel.getByRole('button', { name: 'Cancelar pedido' })).toHaveCount(0);
+});
+
+test('a change that was stored although its answer is a 503: the store reads it, and nothing is sent twice', async ({ page }) => {
+  const id = await placeWithoutCouriers();
+  await advance(id, 'pay');
+  await openBoard(page, LONELY_OWNER);
+  const sent = actionsSent(page, 'acceptance');
+  await loseTheAnswer(page, 'acceptance', { stored: true });
+  await orderIn(page, id).getByRole('button', { name: 'Aceptar' }).click();
+  await showColumn(page, 'Preparando');
+  await expectSoon(orderIn(page, id).getByRole('button', { name: 'Listo' }));
+  await expect(orderIn(page, id).getByRole('button', { name: 'Listo' })).toBeEnabled();
+  await expect(page.getByText(/^No pudimos aceptar el pedido/)).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+});
+
+test('a cancellation that nobody confirmed, and the order is still active: it asks to repeat it, and that ends it', async ({ page }) => {
+  const id = await placeWithoutCouriers();
+  await advance(id, 'pay', 'accept', 'ready');
+  const panel = await openPanel(page, id);
+  // The reason is offered only when the search is over
+  await expectSoon(panel.getByText(/^Sin repartidor disponible/));
+  const sent = actionsSent(page, 'cancellation');
+  await loseTheAnswer(page, 'cancellation', { stored: false });
+  await panel.getByRole('button', { name: 'Cancelar pedido' }).click();
+  const dialog = page.getByRole('dialog', { name: /^¿Cancelar/ });
+  await dialog.getByRole('radio', { name: 'Sin repartidor disponible' }).check();
+  const confirm = dialog.getByRole('button', { name: 'Cancelar pedido' });
+  await confirm.click();
+  await expectSoon(dialog.getByText('No pudimos cancelar el pedido. No tuvimos confirmación y sigue activo. Vuelve a cancelarlo para completar la cancelación.'));
+  expect(sent).toHaveLength(1);
+  await page.unroute('**/cancellation');
+  await confirm.click();
+  await expectSoon(panel.getByText('Pedido cancelado: Sin repartidor disponible'));
+  expect(sent).toHaveLength(2);
 });
 
 test('a double click on "Aceptar" sends one request', async ({ page }) => {

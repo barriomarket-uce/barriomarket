@@ -108,8 +108,8 @@ describe('actions', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  test('503 to cancel: it can be repeated after Retry-After', async () => {
-    send.mockRejectedValueOnce(new HttpError(503, 2_000, 'Dispatch unavailable'));
+  test('503 to cancel because nobody stopped the trip: it can be repeated after Retry-After', async () => {
+    send.mockRejectedValueOnce(new HttpError(503, 2_000, 'Dispatch unavailable', { code: 'DISPATCH_UNAVAILABLE' }));
     await actions.run('cancel', ready, 'x');
     expect(text()).toBe('No pudimos cancelar el pedido. El pedido no cambió. Vuelve a intentar en unos segundos.');
     await actions.run('cancel', ready, 'x');
@@ -118,6 +118,28 @@ describe('actions', () => {
     void actions.run('cancel', ready, 'x');
     await wait(0);
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  /** The trip was stopped and the order was not stored: it is still active, and only the cancellation can end it. */
+  test('503 that does not say what happened, and the order can still be cancelled: it asks to repeat it', async () => {
+    send.mockRejectedValueOnce(new HttpError(503, 2_000, 'Not confirmed'));
+    read.mockResolvedValue(ready);
+    void actions.run('cancel', ready, 'x');
+    await wait(5_100);
+    expect(text()).toBe('No pudimos cancelar el pedido. No tuvimos confirmación y sigue activo. Vuelve a cancelarlo para completar la cancelación.');
+    read.mockResolvedValue(as('CANCELLED', 4, 'cancelledAt'));
+    await actions.run('cancel', ready, 'x');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(text()).toBeUndefined();
+  });
+
+  test('a change that is stored after its failure was shown: the failure goes away', async () => {
+    send.mockRejectedValue(new HttpError(503, 2_000, 'Not confirmed'));
+    void actions.run('accept', paid);
+    await wait(5_100);
+    expect(text()).toBe('No pudimos aceptar el pedido. No tuvimos confirmación y el pedido sigue igual. Puedes volver a intentar.');
+    expect(failureText(record(), accepted)).toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   test('"Trip already started"', async () => {

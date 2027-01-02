@@ -141,8 +141,8 @@ Base path `/api/v1/orders`. Contract: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.
 - **Errors:** RFC 9457 problem details; the ones of a new order have a `code`. `400` for validation or missing identity headers, `403` when
   the caller's groups are not allowed, `404` when the order does not exist for the tenant or belongs to
   another customer (cancellation), `409` for a transition that is invalid or not allowed to the caller,
-  a trip that already started, or a concurrent update, `503` with `Retry-After` when the dispatch engine does
-  not confirm a cancellation.
+  a trip that already started, or a concurrent update, `503` with `Retry-After`: see
+  [Time limits](#time-limits).
 
 ## Placing an order
 
@@ -181,11 +181,31 @@ aside until their time is over: the order may still be stored.
 - **A rejection stores nothing**, so it does not use up the key.
 - **The key and a hash of the content are columns of `orders`**, unique for each customer and null in the orders from
   before BM-58. The order of the lines does not change the hash.
-- **Time:** every request is answered in 13.2 s at most (`RequestDeadline` cuts it at 12.5 s), whatever fails. Each step
+- **Time:** `RequestDeadline` cuts the request at 12.5 s, whatever fails (see [Time limits](#time-limits)). Each step
   has a mark: 3 s for the key, 6 s for the catalog, 9 s for the stock and 12 s to store. The measures are in
   [ADR-017](../../docs/adr/ADR-017-flujo-de-compra.md#implementación-bm-62-segunda-parte).
 - **Clients:** 3 s of deadline per attempt and one retry, if there is time. `catalog-service` can take 2.5 s when Strapi is slow and Redis
   does not answer. Neither the catalog nor the inventory is part of the readiness.
+
+## Time limits
+
+With the database frozen, every change is answered before the 15 s that the web waits, and Kong can use 1.8 s of them to
+connect.
+
+| Route | Longest sum | Limit |
+|---|---|---|
+| Accept, reject, ready | 1.5 s for a connection + 3 s of transaction + 7 s for a commit without an answer | 11.5 s |
+| Place, cancel | Several transactions and calls to other services | 12.5 s, by `RequestDeadline` |
+
+- **A `503` with a `code` changed nothing. Without one, nobody knows:** the change may be stored, now or later, because
+  the work of a request that was cut goes on. The client reads the order before repeating it. A repeated action that was
+  already stored gets a `409`; a repeated new order, with its key, gets the same order.
+- **The driver waits too.** When a statement runs out of time, it asks the server to cancel it and waits for that answer:
+  10 s by default, here 1 (`cancelSignalTimeout`).
+- **The relay of the outbox** has a longer transaction (40 s) than the limit of the socket (7 s), because it waits for
+  Kafka, not for the database. If the socket is cut, its transaction rolls back and the next cycle publishes the events.
+
+`RequestTimeLimitsIT` measures each case.
 
 ## Payment and expiry
 
@@ -280,7 +300,7 @@ From READY_FOR_PICKUP on, `fleet-dispatch-engine` may have a trip and a courier 
 |---|---|
 | Cancelled, or the trip had ended without a courier | `204`, the order is CANCELLED |
 | The trip is IN_TRANSIT or DELIVERED | `409` `Trip already started`, with `tripStatus`; the order does not change |
-| Timeout, `UNAVAILABLE` or any other code | `503` with `Retry-After: 2`; the order does not change |
+| Timeout, `UNAVAILABLE` or any other code | `503` with `code: DISPATCH_UNAVAILABLE` and `Retry-After: 2`; the order does not change |
 
 - **The order changes in between.** If it became READY_FOR_PICKUP after step 1, or step 3 loses against another
   update (`CourierAssigned` may arrive), the steps repeat, 3 times at most. A trip already stopped is not
@@ -290,7 +310,7 @@ From READY_FOR_PICKUP on, `fleet-dispatch-engine` may have a trip and a courier 
 - **Transport:** plaintext, OkHttp instead of Netty (no native libraries on Alpine). The channel connects on
   the first call and closes at shutdown. The engine is not part of the readiness.
 - **Known limit:** if the trip was cancelled and step 3 fails for good, the order stays active without a trip.
-  Repeating the cancellation completes it.
+  Repeating the cancellation completes it, and the web asks for it.
 
 ## Suspended tenants
 

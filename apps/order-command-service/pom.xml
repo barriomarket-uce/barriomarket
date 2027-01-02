@@ -37,6 +37,10 @@
       <artifactId>shared-kafka-consumer</artifactId>
     </dependency>
     <dependency>
+      <groupId>ec.barriomarket</groupId>
+      <artifactId>shared-database</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
     </dependency>

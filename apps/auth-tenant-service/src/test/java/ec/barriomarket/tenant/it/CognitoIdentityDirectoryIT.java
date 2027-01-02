@@ -64,7 +64,7 @@ class CognitoIdentityDirectoryIT {
                 .httpClientBuilder(UrlConnectionHttpClient.builder())
                 .overrideConfiguration(c -> c.retryStrategy(RetryMode.STANDARD).apiCallTimeout(Duration.ofSeconds(5)))
                 .build();
-        directory = new CognitoIdentityDirectory(client, POOL);
+        directory = new CognitoIdentityDirectory(client, POOL, Duration.ofSeconds(5));
     }
 
     @AfterAll

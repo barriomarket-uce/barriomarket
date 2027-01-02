@@ -45,7 +45,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 - **Sprint 1 (H1 — Plataforma AWS):** cerrado.
 - **Sprint 2 (H2 — Núcleo transaccional):** cerrado el 2026-12-24 con sus 12 issues terminados.
 - **Sprint 3 (H3 — Logística en vivo + web):** cerrado el 2026-12-28, con BM-37 a BM-51 terminados. Plan y corte real en [`docs/planning/sprint-3.md`](planning/sprint-3.md).
-- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-65. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
+- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-66. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
 - **Convención:** cada rama, PR y commit lleva la clave del issue (rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)`, clave al final del asunto del commit).
 - **Automatización de Jira:** las reglas "PR to qa → In Review" y "PR merged to qa → Done" identifican el issue por la clave del **título** del PR, así que el título debe llevarla (por ejemplo `feat(order): add order command service (BM-23)`).
 - **PR de entrega `qa → main` (BM-16):** el PR #8 se cerró sin mergear. El release de H0 + H1 se mergeó en `main` con el PR #14 (2026-12-09, *Create a merge commit*, aprobado por el profesor). Los checkpoints de PROD de REQ-18 y REQ-22 se probaron en el ciclo de PROD (BM-25); el de REQ-22 se cumplió en BM-51 y el de REQ-18 sigue abierto por Payment.
@@ -1209,7 +1209,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     En frío fallaban 3 de las 8 pruebas de inventario y 4 de las 7 de pedidos; ahora ninguna por tiempo. En los servicios, la primera petición de un pod recién arrancado puede pasar algo de los 3 s en una máquina lenta. No se añadió código de arranque.
 
     **Sin explicar:** con esa carga, 3 de las 65 ejecuciones no llegaron a medir porque la segunda instancia no consiguió a tiempo una conexión al arrancar. No aparece en los registros de GitHub guardados.
-  - **Para BM-64: otras rutas REST de Java que suman esperas sin plazo total.** No se corrigieron. Leído en el código y la configuración, sin medir:
+  - **Otras rutas REST de Java que suman esperas sin plazo total.** Corregidas en BM-66. Leído en el código y la configuración, sin medir:
 
     | Servicio | Rutas | Lo que se suma |
     |---|---|---|
@@ -1271,7 +1271,7 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     - **La 6 no cumplió, y con ella se incumplió una regla del plan:** si la referencia con 5 no cumple sus límites, la medición no vale y no se decide nada. Aun así se eligió 3, sin decirlo. Se corrigió después con una sola repetición, la 10, con su regla escrita antes: cumple todo, así que la referencia vale y el pool se queda en 3.
     - **Qué falló en la 6:** k6 no lanzó 74 iteraciones, porque varias rutas se pararon a la vez unos 1,6 s. Ese límite (0 iteraciones sin lanzar) se escribió antes de medir, pero no estaba en la tabla del plan. No es de k6, que solo las cuenta y terminó sin error.
     - **La causa de esa pausa sigue sin conocerse.** La 10 registró cada segundo la CPU, el disco y las pausas: ninguna pausa de más de 1 ms en la máquina de Docker ni de 60 ms en Windows, y ningún contenedor congelado.
-    - En la 4, una lectura de stock tardó 6,1 s.
+    - En la 4, una lectura de stock aparece con 6,1 s. **No fue el servicio: Windows adelantó su reloj 6,109 s durante esa carga** (registro de eventos, 20:33:31 UTC), y k6 mide con la hora del sistema. También explica el pago más lento: 7,115 s = 6,109 + 1,006. Se deduce, porque no hay un registro por petición. Los p95 no cambian y la decisión tampoco (BM-66).
     - **Límites de la medición:** la base está en el mismo equipo, así que responde antes que la RDS. `auth-tenant-service` y `fleet-dispatch-engine` no pasaron de 2 conexiones: esta carga no los pone a prueba. Flota se prueba con la carga de despacho.
   - **Pruebas que ocupan el pool:** las de pedidos, inventario y pagos leen ahora su tamaño, así que lo agotan con cualquier valor. Sus límites de tiempo no cambian.
   - **Apicurio:** de 320 a 384 MiB pedidos y de 384 a 512 de límite. Con la carga de lecturas de BM-62 llegó a 372 MiB, sin reinicios; con el límite anterior, el pico fue de 375 de 384. Con una carga mucho mayor, 7.500 solicitudes por segundo que también registran, llegó a 484 sin agotarse, y 8 de 1,35 millones no respondieron en 60 s.
@@ -1292,6 +1292,72 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
     |---|---|
     | `max_connections` de la RDS, memoria de QA, actualización `MINIMAL`, memoria de Apicurio y arranques | BM-65 |
     | 6 nodos, dos réplicas, drenado, conexiones con el HPA y costo por hora | Ciclo de PROD de H4 |
+- 2027-01-01: **Las rutas REST de pedidos y tiendas tienen un plazo total** (`fix/BM-66-rest-deadlines`, BM-66). Sin AWS. No se marca ningún REQ.
+  - **Con la base congelada, las lecturas responden antes de 10 s y los cambios antes de 15 s, vistos desde la web.** Antes, leer un pedido no respondía nunca. Casi todo es configuración: conexión, consulta, transacción y socket. `RequestDeadline` solo está en cancelar, listar usuarios y asignar un usuario.
+
+    | Ruta | Suma de sus esperas | Con los 1,8 s de Kong | Límite |
+    |---|---|---|---|
+    | Aceptar, rechazar, marcar listo | 11,5 s | 13,3 s | 15 s |
+    | Cancelar | 12,5 s | 14,3 s | 15 s |
+    | Leer un pedido, listar pedidos | 6,5 s | 8,3 s | 10 s |
+    | Leer una tienda | 6,5 s | 8,3 s | 10 s |
+    | Registrar, suspender, reactivar, cambiar plan | 9,5 s | 11,3 s | 15 s |
+    | Listar usuarios | 7,5 s | 9,3 s | 10 s |
+    | Asignar un usuario | 12,5 s | 14,3 s | 15 s |
+
+  - **Una espera que nadie contaba:** al vencer una consulta, el driver pide cancelarla y espera esa respuesta hasta 10 s. Ahora espera 1 s (`cancelSignalTimeout`). Inventario y pagos conservan los 10 s, pero su `RequestDeadline` limita la respuesta.
+  - **Medido** con `RequestTimeLimitsIT`, el peor tiempo de cada caso. Después: dos ejecuciones, una normal y otra en frío (cada prueba sola, en un proceso nuevo, con 4 procesadores compartidos con 8 procesos de carga). En frío se usaron tres grupos de procesadores a la vez, uno por prueba. El límite es el de la web menos los 1,8 s de Kong. "Nunca" es que no respondió en 25 s.
+
+    | Prueba | Antes | Después | Límite | Margen |
+    |---|---|---|---|---|
+    | Pedidos: conexiones ocupadas | 503, 1,01 s | 1,21 s | 13,2 s | 11,99 s |
+    | Pedidos: tabla bloqueada | 503, 2,02 s | 2,31 s | 13,2 s | 10,89 s |
+    | Pedidos: fila bloqueada | 503, 1,12 s | 2,07 s | 13,2 s | 11,13 s |
+    | Pedidos: base congelada | 503, 10,01 s | 7,01 s | 13,2 s | 6,19 s |
+    | Pedidos: se congela mientras esperan | **500**, 11,03 s | 7,28 s | 13,2 s | 5,92 s |
+    | Pedidos: `COMMIT` sin respuesta | 503, 10,02 s | 7,04 s | 13,2 s | 6,16 s |
+    | Pedidos: cancelar con cada paso lento | **14,95 s** | 12,23 s | 13,2 s | 0,97 s |
+    | Lecturas: conexiones ocupadas | **500**, 5,03 s | 2,03 s | 8,2 s | 6,17 s |
+    | Lecturas: tabla bloqueada | **Nunca** | 2,05 s | 8,2 s | 6,15 s |
+    | Lecturas: base congelada | **Nunca** | 4,02 s | 8,2 s | 4,18 s |
+    | Lecturas: se congela mientras esperan | **Nunca** | 4,13 s | 8,2 s | 4,07 s |
+    | Tiendas, leer: conexiones ocupadas | **500**, 5,02 s | 2,04 s | 8,2 s | 6,16 s |
+    | Tiendas, leer: tabla bloqueada | **Nunca** | 4,09 s | 8,2 s | 4,11 s |
+    | Tiendas, leer: base congelada | **Nunca** | 4,02 s | 8,2 s | 4,18 s |
+    | Tiendas, listar usuarios: Cognito lento | **Nunca** | 5,05 s | 8,2 s | 3,15 s |
+    | Tiendas, cambiar: conexiones ocupadas | **500**, 5,02 s | 2,27 s | 13,2 s | 10,93 s |
+    | Tiendas, cambiar: tabla bloqueada | **500**, 15,02 s | 4,08 s | 13,2 s | 9,12 s |
+    | Tiendas, cambiar: fila bloqueada | **500**, 15,02 s | 2,05 s | 13,2 s | 11,15 s |
+    | Tiendas, cambiar: base congelada | **Nunca** | 4,01 s | 13,2 s | 9,19 s |
+    | Tiendas, cambiar: se congela mientras espera | **Nunca** | 4,03 s | 13,2 s | 9,17 s |
+    | Tiendas, cambiar: `COMMIT` sin respuesta | **Nunca** | 4,05 s | 13,2 s | 9,15 s |
+    | Tiendas, asignar: Cognito lento | Sin medir | 5,05 s | 13,2 s | 8,15 s |
+
+    Sin la carga, las mismas pruebas dan como mucho 11,96 s al cancelar y 7,02 s en los demás cambios. Crear un pedido no cambia: 12,54 s en su peor caso.
+  - **Cada servicio se recupera solo,** en el mismo proceso: menos de 1 s en pedidos y de 0,25 s en lecturas y tiendas, también con la carga. Por Kong en Compose, con PostgreSQL congelado y las 12 rutas a la vez, todas dieron 503 en 7,03 s como mucho, y los tres servicios volvieron en menos de 0,1 s sin reiniciarse.
+  - **Un 503 ya no significa "no cambió nada".** En pedidos, `code: DISPATCH_UNAVAILABLE` dice que no cambió; sin `code`, nadie lo sabe.
+
+    | 503 | Qué muestra la web |
+    |---|---|
+    | Con `DISPATCH_UNAVAILABLE` | Tienda: "El pedido no cambió". Cliente: "No pudimos cancelar tu pedido y sigue activo". Deja repetir tras `Retry-After` |
+    | Sin `code`, y el cambio se guardó | Espera, lee el pedido y muestra lo guardado, sin error |
+    | Sin `code`, y el pedido sigue igual | "No tuvimos confirmación y el pedido sigue igual". Al cancelar: "sigue activo. Vuelve a cancelarlo para completar la cancelación" |
+    | Sin `code`, y no se puede leer | No deja repetir: el siguiente clic solo lee |
+
+    Nunca repite sola. Cancelar otra vez un pedido en READY cuyo viaje ya se detuvo termina la cancelación: probado. En la web no hay pantallas de administración.
+  - **Repetir algo que sí se guardó** da 409 (aceptar, rechazar, listo, cancelar, suspender, reactivar, registrar) o el mismo resultado (plan, usuario).
+  - **Lo que los plazos no cortan,** con prueba: Flyway con dos instancias a la vez, el relay con Kafka parado o la tabla bloqueada más que el socket, la limpieza y los consumidores. La transacción de la proyección baja de 10 a 2 s para vencer antes que el socket (4 s): la conexión se conserva y el evento se repite. El relay es la excepción (40 s contra 7 o 4): solo lo bloquearía un `ALTER TABLE`, y si el socket se corta, el siguiente ciclo publica.
+  - **`DatabaseFailures` pasa a `libs/java/database`,** para los cinco servicios. Cambia un caso: si se corta la conexión, JPA devuelve el error del *rollback* y no el primero. Ahora también es pasajero, y da 503 en lugar de 500.
+  - **Asunto de seguridad pendiente, fuera de esta PR: un usuario puede quedar en dos grupos de Cognito.**
+    - Caso exacto: se asigna un correo como `TENANT_OWNER`, Cognito termina y el `COMMIT` falla. No queda la fila. Se repite la solicitud con el mismo correo y `TENANT_STAFF`.
+    - Resultado: la fila dice `TENANT_STAFF`, pero el usuario está en los dos grupos y su token suma los permisos de ambos. Como dueño podría asignar y listar usuarios de su tienda, ajustar unidades de stock y cancelar pedidos.
+    - Al revés pasa lo mismo, sin permisos de más. Repetir la misma solicitud, sin cambiar el grupo, lo completa bien.
+    - Mientras no se corrija: revisar los grupos en Cognito tras un 503 al asignar.
+  - **Dos pruebas en frío fallaron al arrancar la segunda aplicación, y pasaron al repetirlas.** En `order-query-service` y `auth-tenant-service`, la segunda conexión no llegó en sus 2 s (antes eran 5). Al repetir, el registro de la JVM muestra paradas enteras de hasta 4,9 s: con la carga artificial de Windows, un hilo no recibe procesador y los demás lo esperan. En las fallidas se deduce, porque no llevaban ese registro. Probablemente explica también las 3 de 65 de BM-63.
+    - **No pasa con la CPU que piden en el clúster:** seis arranques, tres de cada servicio, entre 63 y 73 s y sin avisos del pool. El plazo es de 180 s. Si pasara, Kubernetes reinicia el pod.
+  - **Reloj:** sin ajustes de hora en Windows durante estas mediciones. La revisión queda en [testing-strategy](testing-strategy.md#el-reloj-del-equipo). **En BM-65 se aplica a toda medición con k6 o con scripts:** una ejecución con un salto dentro de la carga no vale para los tiempos.
+  - **Sin explicar:** la pausa de 1,6 s de la ejecución 6 de BM-64.
+  - **Sin probar hasta BM-65:** estos plazos contra la RDS y el Cognito reales.
 
 ---
 

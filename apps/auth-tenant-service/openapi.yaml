@@ -105,6 +105,20 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: A tenant with this RUC already exists
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Nobody knows if the tenant was stored: it may have been, now\
+            \ or later. Repeating the request is safe: a tenant that was stored answers\
+            \ 409 (Duplicate RUC)"
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: Register a tenant
       tags:
       - tenants
@@ -179,6 +193,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "No such tenant, or it is not the caller's tenant"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "The database did not answer in time; nothing changes, try\
+            \ again after Retry-After"
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: Get a tenant
       tags:
       - tenants
@@ -265,6 +292,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Concurrent update
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Nobody knows if the change was stored: it may have been, now\
+            \ or later. Read the tenant before repeating it"
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: Change the plan of a tenant
       tags:
       - tenants
@@ -340,6 +380,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: The tenant is not SUSPENDED
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Nobody knows if the change was stored: it may have been, now\
+            \ or later. Read the tenant before repeating it"
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: Reactivate a tenant
       tags:
       - tenants
@@ -416,6 +469,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: The tenant is not ACTIVE
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Nobody knows if the change was stored: it may have been, now\
+            \ or later. Read the tenant before repeating it"
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: Suspend a tenant
       tags:
       - tenants
@@ -497,7 +563,14 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-          description: The identity directory is unavailable; retry
+          description: "The identity directory or the database did not answer in time;\
+            \ nothing changes, try again after Retry-After"
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: List the users of a tenant
       tags:
       - tenants
@@ -596,7 +669,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-          description: The identity directory is unavailable; retry
+          description: "The identity directory or the database did not answer in time.\
+            \ The user may exist in the directory, without its group or without its\
+            \ assignment here. The same request, with the same e-mail and group, completes\
+            \ it"
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              schema:
+                type: integer
+              style: simple
       summary: Assign a user to a tenant
       tags:
       - tenants

@@ -26,6 +26,22 @@ export async function openPanel(page: Page, id: string, user: StoreUser = ownerO
 
 export const panelOf = (page: Page, id: string) => page.getByRole('dialog', { name: `Pedido ${shortNumber(id)}` });
 
+/**
+ * The 503 of a change that nobody confirmed, which has no code. With stored, the change reaches the service before: the
+ * answer is the only thing that is lost.
+ */
+export async function loseTheAnswer(page: Page, action: string, { stored }: { stored: boolean }): Promise<void> {
+  await page.route(`**/${action}`, async (route) => {
+    if (stored) expect((await route.fetch()).status()).toBe(204);
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/problem+json',
+      headers: { 'Retry-After': '2' },
+      body: JSON.stringify({ title: 'Not confirmed', status: 503 }),
+    });
+  });
+}
+
 /** The order in the board or in the history. The store is shared by every test, so each one looks for its own. */
 export const orderIn = (page: Page, id: string) => page.locator(`[data-order="${id}"]`);
 

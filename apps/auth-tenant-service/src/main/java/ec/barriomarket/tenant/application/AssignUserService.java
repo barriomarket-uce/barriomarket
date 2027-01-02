@@ -23,8 +23,8 @@ import java.util.Optional;
 /**
  * Assigns a pool user to a tenant. It runs in one database transaction (adapters/config): the
  * assignment row is stored first and the directory is called last, so a directory failure rolls the
- * row back. If the directory succeeds and the commit fails, repeating the request is safe because
- * {@link IdentityDirectory#createUser} is idempotent for the same tenant.
+ * row back. The user can then exist in the directory without its row, and repeating the request with the
+ * same group completes it: {@link IdentityDirectory#createUser} is idempotent for the same tenant.
  */
 public final class AssignUserService implements AssignUserUseCase {
 

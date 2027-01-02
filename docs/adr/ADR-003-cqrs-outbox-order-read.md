@@ -48,13 +48,15 @@ El contexto Core Order gobierna la máquina de estados del pedido (`CREATED → 
 |---|---|
 | Viaje cancelado, o terminado sin repartidor | `204`; el pedido pasa a `CANCELLED` |
 | Viaje `IN_TRANSIT` o `DELIVERED` | `409`; el pedido no cambia |
-| *Timeout*, `UNAVAILABLE` u otro código | `503` con `Retry-After`; el pedido no cambia |
+| *Timeout*, `UNAVAILABLE` u otro código | `503` con `code: DISPATCH_UNAVAILABLE` y `Retry-After`; el pedido no cambia |
 
 - **Por qué primero el viaje:** el motor es el dueño del viaje y el único que sabe si el repartidor ya retiró el pedido. Al revés, el pedido quedaría cancelado con un repartidor en camino.
 - **Cambios en medio:** si el pedido pasó a `READY_FOR_PICKUP` después del paso 1, o el paso 3 pierde contra otra escritura (por ejemplo, `CourierAssigned`), se repite el proceso, con un máximo de 3 intentos. Un viaje ya detenido no se vuelve a cancelar.
 - **Deadline** de 1 s por intento y un solo reintento, en `UNAVAILABLE` y `DEADLINE_EXCEEDED`; `CancelTrip` es idempotente. Sin *circuit breaker*: las cancelaciones son pocas y el plazo ya acota la espera.
 - **Excepción al decorador transaccional:** los demás casos de uso corren enteros en una transacción. Este usa el puerto `UnitOfWork`, con una transacción corta por paso.
 - **Límite conocido:** si el viaje se canceló y el paso 3 falla del todo, el pedido queda activo sin viaje. Repetir la cancelación lo completa: el motor responde lo mismo y el pedido se cancela. No hay compensación automática, porque un viaje cancelado no se reabre.
+
+**Plazo total (BM-66).** Aceptar, rechazar y marcar listo responden en 11,5 s como máximo; cancelar se corta a los 12,5 s. Un `503` con `code` significa que el pedido no cambió. **Sin `code`, nadie sabe si el cambio se guardó:** puede guardarse después. La web espera, lee el pedido y dice lo que hay antes de dejar repetir; nunca repite sola. Si el viaje ya se detuvo y el pedido sigue activo, la web pide cancelar otra vez, y eso lo completa.
 
 ### Lado de lectura (BM-34)
 

@@ -329,7 +329,7 @@ class OrderControllerTest {
     /** Without a code, the applications know that the order may exist. */
     @Test
     void anUnknownResultIsA503WithoutACode() throws Exception {
-        for (RuntimeException unknown : List.of(new OrderNotConfirmedException("late"),
+        for (RuntimeException unknown : List.of(new RequestNotConfirmedException("late"),
                 new UnknownCommitException(new IllegalStateException("secret-host")),
                 new CannotCreateTransactionException("secret-host"), new QueryTimeoutException("secret-host"))) {
             doThrow(unknown).when(createOrder).create(any());
@@ -514,8 +514,33 @@ class OrderControllerTest {
                 .andExpect(header().string("Content-Type", "application/problem+json"))
                 .andExpect(header().string("Retry-After", "2"))
                 .andExpect(jsonPath("$.title").value("Dispatch unavailable"))
+                .andExpect(jsonPath("$.code").value("DISPATCH_UNAVAILABLE"))
                 .andExpect(jsonPath("$.orderId").value(id.toString()))
                 .andExpect(content().string(not(containsString("10.0.0.1"))));
+    }
+
+    /** Only the code says that the order did not change, so no other 503 can have it. */
+    @Test
+    void aChangeThatNobodyConfirmedIsA503WithoutACode() throws Exception {
+        QueryTimeoutException late = new QueryTimeoutException("secret-host");
+        doThrow(late).when(acceptOrder).accept(any());
+        doThrow(late).when(rejectOrder).reject(any());
+        doThrow(late).when(markOrderReady).markReady(any());
+        doThrow(late).when(cancelOrder).cancel(any());
+        UUID id = UUID.randomUUID();
+        for (MockHttpServletRequestBuilder change : List.of(
+                as(post("/api/v1/orders/{id}/acceptance", id), "TENANT_OWNER"),
+                as(post("/api/v1/orders/{id}/rejection", id), "TENANT_OWNER")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"No stock\"}"),
+                as(post("/api/v1/orders/{id}/ready", id), "TENANT_OWNER"),
+                cancellation(id, "TENANT_OWNER"))) {
+            mvc.perform(change)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "2"))
+                    .andExpect(jsonPath("$.code").doesNotExist())
+                    .andExpect(jsonPath("$.detail").value(containsString("Read the order before repeating it")))
+                    .andExpect(content().string(not(containsString("secret-host"))));
+        }
     }
 
     private static MockHttpServletRequestBuilder cancellation(UUID id, String groups) {

@@ -31,6 +31,10 @@ El criterio es el mismo en los dos runtimes: **cobertura del paquete `domain` me
 Cada servicio se prueba como caja negra contra contenedores reales con Testcontainers, sin Compose. Son las mismas pruebas de integración de BM-23 y BM-24, ahora reconocidas como la capa funcional:
 
 - `order-command-service`: migraciones y repositorio, atomicidad del outbox, relevo leído con `KafkaAvroDeserializer` desde Apicurio, `OrderFlowIT` (flujo REST hasta Kafka), `FleetEventsConsumerIT` (avance del pedido con el viaje, pedido cancelado, conflicto de versión y registry caído), `TripCancellationIT` (cancelación con un servidor gRPC de prueba que responde, tarda, se cae y vuelve; con 409 o 503 no cambian ni el pedido ni el outbox) y drift de OpenAPI.
+- **Plazos de las rutas REST (BM-66),** `RequestTimeLimitsIT` en `order-command-service`, `order-query-service` y `auth-tenant-service`. Usan la URL real de `application.yml`, con sus plazos, y los límites de la web menos los 1,8 s de Kong: 8,2 s para leer y 13,2 s para cambiar.
+  - Conexiones ocupadas, tabla o fila bloqueada, base congelada antes y durante la espera, y `COMMIT` sin respuesta. En tiendas, también Cognito lento; en pedidos, un viaje detenido cuyo pedido no llega a cancelarse.
+  - La misma instancia se recupera sola cuando la base vuelve.
+  - Los plazos no cortan Flyway con dos instancias arrancando, el relay, la limpieza ni los consumidores.
 - `fleet-dispatch-engine`: migraciones, flujo HU-01 completo (oferta en menos de 1 s y `CourierAssigned` leído con el registry), oferta vencida, `DispatchFailed` sin candidatos, evento duplicado y el ciclo del viaje hasta la entrega (segundo viaje, entrega repetida, repartidor desconectado y entrega procesada antes que el retiro). Para `CancelTrip`: la liberación con un segundo viaje, la cancelación contra la creación del mismo viaje en paralelo y la cancelación justo después de aceptar.
 - `tracking-service`: recorrido completo desde `TripStarted` hasta `ended`; cliente conectado a una réplica que no recibe la telemetría; dos usos simultáneos del mismo ticket; el siguiente viaje del mismo repartidor no llega al cliente del anterior; Redis vaciado a mitad de viaje; corte de la suscripción de Pub/Sub sola (con una ACL de Redis, que sigue respondiendo a `PING`), y apagado. `order-query-service` se simula por HTTP. Los scripts Lua se prueban con los mismos casos en miniredis (unitarias) y en Redis real.
   - Historial (BM-47), con DynamoDB Local: recorrido completo tras la entrega y en páginas; 1500 puntos caducados delante de los válidos; DynamoDB congelado mientras el cliente recibe a tiempo, y su recuperación; arranque sin DynamoDB; apagado con puntos en la cola. Las credenciales (token caducado, IMDS sin respuesta) y los permisos se prueban en las unitarias, contra servidores HTTP falsos: DynamoDB Local no los comprueba.
@@ -145,6 +149,7 @@ Cada caso sigue sus pedidos por `orderId` y los consumidores leen desde el offse
   - El dueño ajusta y el cliente compra hasta lo que queda; el personal marca agotado, el cliente lo ve y las unidades siguen.
   - Dos sesiones del dueño sobre el mismo producto, y un pedido real que aparta unidades con el diálogo abierto: 409 con lo que hay, sin perder lo escrito.
   - Un 503 que sí guardó y otro que no: la pantalla relee y dice lo que hay, sin repetir el cambio.
+- **Cambios de un pedido sin confirmar (BM-66, `merchant.spec.ts` y `orders.spec.ts`):** la tienda acepta y el cliente cancela, el cambio se guarda y la respuesta es un 503 sin `code`: la web muestra lo guardado, con una sola solicitud. Si no se guardó, pide cancelar otra vez.
   - Rechazo con la marca, y la marca hecha con el rechazo fallido.
   - Compra completa con inventario sin responder a la consulta.
   - Los relojes iguales, las respuestas viejas y los fallos parciales están en las unitarias (`store-stock.test.ts`, `products.test.tsx` y `screens.test.tsx`).
@@ -161,6 +166,19 @@ Cada caso sigue sus pedidos por `orderId` y los consumidores leen desde el offse
 - El job usa courier-sim con **200 repartidores**, al menos uno por pedido: así ningún pedido espera a que termine otra entrega y la medida es la del despacho.
 - `nx run e2e-tests:load-verify` lee el resumen de k6, los eventos de la corrida en `order-events`, `order-ready-topic` y `fleet-events` (los pedidos del cliente `load-<RUN_ID>`) y `/metrics` de `fleet-dispatch-engine`. Falla si algún pedido listo no tiene `CourierAssigned`, si hay `DispatchFailed` o si el **p99 de `dispatch_assignment_seconds` (interpolado por buckets, como `histogram_quantile`) es ≥ 1 s**. El reporte va al job summary.
 - La carga de REQ-08 en PROD (≈ 50 RPS contra el NLB, errores < 0,1 %) no es de este gate: ver §8.
+
+### El reloj del equipo
+
+k6 y los scripts miden con la hora del sistema. Si Windows la corrige durante una carga, la diferencia aparece como latencia: en BM-64, un ajuste de 6,1 s pareció una lectura de stock de 6,1 s.
+
+**Al terminar cada medición se revisan los ajustes de hora.** En PowerShell, con el inicio y el fin de la carga:
+
+```powershell
+Get-WinEvent -FilterHashtable @{ LogName='System'; ProviderName='Microsoft-Windows-Kernel-General'; Id=1; StartTime='2027-01-01 15:29'; EndTime='2027-01-01 15:36' } |
+  ForEach-Object { '{0:o} -> {1:o}' -f $_.Properties[1].Value, $_.Properties[0].Value }
+```
+
+Una ejecución con un salto dentro de la carga **no vale para los tiempos** y se repite. Los ajustes de menos de 1 ms son normales. Si no hubo ninguno, PowerShell dice que no encontró eventos.
 
 ## 6. Por qué E2E y carga son el release gate
 
@@ -491,6 +509,7 @@ Vale para QA (`--profile integration`) y para PROD (`--profile full`).
 | 8 | En QA, `gateway-balancer.sh`. En PROD, drenar un nodo durante `prod-load.sh --duration 3m` | Son los que más cambian el clúster. Antes hay que esperar a que el HPA vuelva a su mínimo |
 | 9 | `down.sh` y la comprobación de huérfanos | Siempre, aunque falte algo |
 
+- **Después de cada medición se revisa el reloj** ([El reloj del equipo](#el-reloj-del-equipo)).
 - **Los scripts van en Git Bash.** Desde PowerShell, `bash` puede abrir el de WSL, donde no está `kubectl`.
 - **Ningún `courier-sim` de un paso anterior puede seguir en marcha:** acepta pedidos y estropea las medidas.
 - **Las credenciales duran unas 4 h y `down.sh` también las necesita.** En BM-51 el drenado solo podía empezar en las 3 primeras horas, y `down.sh`, como muy tarde a las 3 h 15 min.

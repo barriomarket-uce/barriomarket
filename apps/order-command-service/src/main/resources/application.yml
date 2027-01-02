@@ -7,17 +7,24 @@ spring:
   application:
     name: order-command-service
   datasource:
-    # socketTimeout frees the connections of a database that stops answering
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-command-service&connectTimeout=2&socketTimeout=10
+    # socketTimeout frees the connections of a database that stops answering. Accepting an order is 1.5 s for a
+    # connection, 3 s for its transaction and 7 s for a commit that nobody answers: 11.5 s. Kong can add 1.8 s to connect
+    # (ADR-010), and the web waits 15. cancelSignalTimeout is what the driver waits for the cancellation of a statement
+    # out of time: its default is 10 s
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:barriomarket}?sslmode=${bm.db.sslmode:disable}&ApplicationName=order-command-service&connectTimeout=2&socketTimeout=7&cancelSignalTimeout=1
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     hikari:
       # 13 services share one db.t4g.micro. Measured under load in BM-64 (ADR-013); capacity.mjs adds them all up
       maximum-pool-size: 3
       minimum-idle: 1
-      # Part of the time of a new order (order.creation)
+      # Part of the time of every request (order.request)
       connection-timeout: 1000
       validation-timeout: 500
+  # Of the statements outside a transaction, as the cleanup of the outbox: they end before the limit of the socket
+  jdbc:
+    template:
+      query-timeout: 5s
   jpa:
     open-in-view: false
     hibernate:
@@ -132,15 +139,17 @@ inventory:
 order:
   # Whole seconds. Cancels a statement that waits for a lock
   transaction-timeout: 2s
-  # A new order, counted from the arrival of its request. Kong can add 1.8 s to connect (ADR-010): 14.3 s in all, and
-  # the web waits 15. Reading the key takes 3 s at most (1 s for a connection and the transaction)
-  creation:
-    catalog-by: 6s
-    reservation-by: 9s
-    # Storing the order takes 3 s at most, like reading the key. Then the answer is that nobody knows
+  # A request that calls other services: a new order, or a cancellation. Kong can add 1.8 s to connect (ADR-010): 14.3 s
+  # in all, and the web waits 15. Then the answer is that nobody knows
+  request:
     timeout: 12500ms
     # Like the threads of the server
     max-concurrent: 200
+  # The steps of a new order, counted from the arrival of its request. Reading the key takes 3 s at most (1 s for a
+  # connection and the transaction), and storing the order the same
+  creation:
+    catalog-by: 6s
+    reservation-by: 9s
   # Cancels the orders that nobody paid before the end of their reservation (15 minutes, inventory-service)
   expiration:
     enabled: true
