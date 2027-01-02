@@ -41,7 +41,8 @@ import java.util.Map;
 /**
  * Maps errors to RFC 9457 problem details: 400 validation, 403 forbidden, 404 not found, 409 conflicts,
  * 422 a reused idempotency key, 503 when another service or the database do not answer. The answers of a new order
- * have a "code" that never changes, for the applications.
+ * have a "code" that never changes, for the applications. A 503 with a code says that nothing changed; without one,
+ * nobody knows.
  */
 @RestControllerAdvice
 public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
@@ -123,8 +124,8 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         return retryLater(problem);
     }
 
-    /** Without a code: the applications know that the order may exist, and repeat the request with its key. */
-    @ExceptionHandler({OrderNotConfirmedException.class, UnknownCommitException.class})
+    /** Without a code: the applications know that the change may be stored, and read the order before repeating it. */
+    @ExceptionHandler({RequestNotConfirmedException.class, UnknownCommitException.class})
     ResponseEntity<ProblemDetail> notConfirmed(RuntimeException e) {
         log.warn("A request ends without a result: {}", e.toString());
         return notConfirmed();
@@ -141,7 +142,8 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
 
     private static ResponseEntity<ProblemDetail> notConfirmed() {
         return retryLater(problem(HttpStatus.SERVICE_UNAVAILABLE, "Not confirmed",
-                "The request was not confirmed in time; repeat it"));
+                "Nobody knows if the request was stored. Read the order before repeating it; a new order is repeated "
+                        + "with the same Idempotency-Key"));
     }
 
     @ExceptionHandler(InvalidIdentityHeaderException.class)
@@ -174,6 +176,7 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(TripCancellationUnavailableException.class)
     ResponseEntity<ProblemDetail> tripCancellationUnavailable(TripCancellationUnavailableException e) {
         ProblemDetail problem = problem(HttpStatus.SERVICE_UNAVAILABLE, "Dispatch unavailable", e.getMessage());
+        problem.setProperty(CODE, "DISPATCH_UNAVAILABLE");
         problem.setProperty("orderId", e.orderId().value());
         return retryLater(problem);
     }

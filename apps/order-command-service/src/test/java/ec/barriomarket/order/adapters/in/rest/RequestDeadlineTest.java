@@ -40,7 +40,7 @@ class RequestDeadlineTest {
         assertThatThrownBy(() -> deadline.answer(() -> {
             await(never);
             return stored.complete("order");
-        })).isInstanceOf(OrderNotConfirmedException.class);
+        })).isInstanceOf(RequestNotConfirmedException.class);
         never.countDown();
         assertThat(stored.get()).isEqualTo("order");
     }
@@ -60,7 +60,7 @@ class RequestDeadlineTest {
             }
             working.await();
             assertThatThrownBy(() -> deadline.answer(() -> started.getAndSet(true)))
-                    .isInstanceOf(OrderNotConfirmedException.class);
+                    .isInstanceOf(RequestNotConfirmedException.class);
             never.countDown();
         }
         assertThat(started).isFalse();

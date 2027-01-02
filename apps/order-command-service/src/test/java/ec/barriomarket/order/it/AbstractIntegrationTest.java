@@ -111,20 +111,24 @@ public abstract class AbstractIntegrationTest {
                 .isEqualTo(SettlementResult.PAID);
     }
 
-    /** Another process of the service. Its consumers and its relay are off, unless the test turns them on. */
+    /**
+     * Another process of the service, with the limits of application.yml for the database: the shared context takes its
+     * URL from Testcontainers, which has none. Its consumers and its relay are off, unless the test turns them on.
+     */
     protected static Instance startInstance(Map<String, Object> overrides) {
         Map<String, Object> properties = new HashMap<>(Map.of(
                 "server.port", 0,
-                "spring.datasource.url", POSTGRES.getJdbcUrl(),
+                "DB_HOST", POSTGRES.getHost(),
+                "DB_PORT", POSTGRES.getMappedPort(5432),
                 "spring.datasource.username", DB_USER,
                 "spring.datasource.password", DB_PASSWORD,
                 "spring.kafka.bootstrap-servers", bootstrapServers(),
                 "SCHEMA_REGISTRY_URL", registryUrl(),
                 "fleet.grpc.target", ENGINE.target(),
                 "catalog.grpc.target", CATALOG.target(),
-                "inventory.grpc.target", INVENTORY.target(),
-                "spring.kafka.listener.auto-startup", false));
-        properties.putAll(Map.of("outbox.relay.enabled", false, "bm.fleet-events.auto-startup", false,
+                "inventory.grpc.target", INVENTORY.target()));
+        properties.putAll(Map.of("spring.kafka.listener.auto-startup", false,
+                "outbox.relay.enabled", false, "bm.fleet-events.auto-startup", false,
                 "bm.tenant-events.auto-startup", false, "bm.payment-events.auto-startup", false,
                 "order.expiration.enabled", false));
         properties.putAll(overrides);

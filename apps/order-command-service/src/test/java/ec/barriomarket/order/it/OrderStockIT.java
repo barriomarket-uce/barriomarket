@@ -233,7 +233,7 @@ class OrderStockIT extends AbstractIntegrationTest {
     void afterTheCutTheOrderIsStoredAndTheKeyGivesIt() {
         CountDownLatch answered = new CountDownLatch(1);
         INVENTORY.afterReserve(tenant, id -> waitFor(answered));
-        try (Instance hurried = startInstance(Map.of("order.creation.timeout", "500ms"))) {
+        try (Instance hurried = startInstance(Map.of("order.request.timeout", "500ms"))) {
             Answer cut = hurried.create(order);
             assertThat(cut.summary()).isEqualTo("503");
             assertThat(orders()).isEmpty();

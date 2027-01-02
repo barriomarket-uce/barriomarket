@@ -209,6 +209,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Invalid transition or concurrent update
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Nobody knows if the change was stored: it may have been, now\
+            \ or later. Read the order after Retry-After, before repeating the request"
+          headers:
+            Retry-After:
+              description: Seconds
+              schema:
+                type: integer
+              style: simple
       summary: Merchant accepts the order
       tags:
       - orders
@@ -305,8 +318,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-          description: The dispatch engine did not confirm that the trip is cancelled.
-            The order does not change; repeat the request after Retry-After
+          description: "code DISPATCH_UNAVAILABLE: the dispatch engine did not confirm\
+            \ that the trip is cancelled. The order does not change; repeat the request\
+            \ after Retry-After. Without a code, nobody knows if the order was cancelled:\
+            \ read it after Retry-After. If it can still be cancelled, repeating the\
+            \ request completes the cancellation, also when the trip was already stopped"
           headers:
             Retry-After:
               description: Seconds to wait before repeating the request
@@ -388,6 +404,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Invalid transition or concurrent update
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Nobody knows if the change was stored: it may have been, now\
+            \ or later. Read the order after Retry-After, before repeating the request"
+          headers:
+            Retry-After:
+              description: Seconds
+              schema:
+                type: integer
+              style: simple
       summary: Order ready for pickup
       tags:
       - orders
@@ -470,6 +499,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: "The order is not PAID, or concurrent update"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Nobody knows if the change was stored: it may have been, now\
+            \ or later. Read the order after Retry-After, before repeating the request"
+          headers:
+            Retry-After:
+              description: Seconds
+              schema:
+                type: integer
+              style: simple
       summary: Merchant rejects the order
       tags:
       - orders

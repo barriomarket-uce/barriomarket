@@ -66,6 +66,9 @@ public class OrderController {
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
     private static final String PROBLEM_JSON = "application/problem+json";
+    private static final String NOT_CONFIRMED = """
+            Nobody knows if the change was stored: it may have been, now or later. Read the order after Retry-After, \
+            before repeating the request""";
     private static final Pattern UUID_FORMAT = Pattern.compile(CreateOrderRequest.UUID);
 
     private final RequestDeadline deadline;
@@ -149,6 +152,9 @@ public class OrderController {
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = NOT_CONFIRMED,
+            headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds", schema = @Schema(type = "integer")),
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> accept(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId) {
         acceptOrder.accept(new AcceptOrderCommand(new OrderId(orderId), context.tenantId()));
         return ResponseEntity.noContent().build();
@@ -164,6 +170,9 @@ public class OrderController {
     @ApiResponse(responseCode = "404", description = "No such order for the tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = "The order is not PAID, or concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = NOT_CONFIRMED,
+            headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> reject(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId,
                                        @Valid @RequestBody RejectionRequest request) {
@@ -181,6 +190,9 @@ public class OrderController {
     @ApiResponse(responseCode = "404", description = "No such order for the tenant",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = "Invalid transition or concurrent update",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = NOT_CONFIRMED,
+            headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds", schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> markReady(@Parameter(hidden = true) RequestContext context,
                                           @PathVariable UUID orderId) {
@@ -209,14 +221,21 @@ public class OrderController {
             yet ("Trip already started", with tripStatus IN_TRANSIT or DELIVERED), or concurrent update""",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "503", description = """
-            The dispatch engine did not confirm that the trip is cancelled. The order does not change; repeat \
-            the request after Retry-After""",
+            code DISPATCH_UNAVAILABLE: the dispatch engine did not confirm that the trip is cancelled. The order does \
+            not change; repeat the request after Retry-After. Without a code, nobody knows if the order was \
+            cancelled: read it after Retry-After. If it can still be cancelled, repeating the request completes the \
+            cancellation, also when the trip was already stopped""",
             headers = @Header(name = "Retry-After", description = "Seconds to wait before repeating the request",
                     schema = @Schema(type = "integer")),
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     public ResponseEntity<Void> cancel(@Parameter(hidden = true) RequestContext context, @PathVariable UUID orderId,
                                        @Valid @RequestBody CancellationRequest request) {
-        cancelOrder.cancel(new CancelOrderCommand(new OrderId(orderId), cancellersOf(context), request.reason()));
+        CancelOrderCommand command =
+                new CancelOrderCommand(new OrderId(orderId), cancellersOf(context), request.reason());
+        deadline.answer(() -> {
+            cancelOrder.cancel(command);
+            return null;
+        });
         return ResponseEntity.noContent().build();
     }
 
