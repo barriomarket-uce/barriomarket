@@ -33,9 +33,12 @@ which cluster it is.
 | `src/hpa` | `hpa-load.sh` | The HPA under write load |
 | `src/tracking` | `tracking-latency.sh` | From the position of the courier to the client (HU-02) |
 | `src/burst` | `assignment-burst.sh` | Many orders ready at once (HU-01) |
+| `src/purchase-recovery` | `purchase-recovery.sh` | Orders, stock and money when `inventory-service` or the database restarts |
+| `src/catalog` | `catalog-freshness.sh` | The `catalog-freshness` target, in a cluster |
 | `src/load`, `verify-prod-load.ts` | `prod-load.sh` | The orders and the latencies of the PROD load, without what the pods observed before it |
 
-`src/purchase` has the tools of the purchase, for Docker Compose only: see [Stock, money and orders](#stock-money-and-orders).
+`src/purchase` has the tools of the purchase: see [Stock, money and orders](#stock-money-and-orders). Its programs are for Docker
+Compose only; `purchase-recovery.sh` does the same check in a cluster.
 
 Their limits are in the `evaluate.ts` of each folder. The scripts end with 0 (passed), 1 (failed) or 2 (not valid). `deploy/kind` has a local cluster to try them.
 
@@ -223,9 +226,7 @@ $env:CATALOG_USERNAME = 'demo-customer'; $env:CATALOG_PASSWORD = 'barrio-local-1
 npx nx run e2e-tests:catalog-freshness
 ```
 
-In AWS the variables are the same: `BASE_URL` is the address of Kong, `STRAPI_URL` a port-forward to
-`svc/catalog-cms`, the administrator comes from the Secret `catalog-cms`, and `COGNITO_REGION` replaces
-`COGNITO_ENDPOINT`. `CATALOG_SKU` and `CHANGES` change the product and the number of changes.
+In a cluster, `scripts/academy/catalog-freshness.sh` opens Strapi with a port-forward and sets these variables. `CATALOG_SKU` and `CHANGES` change the product and the number of changes.
 
 ## Run locally (PowerShell)
 

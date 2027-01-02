@@ -26,6 +26,7 @@ export async function sendJson<T>(
   url: string,
   headers: Record<string, string>,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<ApiResponse<T>> {
   const allHeaders: Record<string, string> = { ...headers, 'X-Correlation-Id': randomUUID() };
   if (body !== undefined) allHeaders['Content-Type'] = 'application/json';
@@ -33,6 +34,7 @@ export async function sendJson<T>(
     method,
     headers: allHeaders,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   const contentType = response.headers.get('content-type') ?? '';
   const text = await response.text();

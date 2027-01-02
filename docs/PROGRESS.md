@@ -14,11 +14,11 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `infra/BM-64-cluster-capacity` (PR hacia `qa`)
+- **Rama activa:** `test/BM-67-qa-cycle-tools` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-64, segunda de dos PR: la capacidad del clúster. La primera, los restos del recorte y las contraseñas de `up.sh`, está en `qa` (PR #66). BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61), BM-62 (flujo completo de compra, PR #62 y #63) y BM-63 (pago, productos y stock en la web, PR #64 y #65) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-67, los scripts que faltaban para el ciclo de QA (BM-65). BM-64 (restos del recorte y capacidad, PR #66 y #67), BM-66 (plazos de las rutas REST, PR #68), BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61), BM-62 (flujo completo de compra, PR #62 y #63) y BM-63 (pago, productos y stock en la web, PR #64 y #65) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
-- **Última Actualización:** 2027-01-01
+- **Última Actualización:** 2027-01-02
 
 ### Decisiones pendientes
 
@@ -45,7 +45,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 - **Sprint 1 (H1 — Plataforma AWS):** cerrado.
 - **Sprint 2 (H2 — Núcleo transaccional):** cerrado el 2026-12-24 con sus 12 issues terminados.
 - **Sprint 3 (H3 — Logística en vivo + web):** cerrado el 2026-12-28, con BM-37 a BM-51 terminados. Plan y corte real en [`docs/planning/sprint-3.md`](planning/sprint-3.md).
-- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-66. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
+- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-67. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
 - **Convención:** cada rama, PR y commit lleva la clave del issue (rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)`, clave al final del asunto del commit).
 - **Automatización de Jira:** las reglas "PR to qa → In Review" y "PR merged to qa → Done" identifican el issue por la clave del **título** del PR, así que el título debe llevarla (por ejemplo `feat(order): add order command service (BM-23)`).
 - **PR de entrega `qa → main` (BM-16):** el PR #8 se cerró sin mergear. El release de H0 + H1 se mergeó en `main` con el PR #14 (2026-12-09, *Create a merge commit*, aprobado por el profesor). Los checkpoints de PROD de REQ-18 y REQ-22 se probaron en el ciclo de PROD (BM-25); el de REQ-22 se cumplió en BM-51 y el de REQ-18 sigue abierto por Payment.
@@ -1358,6 +1358,15 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Reloj:** sin ajustes de hora en Windows durante estas mediciones. La revisión queda en [testing-strategy](testing-strategy.md#el-reloj-del-equipo). **En BM-65 se aplica a toda medición con k6 o con scripts:** una ejecución con un salto dentro de la carga no vale para los tiempos.
   - **Sin explicar:** la pausa de 1,6 s de la ejecución 6 de BM-64.
   - **Sin probar hasta BM-65:** estos plazos contra la RDS y el Cognito reales.
+- 2027-01-02: **Scripts que faltaban para el ciclo de QA** (`test/BM-67-qa-cycle-tools`, BM-67). Sin AWS y sin cambios en los servicios. No se marca ningún REQ.
+  - **`purchase-recovery.sh` (nuevo):** reinicia `inventory-service` o la base mientras hay clientes comprando, y compara pedidos, stock y dinero con una foto tomada justo antes de cada caída. Solo reinicia la RDS de este clúster. Límites y resultados en [testing-strategy](testing-strategy.md#15-caídas-durante-la-compra-adr-017-bm-67).
+  - **`catalog-freshness.sh` (nuevo):** la medida de la caché del catálogo, también en AWS, sin poner variables a mano.
+  - **`zap-scan.sh`:** escanea aparte la consulta de stock del cliente, con su token y una tienda real. Con las siete APIs son ocho escaneos.
+  - **`tracking-latency.sh` y `assignment-burst.sh`:** reponen el stock antes de empezar. Sin eso, las 1.000 unidades iniciales no alcanzaban para repetirlos.
+  - **Orden del ciclo:** inventario va antes de `pod-recovery.sh` y del HPA, y la base, cuando el HPA ya volvió a su mínimo. El HPA de QA se mide a 30 escrituras/s; las 60 son de PROD ([ADR-017](adr/ADR-017-flujo-de-compra.md)).
+  - **La comprobación de consistencia detecta** un pedido perdido, un pedido cobrado dos veces y un stock que no se devuelve: en una copia de los datos en cada ejecución, y una vez con los errores hechos en la base de kind.
+  - **Dos defectos que encontró el ensayo, corregidos:** Git Bash convertía la ruta que `zap-scan.sh` pasa a ZAP en una de Windows, y una señal al script no paraba la prueba hasta que terminaba. Ahora se interrumpe en 1 s, sin dejar pods ni port-forwards, y en kind deja la base en marcha.
+  - **Sin probar hasta BM-65:** la comprobación y el reinicio de la RDS reales, las rutas de `auth-tenant-service` por Kong y `zap-scan.sh` completo, que necesita Cognito.
 
 ---
 

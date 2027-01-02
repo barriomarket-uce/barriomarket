@@ -66,6 +66,21 @@ test('inventory-service: the product is one that no store sells', () => {
   assert.ok(!readFileSync(new URL('../../apps/catalog-cms/src/seed/stores.json', import.meta.url), 'utf8').includes('SKU-ZAP'));
 });
 
+const AVAILABILITY = '/api/v1/inventory/stores/{storeId}/availability';
+
+test('inventory-service as a customer: only its route, with a real store, and nothing else changes', () => {
+  assert.ok(script.includes(`copy_args+=("only=${AVAILABILITY.slice(1)}" "storeId=\${STORE_ID}")`));
+  const expected = parse(specOf('inventory-service'));
+  expected.servers[0].url = `${TARGET}/`;
+  expected.paths = { [AVAILABILITY]: expected.paths[AVAILABILITY] };
+  expected.paths[AVAILABILITY].get.parameters.find(({ name }) => name === 'storeId').example = ORDER;
+  assert.deepEqual(parse(scanCopy(specOf('inventory-service'), TARGET, { only: AVAILABILITY.slice(1), storeId: ORDER })), expected);
+});
+
+test('refuses a path that the spec does not have', () => {
+  assert.throws(() => scanCopy(specOf('inventory-service'), TARGET, { only: 'api/v1/nothing' }), /no path/);
+});
+
 test('payment-service: the order is the example of the path and of the body, and nothing else changes', () => {
   assert.ok(script.includes('copy_args+=("orderId=${CANCELLED_ORDER_ID}" "body.orderId=${CANCELLED_ORDER_ID}")'));
   const expected = parse(specOf('payment-service'));

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Where the scripts that measure or change a cluster act (pod-recovery.sh, hpa-load.sh, tracking-latency.sh,
-# assignment-burst.sh, prod-load.sh and gateway-balancer.sh): the cluster of AWS Academy, or the local one of deploy/kind, only
+# assignment-burst.sh, prod-load.sh, gateway-balancer.sh, catalog-freshness.sh and purchase-recovery.sh): the cluster of AWS Academy, or the local one of deploy/kind, only
 # when it is asked for. The scripts are the same in both: this file sets the context, the identity and the
 # address of the gateway, and refuses to go on when the cluster is not the expected one.
 # Requires ROOT, SCRIPTS, REGION, PROFILE, TARGET, WORK, PIDS, log and fail in the caller, and port-forward.sh.
@@ -79,6 +79,32 @@ target_check_replicas() {
   done
 }
 
+# target_check_stable <namespace> <seconds> <deployment>...: target_check_replicas, and then the same pods after that time,
+# with the HPA asking for its minimum. It stops a run that starts while an HPA goes back or a pod restarts.
+target_check_stable() {
+  local namespace="$1" wait="$2" before after name hpa
+  shift 2
+  target_check_replicas "$namespace" "$@"
+  before="$(target_pods "$namespace")" || fail "The pods could not be read. Nothing was changed."
+  sleep "$wait"
+  target_check_replicas "$namespace" "$@"
+  after="$(target_pods "$namespace")" || fail "The pods could not be read. Nothing was changed."
+  [[ "$before" == "$after" ]] || fail "The pods of ${namespace} changed in the last ${wait} s. Nothing was changed: run it again when they are stable."
+  [[ "$after" != *" closing"* ]] || fail "A pod of ${namespace} is closing. Nothing was changed: run it again when they are stable."
+  for name in "$@"; do
+    hpa="$(kube -n "$namespace" get hpa "$name" --ignore-not-found -o jsonpath='{.status.desiredReplicas}' | tr -d '\r')" ||
+      fail "The HPA of ${name} could not be read. Nothing was changed."
+    [[ -z "$hpa" || "$hpa" == "$(target_replicas "$name")" ]] || fail "${name}: its HPA asks for ${hpa} replicas. Nothing was changed."
+  done
+}
+
+# target_pods <namespace>: one line for each running pod, with its restarts, and " closing" if it was deleted.
+target_pods() {
+  kube -n "$1" get pods --field-selector=status.phase=Running \
+    -o go-template='{{range .items}}{{.metadata.name}}{{range .status.containerStatuses}} {{.restartCount}}{{end}}{{if .metadata.deletionTimestamp}} closing{{end}}{{"\n"}}{{end}}' |
+    tr -d '\r' | sort
+}
+
 # Sign-in of demo-customer and demo-owner. The passwords only go through the environment.
 target_identity() {
   if [[ "$TARGET" == "kind" ]]; then
@@ -141,14 +167,14 @@ target_cleanup() {
   done
 }
 
-# target_run <folder of apps/e2e-tests/src> <name of the test>: runs it with the reports in WORK, and ends the script
+# target_run <folder of apps/e2e-tests/src> <name of the test> [file]: runs it, run.ts by default, with the reports in WORK, and ends the script
 # with its result: 0 passed, 1 failed, 2 not valid.
 target_run() {
-  local folder="$1" name="$2" status=0
+  local folder="$1" name="$2" file="${3:-run}" status=0
   REPORT_DIR="$WORK"
   command -v cygpath >/dev/null 2>&1 && REPORT_DIR="$(cygpath -m "$WORK")"
   export PROFILE KUBE_CONTEXT RUN_ID REPORT_DIR COGNITO_REGION="$REGION"
-  (cd "${ROOT}/apps/e2e-tests" && npx tsx "src/${folder}/run.ts") || status=$?
+  (cd "${ROOT}/apps/e2e-tests" && npx tsx "src/${folder}/${file}.ts") || status=$?
   log "Reports in ${WORK}."
   case "$status" in
     0) log "[OK] ${name} passed." ;;

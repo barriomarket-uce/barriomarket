@@ -7,7 +7,7 @@ import { required } from './gateway-session.js';
 const run = promisify(execFile);
 
 export async function kubectl(...args: string[]): Promise<string> {
-  const { stdout } = await run('kubectl', ['--context', required('KUBE_CONTEXT'), ...args], { maxBuffer: 16 * 1024 * 1024 });
+  const { stdout } = await run('kubectl', ['--context', required('KUBE_CONTEXT'), ...args], { maxBuffer: 512 * 1024 * 1024 });
   return stdout;
 }
 

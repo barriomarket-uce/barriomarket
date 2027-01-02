@@ -325,6 +325,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 - **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los cuatro servicios publicados por Kong: `order-command-service`, `order-query-service`, `auth-tenant-service` y `tracking-service` (BM-50). Los specs declaran el servidor relativo `/`; `infra/zap/openapi-copy.mjs` escribe una copia apuntando al objetivo.
   - Desde entonces se suman `catalog-service` (BM-56) e `inventory-service` (BM-60). Este último se escanea con el SKU `SKU-ZAP`, que ninguna tienda vende: el `PUT` nunca cambia el stock de un producto real. Todavía no se ha escaneado.
   - `payment-service` (BM-61) se escanea como `demo-customer`, con un pedido suyo cancelado sin pagar (BM-62): cada cobro responde 409, y la comprobación previa usa la tarjeta rechazada, así que no puede mover dinero. El script lo comprueba antes y, si recibe otra cosa, no escanea. En BM-61 se probó en local contra el Kong de Compose, con un pedido ya pagado: sin alertas altas ni medias y sin ningún cobro.
+- **La consulta de stock del cliente (BM-67)** se escanea aparte, como `demo-customer` y solo esa ruta: un comercio recibe 403, y sin el ID de una tienda real la respuesta es 400. Antes de escanear, `infra/zap/store-stock.mjs` exige un 200 con productos. Su reporte se llama `inventory-service-customer`. Con las siete APIs son ocho escaneos. Ensayado en kind con ZAP: 0 High y 0 Medium en 37 s.
 - **Fuera del alcance:** el WebSocket de `tracking-service` (`/ws/v1/tracking`). No está en su OpenAPI, y `zap-api-scan.py` no prueba mensajes de WebSocket. Su ticket de un solo uso y el acceso a pedidos ajenos los cubren las pruebas del servicio y la E2E (j).
 - **Pedido real:** antes de escanear, el script pide por la API el pedido `DELIVERED` más reciente de la tienda y lo pone como ejemplo de `orderId` en la copia (`infra/zap/delivered-order.mjs`). Sin él, ZAP envía el texto `orderId` y el servicio responde 404 sin leer nada, como pasó en los ciclos de H2.
   - `DELIVERED` es un estado final: los cinco comandos de `order-command-service` responden 409. Al terminar, el script comprueba que el estado y `orderVersion` son los mismos; si cambiaron, falla.
@@ -421,7 +422,7 @@ El costo depende de lo caliente que esté la JVM: un pod recién creado gasta mu
 
 **Falla si** no escala, si hay algún 429, si los errores llegan al 0,1 % o si el p95 llega a 500 ms. Cuando falta CPU, indica qué tasa haría falta. Los reportes, con la línea de tiempo cada 5 s, quedan en `~/.bm-academy/hpa-load/<RUN_ID>/`.
 
-**Orden en un ciclo:** las dos pruebas dejan miles de pedidos en el tablero de la tienda. Van después de los videos, primero `pod-recovery.sh` y al final `hpa-load.sh`. Entre dos ejecuciones hay que esperar unos 5 min, hasta que el HPA vuelva a su mínimo.
+**Orden en un ciclo:** las dos pruebas dejan miles de pedidos en el tablero de la tienda. Van después de los videos, primero `pod-recovery.sh` y justo después `hpa-load.sh`. Entre dos ejecuciones hay que esperar unos 5 min, hasta que el HPA vuelva a su mínimo.
 
 ```bash
 bash scripts/academy/pod-recovery.sh --profile integration   # QA; --profile full en PROD
@@ -493,6 +494,58 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 
 **Medido en QA (BM-50, 2026-12-28):** todo lo anterior funcionó. El NLB tuvo sus 2 destinos sanos 1 min 53 s después de su dirección, con el balanceo entre zonas activado. Al borrar un pod de Kong hubo 2 errores en 2.556 solicitudes (0,08 %), con una racha de 0,1 s y el último a los 31,4 s. `down.sh` borró el NLB.
 
+## 15. Caídas durante la compra (ADR-017, BM-67)
+
+`scripts/academy/purchase-recovery.sh` reinicia `inventory-service` o la base de datos mientras hay clientes comprando. Es solo para QA, donde cada servicio tiene una réplica. La lógica y los límites están en `apps/e2e-tests/src/purchase-recovery/`, con pruebas unitarias.
+
+**Antes de tocar nada,** comprueba el clúster como en la §10, y además que las réplicas estén en su mínimo y estables: los mismos pods, sin reinicios ni pods cerrándose, dos veces con 20 s de diferencia. Con `--only database`, la RDS debe ser la de este clúster (`lib/rds.sh`): la única con la dirección que usan los servicios, con el nombre que le da Terraform, en la VPC del clúster y en estado `available`. Si algo no coincide, termina sin cambiar nada.
+
+**Tráfico:** de 2 a 4 pedidos por segundo. Cada cliente paga, cancela o es rechazado, y repite lo que falla con la misma `Idempotency-Key`. Aparte, lecturas constantes que nadie repite.
+
+**Consistencia.** Justo antes de cada caída espera a que no quede nada en camino ni pedidos sin pagar, y toma una foto de pedidos, reservas, stock, pagos y cargos. Después de la caída, el estado tiene que salir de esa foto más lo que compraron los clientes. Por eso no importa que alguien haya ajustado el stock antes, pero **nadie puede ajustarlo ni comprar durante la prueba**. En cada ejecución, el script comete tres errores en una copia de los datos y exige que la comprobación los vea: un pedido perdido, un pedido cobrado dos veces y un pedido cerrado que no devuelve sus unidades.
+
+**Límites, fijados antes de medir:**
+
+| Paso | Límite |
+|---|---|
+| Rollout de `inventory-service` | Racha < 1 s y ≤ 0,1 % de errores, como en la §10 |
+| Borrar su único pod | Solo la respuesta normal o 503, el último fallo a los ≤ 90 s, y los otros servicios con una racha < 1 s |
+| Reiniciar la base | Solo la respuesta normal o 503. Todo normal a los ≤ 40 s de que la base acepte conexiones, y 0 reinicios de pods |
+| Tiempo de cada respuesta, por Kong | Lecturas y pago < 10 s; cambios < 15 s |
+| `auth-tenant-service`, sin pasar por Kong | Lecturas < 8,2 s; cambios < 13,2 s (1,8 s menos, lo que Kong puede tardar en conectar) |
+| Siempre | 0 pedidos perdidos, repetidos o cobrados de más, y el stock exacto |
+
+- **La base se lee desde un pod temporal** con el usuario de solo lectura de las copias. El pod y los port-forwards terminan con el script, también con Ctrl+C. Si se cierra la terminal, el Job del pod termina solo a los 45 min.
+- **Pedidos sin pagar:** `pod-recovery.sh` deja cientos, y tardan 15 min en vencer. Antes de la primera foto, `demo-customer` cancela los suyos, como cualquier cliente. Por los de otros clientes, el script espera hasta 16 min y dice qué falta.
+- **Un fallo del `port-forward` invalida la prueba** (código 2).
+- **En kind** no hay `auth-tenant-service`. Para medirlo, se inicia el de Compose en el proyecto del clúster y se pasa su dirección en `TENANTS_URL`.
+- **No se mide en AWS:** registrar, suspender y reactivar tiendas, y asignar usuarios, que envía un correo. Los cubre `RequestTimeLimitsIT`. Reiniciar la base corta y rechaza conexiones, pero no la congela: ese caso sigue probado solo en local.
+- **Ensayado en kind (BM-67, 2027-01-02),** con los límites de arriba. Tres ejecuciones de cada prueba, todas en verde; estos son los datos de la primera:
+
+  | Paso | Resultado |
+  |---|---|
+  | Rollout de `inventory-service` | 0 errores en 1.623 solicitudes |
+  | Borrar su pod | 11,3 s hasta el nuevo; 225 respuestas 503 de 1.270 y ningún otro error; el último, a los 12,9 s |
+  | Reiniciar la base (21,3 s caída) | 664 respuestas 503 de 1.110 y ningún otro error; el último, 10,1 s después de volver; la respuesta más lenta, 4,1 s |
+  | Consistencia | 0 problemas en los tres pasos |
+
+  En AWS hay que medirlo otra vez: una t3.medium arranca Java más lento, y el reinicio de una RDS dura otra cosa.
+
+```bash
+bash scripts/academy/purchase-recovery.sh --only inventory   # QA; --target kind en local
+bash scripts/academy/purchase-recovery.sh --only database
+```
+
+## 16. Caché del catálogo (REQ-06, BM-67)
+
+`scripts/academy/catalog-freshness.sh` publica 20 precios de un producto en Strapi, uno tras otro, y mide desde la respuesta de Strapi hasta que el precio nuevo sale por Kong. **Cada uno debe tardar menos de 1 s.** Abre Strapi con un port-forward, porque no tiene ruta pública, y lee su administrador del Secret sin mostrarlo. El precio queda como estaba.
+
+**Ensayado en kind (BM-67, 2027-01-02):** mediana de 31,8 ms y máximo de 50,6 ms.
+
+```bash
+bash scripts/academy/catalog-freshness.sh --profile integration   # --profile full en PROD; --target kind en local
+```
+
 ## Orden en un ciclo
 
 Vale para QA (`--profile integration`) y para PROD (`--profile full`).
@@ -502,12 +555,17 @@ Vale para QA (`--profile integration`) y para PROD (`--profile full`).
 | 1 | `bootstrap.sh`, `academy-publish` y los tags en ECR | `up.sh` no puede desplegar una imagen que falta |
 | 2 | `up.sh` y leer su smoke | En QA, un smoke fallido solo deja un `WARN` |
 | 3 | Comprobación manual de la web | Con el tablero de la tienda casi vacío |
-| 4 | `tracking-latency.sh` y después `assignment-burst.sh`, con sus videos | La ráfaga deja 150 pedidos en el tablero |
-| 5 | `prod-load.sh` | Mide solo su carga, así que puede ir después de la ráfaga |
-| 6 | `zap-scan.sh` | Necesita un pedido `DELIVERED`, que dejan los pasos anteriores |
-| 7 | `pod-recovery.sh` y justo después `hpa-load.sh` | Dejan miles de pedidos. El segundo necesita pods recién creados: con una JVM muy usada puede no escalar |
-| 8 | En QA, `gateway-balancer.sh`. En PROD, drenar un nodo durante `prod-load.sh --duration 3m` | Son los que más cambian el clúster. Antes hay que esperar a que el HPA vuelva a su mínimo |
-| 9 | `down.sh` y la comprobación de huérfanos | Siempre, aunque falte algo |
+| 4 | `catalog-freshness.sh` | Dura menos de un minuto y deja el precio como estaba |
+| 5 | `tracking-latency.sh` y después `assignment-burst.sh`, con sus videos | La ráfaga deja 150 pedidos en el tablero |
+| 6 | `prod-load.sh` | Mide solo su carga, así que puede ir después de la ráfaga |
+| 7 | `zap-scan.sh` | Necesita un pedido `DELIVERED`, que dejan los pasos anteriores |
+| 8 | Solo en QA, `purchase-recovery.sh --only inventory` | Antes de la carga del HPA: cuando el HPA vuelve a su mínimo cierra un pod, y no puede caer dentro de esta prueba |
+| 9 | `pod-recovery.sh` y justo después `hpa-load.sh` | Dejan miles de pedidos. El segundo necesita pods recién creados: con una JVM muy usada puede no escalar |
+| 10 | Esperar a que el HPA vuelva a su mínimo, unos 5 o 6 min | Lo exigen los pasos 11 y 13 |
+| 11 | Solo en QA, `purchase-recovery.sh --only database` | Reinicia la base de todos los servicios |
+| 12 | Segunda ejecución de `up.sh --apps` | Después de la base: también confirma que todo quedó sano |
+| 13 | En QA, `gateway-balancer.sh`. En PROD, drenar un nodo durante `prod-load.sh --duration 3m` | Son los que más cambian el clúster |
+| 14 | `down.sh` y la comprobación de huérfanos | Siempre, aunque falte algo |
 
 - **Después de cada medición se revisa el reloj** ([El reloj del equipo](#el-reloj-del-equipo)).
 - **Los scripts van en Git Bash.** Desde PowerShell, `bash` puede abrir el de WSL, donde no está `kubectl`.

@@ -4,7 +4,7 @@ import { signInAt } from '../src/lib/gateway-session.js';
 import { sendJson } from '../src/lib/http.js';
 import { pollUntil } from '../src/lib/order-query-client.js';
 import { BASELINE } from '../src/purchase/shopper.js';
-import { snapshotAtRest } from '../src/purchase/snapshot.js';
+import { composeSource, snapshotAtRest } from '../src/purchase/snapshot.js';
 import { EL_VECINO, LA_ESPIGA, TEST_STORES } from '../src/lib/stores.js';
 
 // Before any case: Strapi loads the stores on its first start, and without them no order can be priced. Then the owners of
@@ -36,7 +36,7 @@ export default async function prepareStores(): Promise<void> {
   await waitForCatalog();
   await fillTestStores();
   mkdirSync('reports', { recursive: true });
-  writeFileSync(BASELINE, JSON.stringify(await snapshotAtRest({ brokers: loadConfig().kafkaBrokers })));
+  writeFileSync(BASELINE, JSON.stringify(await snapshotAtRest(composeSource(loadConfig().kafkaBrokers))));
 }
 
 async function waitForCatalog(): Promise<void> {

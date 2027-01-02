@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { loadConfig } from '../lib/config.js';
 import { findProblems, summary, type Snapshot } from './consistency.js';
 import { FAULTS } from './faults.js';
-import { snapshotAtRest } from './snapshot.js';
+import { composeSource, snapshotAtRest } from './snapshot.js';
 
 function prove(now: Snapshot, baseline: Snapshot, adjusted: ReadonlySet<string>): number {
   let missed = 0;
@@ -27,7 +27,7 @@ async function main([action, file, ...adjusted]: string[]): Promise<number> {
   if (!['baseline', 'verify', 'prove'].includes(action ?? '') || (action !== 'verify' && !file)) {
     throw new Error('expected baseline <file>, verify [file] [adjusted SKU...] or prove <file> [adjusted SKU...]');
   }
-  const now = await snapshotAtRest({ brokers: loadConfig().kafkaBrokers });
+  const now = await snapshotAtRest(composeSource(loadConfig().kafkaBrokers));
   if (action === 'baseline' && file) {
     writeFileSync(file, JSON.stringify(now));
     return 0;

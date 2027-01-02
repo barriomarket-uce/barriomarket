@@ -1,8 +1,11 @@
-// Reads the three schemas of a purchase at one moment, in the PostgreSQL of Docker Compose, which the cluster of
-// deploy/kind uses too. Only for tests.
+// Reads the three schemas of a purchase at one moment, and what Kafka has still to deliver. Only for tests. By default, in
+// the PostgreSQL and the Kafka of Docker Compose, which the cluster of deploy/kind uses too; with clusterSource, in a
+// cluster where neither can be reached from this computer (scripts/academy/purchase-recovery.sh).
 import { execFile } from 'node:child_process';
+import { connect } from 'node:net';
 import { promisify } from 'node:util';
-import kafkajs from 'kafkajs';
+import kafkajs, { type KafkaConfig } from 'kafkajs';
+import { kubectl } from '../lib/kube.js';
 import { pollUntil } from '../lib/order-query-client.js';
 import { pendingWork, type Snapshot } from './consistency.js';
 
@@ -30,9 +33,15 @@ const QUERY = `SELECT json_build_object(
     'order-command-service', (SELECT count(*) FROM order_write.outbox_events WHERE published_at IS NULL),
     'inventory-service', (SELECT count(*) FROM inventory.outbox_events WHERE published_at IS NULL),
     'payment-service', (SELECT count(*) FROM payment.outbox_events WHERE published_at IS NULL)))`;
+const MAX_OUTPUT = 512 * 1024 * 1024;
+
+export interface Source {
+  read(): Promise<Snapshot>;
+  kafka: Pick<KafkaConfig, 'brokers' | 'socketFactory'>;
+}
 
 async function docker(...args: string[]): Promise<string> {
-  return (await run('docker', args, { maxBuffer: 512 * 1024 * 1024 })).stdout.trim();
+  return (await run('docker', args, { maxBuffer: MAX_OUTPUT })).stdout.trim();
 }
 
 /** The port of PostgreSQL in this computer, as docker-compose.yml reads it. */
@@ -45,13 +54,30 @@ async function postgres(): Promise<string> {
   return containers[0];
 }
 
-export async function readSnapshot(): Promise<Snapshot> {
-  return JSON.parse(await docker('exec', await postgres(), 'psql', '-U', 'bm_admin', '-d', 'barriomarket', '-tAX', '-c', QUERY)) as Snapshot;
-}
+export const composeSource = (brokers: string[]): Source => ({
+  kafka: { brokers },
+  read: async () => JSON.parse(await docker('exec', await postgres(), 'psql', '-U', 'bm_admin', '-d', 'barriomarket', '-tAX', '-c', QUERY)) as Snapshot,
+});
+
+/**
+ * pod: one of the namespace bm-apps with psql and the read-only user of the backups. kafkaPort: a port-forward to the only
+ * broker. Kafka answers with its name inside the cluster, so every connection goes to the port-forward instead.
+ */
+export const clusterSource = (pod: string, kafkaPort: number): Source => ({
+  kafka: {
+    brokers: [`localhost:${kafkaPort}`],
+    socketFactory: ({ onConnect }) => connect({ host: 'localhost', port: kafkaPort }, onConnect),
+  },
+  read: async () => {
+    const read = async () => JSON.parse(await kubectl('-n', 'bm-apps', 'exec', pod, '--', 'psql', '-tAX', '-c', QUERY)) as Snapshot;
+    // kubectl exec can cut a long output
+    return read().catch(read);
+  },
+});
 
 /** Events of Kafka that a group has not handled. */
-async function unread(brokers: string[]): Promise<string[]> {
-  const admin = new kafkajs.Kafka({ clientId: 'consistency', brokers, logLevel: kafkajs.logLevel.ERROR }).admin();
+async function unread(kafka: Source['kafka']): Promise<string[]> {
+  const admin = new kafkajs.Kafka({ clientId: 'consistency', ...kafka, logLevel: kafkajs.logLevel.ERROR }).admin();
   await admin.connect();
   try {
     const lags = await Promise.all(
@@ -69,21 +95,31 @@ async function unread(brokers: string[]): Promise<string[]> {
   }
 }
 
+export interface RestOptions {
+  timeoutMs?: number;
+  intervalMs?: number;
+  /** Other work that has to end first. */
+  alsoPending?: (now: Snapshot) => string[];
+  /** Called each time that something is still on its way. */
+  onWait?: (work: string[]) => void;
+}
+
 /** The state once nothing is on its way, twice in a row. Fails if that does not happen in time. */
-export async function snapshotAtRest({ brokers, timeoutMs = 90_000 }: { brokers: string[]; timeoutMs?: number }): Promise<Snapshot> {
+export async function snapshotAtRest(source: Source, { timeoutMs = 90_000, intervalMs = 1_000, alsoPending = () => [], onWait }: RestOptions = {}): Promise<Snapshot> {
   let calm = 0;
   let last: Snapshot | undefined;
   const pending = await pollUntil(
     async () => {
       // Kafka first: an event that is read after this has already changed the rows
-      const lag = await unread(brokers);
-      last = await readSnapshot();
-      const work = [...lag, ...pendingWork(last)];
+      const lag = await unread(source.kafka);
+      last = await source.read();
+      const work = [...lag, ...pendingWork(last), ...alsoPending(last)];
       calm = work.length === 0 ? calm + 1 : 0;
+      if (work.length > 0) onWait?.(work);
       return work;
     },
     () => calm >= 2,
-    { timeoutMs, intervalMs: 1_000 },
+    { timeoutMs, intervalMs },
   );
   if (calm < 2 || !last) throw new Error(`Not at rest after ${timeoutMs / 1000} s:\n${pending.slice(0, 20).join('\n')}`);
   return last;

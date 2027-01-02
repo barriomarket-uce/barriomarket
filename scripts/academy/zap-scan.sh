@@ -17,6 +17,8 @@
 #   - Catalog: catalog-service is scanned with a store, a product and a photo of the demonstration data.
 #   - Stock: inventory-service is scanned with a SKU that no store sells, so the scan never changes the stock of
 #     a real product. It leaves that row, and the ones of the values that ZAP tries, in the store of the user.
+#     The route that a customer reads (availability) is scanned apart, as demo-customer and with a real store: a
+#     merchant only gets 403. Before the scan it has to answer 200 (infra/zap/store-stock.mjs).
 #   - Payments: payment-service is scanned as demo-customer (another seed user would only get 403) with an order
 #     that the script creates and cancels without paying: every payment answers 409 and nothing is charged. It is
 #     tried first with the card that is declined, and without that 409 nothing is scanned (infra/zap/unpayable-order.mjs).
@@ -35,7 +37,7 @@ RULES="${ROOT}/infra/zap/rules.tsv"
 
 PROFILE="integration"
 SEED_USER="demo-owner"
-# Pays, so it is the one of the scan of payment-service
+# Pays and reads what is left in a store, so it is the one of those scans
 CUSTOMER_USER="demo-customer"
 APIS="order-command-service,order-query-service,auth-tenant-service,tracking-service,catalog-service,inventory-service,payment-service"
 # The ones that get the id of a delivered order
@@ -62,7 +64,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,28p' "$0"
+      sed -n '2,30p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -133,7 +135,7 @@ token_of() {
 }
 IFS=',' read -r -a SELECTED <<<"$APIS"
 CUSTOMER_TOKEN=""
-[[ ",${APIS}," != *",payment-service,"* ]] || CUSTOMER_TOKEN="Bearer $(token_of "$CUSTOMER_USER")"
+[[ ! ",${APIS}," =~ ,(payment|inventory)-service, ]] || CUSTOMER_TOKEN="Bearer $(token_of "$CUSTOMER_USER")"
 ZAP_AUTH_HEADER_VALUE="Bearer $(token_of "$SEED_USER")"
 export ZAP_AUTH_HEADER_VALUE ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_SITE="$TARGET_HOST"
 log "Target ${TARGET} as ${SEED_USER}; reports in ${WORK}"
@@ -156,10 +158,19 @@ done
 
 # The customer creates it, so it belongs to them
 CANCELLED_ORDER_ID=""
-if [[ -n "$CUSTOMER_TOKEN" ]]; then
+if [[ ",${APIS}," == *",payment-service,"* ]]; then
   CANCELLED_ORDER_ID="$(ZAP_AUTH_HEADER_VALUE="$CUSTOMER_TOKEN" node "${ROOT}/infra/zap/unpayable-order.mjs" "$GATEWAY")" ||
     fail "There is no order that cannot be paid, to scan payment-service; nothing was scanned."
   log "Order ${CANCELLED_ORDER_ID} of ${CUSTOMER_USER}: cancelled without paying, a payment answers 409"
+fi
+
+# The stock that a customer reads: another scan of inventory-service, with its own report
+CUSTOMER_STOCK="inventory-service-customer"
+if [[ ",${APIS}," == *",inventory-service,"* ]]; then
+  STORE_ID="$(ZAP_AUTH_HEADER_VALUE="$CUSTOMER_TOKEN" node "${ROOT}/infra/zap/store-stock.mjs" "$GATEWAY")" ||
+    fail "${CUSTOMER_USER} cannot read the stock of a store; nothing was scanned."
+  SELECTED+=("$CUSTOMER_STOCK")
+  log "Store ${STORE_ID}: ${CUSTOMER_USER} can read its stock"
 fi
 
 # --- Scan ------------------------------------------------------------------------------------
@@ -174,8 +185,9 @@ docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Deskto
   add_host=(--add-host host.docker.internal:host-gateway)
 scan_error=""
 for api in "${SELECTED[@]}"; do
-  spec="${ROOT}/apps/${api}/openapi.yaml"
-  [[ -f "$spec" ]] || fail "OpenAPI not found: apps/${api}/openapi.yaml"
+  service="${api%-customer}"
+  spec="${ROOT}/apps/${service}/openapi.yaml"
+  [[ -f "$spec" ]] || fail "OpenAPI not found: apps/${service}/openapi.yaml"
   # The copy points at the target and, for the services with orders, names the delivered one
   copy_args=("$spec" "${WORK}/${api}.yaml" "$TARGET")
   if uses_order "$api"; then copy_args+=("orderId=${ORDER_ID}"); fi
@@ -185,6 +197,10 @@ for api in "${SELECTED[@]}"; do
   fi
   if [[ "$api" == "inventory-service" ]]; then copy_args+=("sku=SKU-ZAP"); fi
   token="$ZAP_AUTH_HEADER_VALUE"
+  if [[ "$api" == "$CUSTOMER_STOCK" ]]; then
+    token="$CUSTOMER_TOKEN"
+    copy_args+=("only=api/v1/inventory/stores/{storeId}/availability" "storeId=${STORE_ID}")
+  fi
   if [[ "$api" == "payment-service" ]]; then
     token="$CUSTOMER_TOKEN"
     copy_args+=("orderId=${CANCELLED_ORDER_ID}" "body.orderId=${CANCELLED_ORDER_ID}")

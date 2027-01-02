@@ -375,10 +375,10 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 
 ### Para BM-65
 
-- Confirmar en AWS que el HPA escala con `hpa-load.sh` a 60 escrituras/s: ahora son 40 solicitudes y 20 cobros por evento.
-- Ver qué pasa al crear pedidos mientras se reinicia la única réplica de `inventory-service` en QA. `pod-recovery.sh` no la reinicia. Una t3.medium arranca un servicio de Java bastante más lento que kind: si tarda más de los 10 s que sigue el pod viejo, habrá 503.
-- Mirar si RDS tiene paradas de más de 1 s al confirmar: darían 503 en pedidos y pagos.
-- Ejecutar el escaneo completo de ZAP: en local solo se prueba la preparación de su pedido. Usa el token del dueño, así que la consulta de stock del cliente le responderá 403.
+- Confirmar en QA que el HPA escala con `hpa-load.sh` a 30 escrituras/s, su tasa de QA: son 20 solicitudes y 10 cobros por evento, con una sola réplica al empezar. Las 60/s, con dos réplicas, se confirman en el ciclo de PROD de H4.
+- Ver qué pasa al crear pedidos mientras se reinicia la única réplica de `inventory-service` en QA. `pod-recovery.sh` no la reinicia: lo hace `purchase-recovery.sh --only inventory` (BM-67). Una t3.medium arranca un servicio de Java bastante más lento que kind: si tarda más de los 10 s que sigue el pod viejo, habrá 503.
+- Mirar si RDS tiene paradas de más de 1 s al confirmar: darían 503 en pedidos y pagos. `purchase-recovery.sh --only database` (BM-67) reinicia la base y mide cada ruta.
+- Ejecutar el escaneo completo de ZAP: en local solo se prueba la preparación de su pedido. La consulta de stock del cliente se escanea aparte, con el token de un cliente y una tienda real (BM-67).
 
 ### Caídas probadas en Compose
 

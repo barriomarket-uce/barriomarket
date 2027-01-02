@@ -1,6 +1,6 @@
 // Live tracking latency (HU-02, BM-50), run by scripts/academy/tracking-latency.sh, which starts courier-sim in this
 // computer: with one clock, the ts of the telemetry and the arrival at the client can be compared.
-//   1. Takes ORDERS orders to IN_TRANSIT. For each one, the customer asks for a ticket and opens the WebSocket
+//   1. Leaves 9,999 units of each product, and takes ORDERS orders to IN_TRANSIT. For each one, the customer asks for a ticket and opens the WebSocket
 //      through Kong, like the web app.
 //   2. Keeps every position until the trip ends, and then reads the whole route with GET …/track.
 // LIMITS of evaluate.ts decide.
@@ -10,7 +10,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
-import { acceptedOrder, acceptedOrders, call, orderOf, sleep } from '../lib/gateway-orders.js';
+import { acceptedOrder, acceptedOrders, call, fillStock, orderOf, sleep } from '../lib/gateway-orders.js';
 import { listOrdersSince, required, signIn, tenantOf } from '../lib/gateway-session.js';
 import { randomPoint } from '../lib/geo.js';
 import { pollUntil, type OrderView } from '../lib/order-query-client.js';
@@ -44,6 +44,7 @@ async function main(): Promise<number> {
     customer: await signIn(required('PROD_LOAD_CUSTOMER_USERNAME'), required('PROD_LOAD_CUSTOMER_PASSWORD')),
     owner: await signIn(required('PROD_LOAD_OWNER_USERNAME'), required('PROD_LOAD_OWNER_PASSWORD')),
   };
+  await fillStock(tokens.owner);
   const roundTripsMs: number[] = [];
   for (let i = 0; i < ROUND_TRIPS; i += 1) roundTripsMs.push(await roundTrip(baseUrl));
 
