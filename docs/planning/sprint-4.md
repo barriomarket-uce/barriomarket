@@ -26,6 +26,7 @@
 | BM-67 | Scripts que faltan para el ciclo de QA | H4 | BM-66 |
 | BM-65 | Ciclo de QA del Sprint 4 con evidencia | H4 | BM-63, BM-64, BM-66, BM-67 |
 | BM-68 | Arreglos de los scripts que fallaron en el ciclo de QA | H4 | BM-67 |
+| BM-69 | Pruebas E2E que pagan un pedido cancelado | H4 | — |
 
 **Si el sprint crece, BM-57 es la primera que sale.** En ese caso, cada cliente sigue atado a la tienda de su token: BM-59 y BM-65 muestran varias tiendas, pero un mismo cliente solo puede comprar en la suya.
 
