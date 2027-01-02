@@ -1,7 +1,7 @@
 # ADR-004 — Go para Fleet Dispatch y Tracking
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (ciclo del viaje el 2026-12-25, BM-44; servidor gRPC, BM-45, y `tracking-service`, BM-46, el 2026-12-26; ráfagas medidas en QA, BM-50, y en PROD, BM-51, el 2026-12-28)
+- **Fecha:** 2026-11-17 (ciclo del viaje el 2026-12-25, BM-44; servidor gRPC, BM-45, y `tracking-service`, BM-46, el 2026-12-26; ráfagas medidas en QA, BM-50, y en PROD, BM-51, el 2026-12-28; asignación más rápida, BM-70, el 2027-01-02)
 - **Requerimientos relacionados:** REQ-02, REQ-15
 
 ## Contexto
@@ -17,7 +17,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 `fleet-dispatch-engine` y `tracking-service` se implementan en **Go 1.27** (versión fijada en `go.work` y en la imagen `golang:1.27-alpine`; antes Go 1.23, actualizada en BM-24):
 
-- `fleet-dispatch-engine`: consumidor Kafka de `order-ready-topic`, servidor gRPC (`dispatch.proto`), índice Redis Geo y publicación de ofertas por MQTT; la asignación usa fan-out/fan-in con goroutines (`internal/app/dispatch_service.go`) y estrategias de puntuación intercambiables (`scoreFn`).
+- `fleet-dispatch-engine`: consumidor Kafka de `order-ready-topic`, servidor gRPC (`dispatch.proto`), índice Redis Geo y publicación de ofertas por MQTT; la asignación (`internal/app/dispatch_service.go`) usa estrategias de puntuación intercambiables (`scoreFn`). Hasta BM-70 leía los candidatos con varias goroutines; ahora los lee en una sola ida a Redis ([BM-70](#asignación-más-rápida-bm-70)).
 - `tracking-service`: suscriptor MQTT y servidor WebSocket hacia el cliente ([BM-46](#tracking-service-bm-46)); el recorrido se guarda de forma asíncrona en DynamoDB `bm-tracking-history` ([BM-47](#historial-del-recorrido-bm-47)).
 - Estructura hexagonal en `internal/domain`, `internal/ports` e `internal/app` (ADR-002); verificación con go-arch-lint y `go test -race`.
 - Imágenes distroless multi-arquitectura con objetivo < 25 MB (REQ-09).
@@ -32,7 +32,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 **Positivas**
 
 - Baja huella de memoria y arranque rápido, adecuados para nodos t3.medium compartidos.
-- El paralelismo de HU-01 y el reenvío de HU-02 se implementan con primitivas nativas del lenguaje.
+- Las particiones de HU-01, que avanzan en paralelo, y el reenvío de HU-02 se implementan con primitivas nativas del lenguaje.
 - Imágenes pequeñas que reducen el tiempo de despliegue en cada ciclo efímero.
 
 **Negativas**
@@ -57,11 +57,11 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
   |---|---|---|
   | `fleet:geo:available` | GEO | Solo repartidores `ONLINE`; se consulta con `GEOSEARCH` (3 km, `COUNT 50`, `ASC`) |
   | `fleet:courier:{id}` | HASH | `status`, `load`, `trip` (viaje activo), `rating`, `lat`, `lon`, `lastSeen` (TTL 24 h) |
-  | `fleet:lock:courier:{id}` | STRING | `tripId` de la oferta en curso, `SET NX PX 20000`; se libera con compare-and-delete en Lua |
+  | `fleet:lock:courier:{id}` | STRING | `tripId` de la oferta en curso, durante 22 s: la oferta (20 s) y 2 s de margen. La pone un script Lua que elige al primer repartidor sin bloqueo ni viaje activo (BM-70); se libera con compare-and-delete en Lua |
 
 - **Invariante:** un repartidor tiene como máximo un trip activo (`ASSIGNED` o `IN_TRANSIT`), como regla de dominio y como índice único parcial. Al entregar puede recibir otro (ver [Ciclo del viaje](#ciclo-del-viaje-hasta-la-entrega-bm-44)).
 - **Arquitectura:** `.go-arch-lint.yml` (go-arch-lint v1.19.3, fijado en `tools.mod`) impide que el dominio dependa de otros paquetes, que los puertos dependan de algo distinto del dominio y que un adaptador importe otro adaptador.
-- **deepScan desactivado solo en `app`.** El análisis profundo de go-arch-lint trata como dependencia que una función del componente A reciba una implementación del componente B. El composition root (`cmd`) inyecta en el núcleo implementaciones de adaptadores a través de los puertos; ese es el patrón hexagonal, y deepScan lo lee como una dependencia de `app` hacia los adaptadores. Por eso `app` tiene `deepScan: false`. Su regla de imports sigue estricta: `domain`, `ports` y `errgroup`. En el resto de componentes deepScan sigue activo y detecta, por ejemplo, un adaptador inyectado en otro.
+- **deepScan desactivado solo en `app`.** El análisis profundo de go-arch-lint trata como dependencia que una función del componente A reciba una implementación del componente B. El composition root (`cmd`) inyecta en el núcleo implementaciones de adaptadores a través de los puertos; ese es el patrón hexagonal, y deepScan lo lee como una dependencia de `app` hacia los adaptadores. Por eso `app` tiene `deepScan: false`. Su regla de imports sigue estricta: `domain` y `ports`. En el resto de componentes deepScan sigue activo y detecta, por ejemplo, un adaptador inyectado en otro.
 - **`kafka` con `mayDependOn: app`.** El consumidor recibe el caso de uso como `ports.DispatchUseCase`, y deepScan necesita esa entrada para aceptar que la implementación (`app.DispatchService`) llegue desde `cmd`. Como la entrada también permitiría un import real, el target `lint` ejecuta `scripts/check-adapter-imports.mjs`, que falla si `internal/adapters/kafka` o `internal/adapters/mqtt` importan `internal/app` (`go list -deps`). `mqtt` recibe los casos de uso en un struct y no necesita la entrada.
 - **deepScan en Windows no es fiable.** Con la misma versión de la herramienta, en Windows solo detecta implementaciones declaradas en el mismo paquete que la llamada, probablemente porque la conversión de rutas absolutas de Windows a import path falla. El resultado válido es el de Linux (CI o `docker run golang:1.27-alpine`).
 - **Imagen:** distroless `static-debian12:nonroot` fijada por digest y binario estático (`CGO_ENABLED=0`, `-trimpath`, `-s -w`): 12,2 MB comprimida, por debajo del objetivo de 25 MB.
@@ -98,7 +98,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 - **Liberación después del commit.** Se llama siempre a `ReleaseLock` y `ReleaseCourier`: en una repetición ya no se sabe si el repartidor tenía la oferta o el viaje. Las dos comparan el `tripId`, así que la que no aplica no hace nada. Si Redis falla, la respuesta es `UNAVAILABLE` y el reintento encuentra `CANCELLED` y solo libera. El viaje conserva su `courierId`.
 - **Cancelación antes que el viaje.** `OrderReadyForPickup` puede seguir en el outbox o en Kafka cuando llega `CancelTrip`. La cancelación se guarda en `fleet.order_cancellations` y el motor no crea el viaje al recibir el evento. En READ COMMITTED, comprobar antes de insertar deja un hueco entre las dos transacciones; por eso ambas toman primero `pg_advisory_xact_lock` con el pedido. La clave incluye la tienda: una cancelación con otra tienda no bloquea el pedido real.
-- **Cancelación justo después de aceptar.** `MarkAssigned` escribe en Redis después del commit de la aceptación. Si la cancelación libera antes de esa escritura, el repartidor quedaría ocupado con un viaje cancelado. Tras `MarkAssigned` el motor vuelve a leer el viaje y, si está `CANCELLED`, libera al repartidor (hasta 3 intentos).
+- **Cancelación justo después de aceptar.** `MarkAssigned` escribe en Redis después del commit de la aceptación. Si la cancelación libera antes de esa escritura, el repartidor quedaría ocupado con un viaje cancelado. Tras `MarkAssigned` el motor vuelve a leer el viaje y, si ya terminó (cancelado o, desde BM-70, también entregado), libera al repartidor (hasta 3 intentos).
 - **Avisos tardíos.** Una aceptación, `PICKED_UP` o `DELIVERED` de un viaje `CANCELLED` no lo cambia ni publica nada. Los avisos del repartidor repiten además la liberación.
 - **Sin evento nuevo:** `OrderCancelled` ya existe en `order-events`.
 - **Conexiones:** `MaxConnectionAge` de 5 min con 10 s de gracia, para que las conexiones largas se repartan entre réplicas sin un Service *headless*.
@@ -129,20 +129,70 @@ Añadir particiones o réplicas ayuda cuando hay muchos comercios, pero no a uno
 | QA, BM-65 (un solo punto de recogida) | 3 × 30 pedidos | **1,275** y 0,977 s | 180 de 180 |
 | QA, BM-65 (un solo punto de recogida) | 60 pedidos | 2,465 y 2,440 s | 120 de 120 |
 
-El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa la capacidad con un solo comercio. Con un punto de recogida por pedido (BM-50 y BM-51), el límite se cumplió con 30 y no se cumpliría con 60. Con uno solo, que es el caso real de un comercio desde BM-58, en BM-65 se cumplió en una de dos ejecuciones, y con 60 la espera llegó a unos 2,5 s. La causa no se ha encontrado ([detalle](../evidence/EVIDENCE.md#hu-01-asignación-concurrente)), y los dos grupos no se comparan directamente. Medidas completas en `EVIDENCE.md`: [QA](../evidence/EVIDENCE.md#ciclo-de-qa-de-h3-bm-50-2026-12-28) y [PROD](../evidence/EVIDENCE.md#ciclo-de-prod-de-h3-bm-51-2026-12-28).
+El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa la capacidad con un solo comercio. Con un punto de recogida por pedido (BM-50 y BM-51), el límite se cumplió con 30 y no se cumpliría con 60. Con uno solo, que es el caso real de un comercio desde BM-58, en BM-65 se cumplió en una de dos ejecuciones, y con 60 la espera llegó a unos 2,5 s. La causa completa no está demostrada ([detalle](../evidence/EVIDENCE.md#hu-01-asignación-concurrente)), y los dos grupos no se comparan directamente. Medidas completas en `EVIDENCE.md`: [QA](../evidence/EVIDENCE.md#ciclo-de-qa-de-h3-bm-50-2026-12-28) y [PROD](../evidence/EVIDENCE.md#ciclo-de-prod-de-h3-bm-51-2026-12-28).
 
 **La segunda réplica de PROD no acelera la ráfaga de un comercio:** en la carga de BM-51, una sola réplica asignó los 120 pedidos. Al drenar el nodo de la réplica que asignaba, siguió el pod que la sustituyó, no la otra, y los 179 pedidos listos tuvieron repartidor.
 
-**Opciones para mejorarlo, sin implementar:**
+**Opciones para mejorarlo.** La última se hizo en BM-70; las demás siguen sin implementar:
 
 | Opción | A favor | En contra |
 |---|---|---|
 | Usar `orderId` como clave | Reparte la ráfaga entre todas las particiones | Los eventos de un comercio dejan de llegar en orden al tópico; hay que revisar a todos sus consumidores |
 | Usar el comercio y un número de grupo, por ejemplo de 0 a 3 | Reparte la ráfaga y limita el desorden | Divide la espera como mucho por el número de grupos |
 | Procesar en paralelo los pedidos de una partición | No cambia el tópico ni la clave | El offset solo se confirma hasta el último pedido seguido ya terminado, y complica el cierre y los reintentos |
-| Reducir el tiempo por pedido | Mejora todos los casos | La búsqueda, la oferta y su confirmación por MQTT van en la misma transacción, que evita ofertas sin guardar |
+| Reducir el tiempo por pedido (**hecho en BM-70**) | Mejora todos los casos | La búsqueda, la oferta y su confirmación por MQTT van en la misma transacción, que evita ofertas sin guardar |
 
-Ninguna se implementa por ahora: 30 pedidos listos en el mismo instante es mucho para un comercio local, y antes hay que encontrar la causa de lo medido en BM-65.
+Las tres primeras siguen sin hacerse: 30 pedidos listos en el mismo instante es mucho para un comercio local, y antes hay que medir BM-70 en AWS.
+
+## Asignación más rápida (BM-70)
+
+**Qué se investigó.** Por qué HU-01 fue más lenta en BM-65 que en BM-50. Todo en kind, en un solo equipo y sin AWS:
+
+| Hipótesis | Resultado |
+|---|---|
+| Un solo punto de recogida en lugar de 30 | **No concluyente.** Con uno solo, la media es entre 1,21 y 1,33 veces la de 30; la regla pedía 1,5 para confirmarla |
+| Pool de 3 conexiones en lugar de 5 | **Descartada** |
+| Créditos de CPU de los nodos | Sin probar: no se puede en local |
+
+**La causa completa de BM-65 no está demostrada.** La investigación mostró en qué se va el tiempo de cada pedido. Como los de un comercio van en fila, cada milisegundo lo pagan todos los siguientes:
+
+- **Redis, muchas idas por pedido.** El motor leía los candidatos en varias idas y bloqueaba de uno en uno, probando primero a los ya ocupados: entre 4 y 14 intentos fallidos por pedido, de media.
+- **MQTT, esperas de unos 40 ms.** Entre el 4 y el 7 % de las confirmaciones del broker, o cerca del 17 % con 1 ms añadido. Encaja con el algoritmo de Nagle y la confirmación retrasada de TCP.
+- **Una carrera.** El motor podía ofrecer un pedido a quien acababa de aceptar otro. El repartidor lo rechazaba y se perdía una oferta. La base nunca permitió dos viajes a la vez.
+
+**Decisión:**
+
+- **Mosquitto con `set_tcp_nodelay true`**, en Compose y en AWS.
+- **Una ida para leer** la carga y la valoración de todos los candidatos, en lugar de varias en paralelo.
+- **Una ida para bloquear.** Un script Lua recibe la lista ya ordenada por el dominio y bloquea al primero sin bloqueo ni viaje activo. Comprueba las dos cosas en el mismo paso, y eso cierra la carrera. Sin nadie libre, el viaje espera en `SEARCHING` a la siguiente pasada, como antes.
+- **`MarkAssigned` acotado a 1 s** y bloqueo de 22 s: la marca de ocupado llega antes de que venza el bloqueo, aunque el repartidor acepte en el último instante.
+
+**Medido** en kind, con 1 punto de recogida, pool de 3 y tres rondas de 30 pedidos por ejecución. Cuatro ejecuciones de cada versión sin retraso y cuatro con 1 ms añadido a cada ida a Redis y a PostgreSQL:
+
+| Versión | Media, sin retraso | p99, sin retraso | Media, con 1 ms | p99, con 1 ms | Ofertas a quien ya tenía viaje |
+|---|---|---|---|---|---|
+| `qa` | 119 ms | 295–419 ms | 665 ms | 1.326–1.446 ms | 56 |
+| Con `set_tcp_nodelay` | 111 ms | 229–241 ms | 551 ms | 1.099–1.128 ms | 59 |
+| Con `set_tcp_nodelay` y el motor nuevo | 74 ms | 142–146 ms | 339 ms | 668–692 ms | 0 |
+
+- **Las reglas se fijaron antes de medir y se cumplieron.** Con 1 ms, el motor nuevo baja la media entre un 47 y un 51 % frente a `qa`, y entre un 36 y un 40 % frente a cambiar solo Mosquitto.
+- **Mosquitto:** de 1.433 confirmaciones en `qa`, 167 pasaron de 20 ms; con `set_tcp_nodelay`, ninguna de 2.734.
+- **El 1 ms es un supuesto, no la latencia de AWS.** Falta medir allí; hasta entonces no se sabe si HU-01 cumple su límite en QA.
+
+**Riesgos conocidos:**
+
+| Qué puede pasar | Efecto |
+|---|---|
+| Redis bloquea a un repartidor y la respuesta se pierde | El cliente repite y bloquea al siguiente. El primero queda reservado hasta 22 s, como antes |
+| `MarkAssigned` falla del todo | El repartidor puede recibir ofertas que no podrá aceptar, cuando venza el bloqueo. La base impide el segundo viaje |
+| Un `MarkAssigned` repetido llega tarde, y entre los dos intentos el viaje se cancela y el repartidor acepta otro | La marca del viaje nuevo queda con el anterior. Muy improbable: tendría que pasar todo en menos de 1 s |
+
+**El bloqueo del mismo viaje no se reutiliza.** Un intento posterior del mismo viaje lo cuenta como ocupado. Si lo reutilizara, el primer intento, al limpiar tarde, soltaría el bloqueo que ya usa el segundo.
+
+**Alternativas descartadas:**
+
+- **Mantener la lectura en paralelo:** son varias idas para lo mismo que cabe en una.
+- **Un identificador propio de cada intento en el bloqueo:** permitiría reutilizarlo, pero complica la liberación para ganar un caso raro.
 
 ## tracking-service (BM-46)
 

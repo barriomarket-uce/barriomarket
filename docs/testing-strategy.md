@@ -477,6 +477,7 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 
 **Qué mide `dispatch_assignment_seconds`:** desde el registro en `order-ready-topic` hasta que el broker MQTT confirma la **primera oferta**. No incluye la petición HTTP, la espera en el outbox (hasta 500 ms), la respuesta del repartidor ni las ofertas siguientes a un rechazo.
 
+- **Ofertas de este motor:** desde BM-70 no ofrece un pedido a quien ya tiene un viaje activo, así que solo deberían rechazar los 15 repartidores que rechazan todo.
 - **Pedidos sin observación:** el motor no observa los que aplaza para su siguiente pasada, 5 s después. Serían justo los más lentos, así que el informe los cuenta como lentos. Con 90 pedidos, uno solo hace fallar el p99.
 - **Solo la ráfaga:** se restan los histogramas de antes y después de cada ronda, pod por pod. Si un pod se reinicia, la prueba no es válida (código 2).
 - **De `readyAt` a `assignedAt`:** se informa sin límite. Incluye todo hasta que un repartidor acepta.
@@ -484,11 +485,13 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 - **Nada más puede asignar pedidos mientras tanto,** ni quedar otro `courier-sim` en marcha.
 - **Medido en QA (BM-50, 2026-12-28):** p99 de 0,675 s con 30 pedidos en las dos ejecuciones; con 60, 1,480 y 1,900 s. Los 300 pedidos tuvieron repartidor, ninguno con dos viajes a la vez.
 - **Medido en PROD (BM-51, 2026-12-28), con 2 réplicas:** p99 de 0,410 y 0,477 s con 30 pedidos; con 60, 1,473 s en las dos. Otros 300 pedidos, todos con repartidor y ninguno con dos viajes a la vez.
-- **Medido en QA (BM-65, 2027-01-02): una de las dos ejecuciones no cumplió.** p99 de 1,275 s en la primera y 0,977 s en la segunda; con 60 pedidos, 2,465 y 2,440 s. Los 300 pedidos tuvieron repartidor, ninguno con dos viajes a la vez. La causa no se encontró ([detalle](evidence/EVIDENCE.md#hu-01-asignación-concurrente)).
+- **Medido en QA (BM-65, 2027-01-02): una de las dos ejecuciones no cumplió.** p99 de 1,275 s en la primera y 0,977 s en la segunda; con 60 pedidos, 2,465 y 2,440 s. Los 300 pedidos tuvieron repartidor, ninguno con dos viajes a la vez. La causa completa no está demostrada ([detalle](evidence/EVIDENCE.md#hu-01-asignación-concurrente)).
+- **Comparado en kind (BM-70, 2027-01-02), sin AWS:** el motor nuevo y `set_tcp_nodelay` en Mosquitto. Con 1 ms añadido a cada ida a Redis y a PostgreSQL, la media baja de 665 a 339 ms, y el p99, de 1.326–1.446 a 668–692 ms. Detalle y riesgos en [ADR-004](adr/ADR-004-go-fleet-dispatch-tracking.md#asignación-más-rápida-bm-70).
+- **Esta prueba en kind con BM-70 (2027-01-02):** p99 de 0,277 y 0,155 s con 30 pedidos; con 60, 0,380 y 0,297 s. Los 300 pedidos tuvieron repartidor, ninguno con dos viajes a la vez, y solo rechazaron los 15. Un equipo local no predice AWS.
 
 **Los valores de BM-50 y BM-51 no se pueden comparar directamente con los de BM-65.** Hasta BM-51, cada pedido de la ráfaga llevaba su propio punto de recogida. Desde BM-58 lo pone el servidor, y todos salen de la misma tienda: un solo punto. Es el caso más realista para un comercio, así que la prueba se queda como está, con el mismo límite de 1 s.
 
-**En el próximo ciclo:** dos ejecuciones, pase o no la primera, guardando el registro del motor, la CPU y los créditos de su nodo y la latencia de Redis. Antes de PROD se propone comparar en local 1 y 30 puntos de recogida ([pendientes](planning/sprint-4.md#pendiente-antes-del-ciclo-de-prod-de-h4)).
+**En el próximo ciclo:** dos ejecuciones, pase o no la primera, guardando el registro del motor, la CPU y los créditos de su nodo y la latencia de Redis. Los puntos de recogida ya se compararon en local: con uno solo, la media es entre 1,21 y 1,33 veces la de 30, y no basta para explicar BM-65. Falta confirmar en AWS lo que mejora BM-70 ([pendientes](planning/sprint-4.md#pendiente-antes-del-ciclo-de-prod-de-h4)).
 
 ## 14. Balanceador de PROD, probado en QA (REQ-18, BM-50)
 

@@ -233,7 +233,7 @@ Same rule as order-command-service (BM-31):
 | Variable | Default | |
 |---|---|---|
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | required | Secret `db-fleet-dispatch-engine` in AWS Academy |
-| `DB_PORT`, `DB_SSLMODE`, `DB_MAX_CONNS` | `5432`, `require`, `5` | |
+| `DB_PORT`, `DB_SSLMODE`, `DB_MAX_CONNS` | `5432`, `require`, `3` | |
 | `KAFKA_BOOTSTRAP_SERVERS`, `SCHEMA_REGISTRY_URL`, `REDIS_ADDR`, `MQTT_URL` | required | |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | required | Secret `mqtt-fleet-dispatch-engine` |
 | `DISPATCH_TIMEOUT`, `DISPATCH_RADIUS_KM` | `400ms`, `3` | |
