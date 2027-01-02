@@ -18,15 +18,24 @@ var ErrCourierHasActiveTrip = errors.New("courier already has an active trip")
 // ErrConcurrentUpdate is returned by TripRepository.Update when the stored version changed.
 var ErrConcurrentUpdate = errors.New("trip was modified concurrently")
 
+// CourierStats is the state used to rank a courier. Err is set when what is stored cannot be read.
+type CourierStats struct {
+	ActiveLoad int
+	Rating     float64
+	Err        error
+}
+
 // GeoIndex is the hot geospatial index of available couriers (Redis Geo).
 type GeoIndex interface {
 	// Nearby returns the available couriers within radiusKm of origin, nearest first, with only
 	// CourierID and DistanceKm set.
 	Nearby(ctx context.Context, origin domain.GeoPoint, radiusKm float64, limit int) ([]domain.Candidate, error)
-	// CandidateStats returns the active load and the rating of a courier.
-	CandidateStats(ctx context.Context, courierID string) (activeLoad int, rating float64, err error)
-	// TryLock reserves the courier for one trip for ttl without overwriting another lock.
-	TryLock(ctx context.Context, courierID, tripID string, ttl time.Duration) (bool, error)
+	// CandidateStats returns the state of the couriers, in the same order, in one round trip.
+	CandidateStats(ctx context.Context, courierIDs []string) ([]CourierStats, error)
+	// LockFirstFree reserves for tripID, for ttl, the first courier of the list without a lock or an
+	// active trip, in one atomic step. It returns an empty id if there is none. A lock of the same trip
+	// also counts as taken: it may belong to an attempt that is about to release it.
+	LockFirstFree(ctx context.Context, courierIDs []string, tripID string, ttl time.Duration) (string, error)
 	// ReleaseLock removes the lock only if tripID still holds it.
 	ReleaseLock(ctx context.Context, courierID, tripID string) error
 }

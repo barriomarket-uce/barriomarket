@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -59,13 +60,19 @@ type fakeGeo struct {
 	mu       sync.Mutex
 	couriers map[string]*courierState
 	locks    map[string]string // courierID -> tripID
-	delay    time.Duration     // CandidateStats latency
-	failFree error             // ReleaseLock error
+	ttls     map[string]time.Duration
+	lists    [][]string    // couriers of every LockFirstFree, in order
+	reads    int           // calls to CandidateStats
+	delay    time.Duration // CandidateStats latency
+	failRead error         // CandidateStats error
+	failLock error         // LockFirstFree error
+	onLock   func()        // runs once, before LockFirstFree: between the read and the lock
+	failFree error         // ReleaseLock error
 	statsErr map[string]error
 }
 
 func newFakeGeo() *fakeGeo {
-	return &fakeGeo{couriers: map[string]*courierState{}, locks: map[string]string{}, statsErr: map[string]error{}}
+	return &fakeGeo{couriers: map[string]*courierState{}, locks: map[string]string{}, ttls: map[string]time.Duration{}, statsErr: map[string]error{}}
 }
 
 func (g *fakeGeo) add(id string, distanceKm float64, load int, rating float64) {
@@ -90,31 +97,49 @@ func (g *fakeGeo) Nearby(_ context.Context, _ domain.GeoPoint, radiusKm float64,
 	return out, nil
 }
 
-func (g *fakeGeo) CandidateStats(ctx context.Context, id string) (int, float64, error) {
+func (g *fakeGeo) CandidateStats(ctx context.Context, ids []string) ([]ports.CourierStats, error) {
 	if g.delay > 0 {
 		select {
 		case <-time.After(g.delay):
 		case <-ctx.Done():
-			return 0, 0, ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if err := g.statsErr[id]; err != nil {
-		return 0, 0, err
+	g.reads++
+	if g.failRead != nil {
+		return nil, g.failRead
 	}
-	c := g.couriers[id]
-	return c.load, c.rating, nil
+	out := make([]ports.CourierStats, len(ids))
+	for i, id := range ids {
+		c := g.couriers[id]
+		out[i] = ports.CourierStats{ActiveLoad: c.load, Rating: c.rating, Err: g.statsErr[id]}
+	}
+	return out, nil
 }
 
-func (g *fakeGeo) TryLock(_ context.Context, courierID, tripID string, _ time.Duration) (bool, error) {
+func (g *fakeGeo) LockFirstFree(_ context.Context, ids []string, tripID string, ttl time.Duration) (string, error) {
+	g.mu.Lock()
+	hook := g.onLock
+	g.onLock = nil
+	g.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if _, held := g.locks[courierID]; held {
-		return false, nil
+	g.lists = append(g.lists, ids)
+	if g.failLock != nil {
+		return "", g.failLock
 	}
-	g.locks[courierID] = tripID
-	return true, nil
+	for _, id := range ids {
+		if _, held := g.locks[id]; !held && g.couriers[id].load < domain.MaxActiveTrips {
+			g.locks[id], g.ttls[id] = tripID, ttl
+			return id, nil
+		}
+	}
+	return "", nil
 }
 
 func (g *fakeGeo) ReleaseLock(_ context.Context, courierID, tripID string) error {
@@ -149,6 +174,9 @@ type fakeCouriers struct {
 	failRelease  error
 	failReleases int    // number of releases that fail with failRelease; 0 means all of them
 	beforeAssign func() // runs before MarkAssigned, after the commit of the acceptance
+	repeatAfter  func() // runs between two applied attempts of MarkAssigned: the first answer was lost
+	failAssign   error
+	assignBudget time.Duration // time that MarkAssigned had
 	geo          *fakeGeo
 }
 
@@ -177,6 +205,19 @@ func (c *fakeCouriers) UpdatePosition(_ context.Context, id string, p domain.Geo
 func (c *fakeCouriers) MarkAssigned(ctx context.Context, courierID, tripID string) error {
 	if c.beforeAssign != nil {
 		c.beforeAssign()
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		c.assignBudget = time.Until(deadline)
+	}
+	if c.failAssign != nil {
+		return c.failAssign
+	}
+	if repeat := c.repeatAfter; repeat != nil {
+		c.repeatAfter = nil
+		if err := c.MarkAssigned(ctx, courierID, tripID); err != nil {
+			return err
+		}
+		repeat()
 	}
 	c.mu.Lock()
 	c.assigned = append(c.assigned, courierID)
@@ -308,6 +349,8 @@ type fakeRepo struct {
 	mu      sync.Mutex // serializes transactions (row locks are not modelled)
 	state   *memStore
 	failGet error
+	// onFailedCommit makes the next transaction fail at the commit, and runs when it has rolled back
+	onFailedCommit func()
 }
 
 func newFakeRepo() *fakeRepo { return &fakeRepo{state: newMemStore()} }
@@ -321,11 +364,18 @@ func (r *fakeRepo) store(ctx context.Context) *memStore {
 
 func (r *fakeRepo) WithinTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	tx := r.state.clone()
 	if err := fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
+		r.mu.Unlock()
 		return err
 	}
+	if hook := r.onFailedCommit; hook != nil && len(tx.offers) > len(r.state.offers) {
+		r.onFailedCommit = nil
+		r.mu.Unlock()
+		hook()
+		return errors.New("commit failed")
+	}
+	defer r.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err // commit fails once the context is done, as with pgx
 	}

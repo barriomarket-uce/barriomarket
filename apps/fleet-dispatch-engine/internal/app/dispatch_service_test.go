@@ -17,9 +17,7 @@ func TestMain(m *testing.M) {
 }
 
 func defaultCfg() DispatchConfig {
-	cfg := DefaultDispatchConfig()
-	cfg.Workers = 4
-	return cfg
+	return DefaultDispatchConfig()
 }
 
 func TestDispatchPicksBestScoredCourier(t *testing.T) {
@@ -79,7 +77,7 @@ func TestDispatchSkipsCandidateWithStatsError(t *testing.T) {
 	f := newFixture(defaultCfg())
 	f.geo.add("broken", 0.1, 0, 5)
 	f.geo.add("ok", 0.5, 0, 5)
-	f.geo.statsErr["broken"] = errors.New("redis hiccup")
+	f.geo.statsErr["broken"] = errors.New("load \"x\"")
 
 	if err := f.svc.HandleOrderReady(context.Background(), f.orderReady("o1")); err != nil {
 		t.Fatal(err)
@@ -177,7 +175,6 @@ func TestDispatchRespectsTimeout(t *testing.T) {
 	if trip.Status != domain.TripSearching || len(f.notifier.offers()) != 0 {
 		t.Fatalf("expected deferred dispatch, got %+v", trip)
 	}
-	// goleak (TestMain) checks that no candidate goroutine outlives the dispatch.
 }
 
 func TestNotifierFailureRollsBackAndReleasesLock(t *testing.T) {
@@ -458,8 +455,8 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := cfg
-	bad.Workers = 0
+	bad.MaxCandidates = 0
 	if _, err := NewDispatchService(Deps{}, bad); err == nil {
-		t.Fatal("zero workers accepted")
+		t.Fatal("zero candidates accepted")
 	}
 }
