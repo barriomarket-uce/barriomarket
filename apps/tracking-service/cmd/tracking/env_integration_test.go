@@ -65,6 +65,7 @@ allow_anonymous false
 password_file /mosquitto/auth/passwd
 persistence false
 max_queued_messages 1000
+set_tcp_nodelay true
 `
 
 // itEnv is the infrastructure shared by the integration tests.
