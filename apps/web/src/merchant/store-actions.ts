@@ -125,7 +125,10 @@ export function failureText({ action, state, order }: StoreActionRecord, newest:
     case 'unavailable':
       return `${NOT_DONE[action]} El pedido no cambió. Vuelve a intentar en unos segundos.`;
     case 'unknown':
-      return `${NOT_DONE[action]} No tuvimos respuesta y el pedido sigue igual. Puedes volver a intentar.`;
+      // The trip may be stopped already: repeating the cancellation is what ends it
+      return action === 'cancel'
+        ? `${NOT_DONE[action]} No tuvimos confirmación y sigue activo. Vuelve a cancelarlo para completar la cancelación.`
+        : `${NOT_DONE[action]} No tuvimos confirmación y el pedido sigue igual. Puedes volver a intentar.`;
     case 'refused':
       return `${NOT_DONE[action]} Espera un momento y vuelve a intentar.`;
   }

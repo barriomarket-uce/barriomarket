@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { HttpError } from '../api/errors';
@@ -287,6 +287,34 @@ test('an order follows its delivery on the map, and each change is announced onc
   await next(60_000);
   expect(request.mock.calls.length).toBeLessThanOrEqual(calls + 1);
   expect(sockets.at(-1)?.close).toHaveBeenCalled();
+});
+
+test('a cancellation that nobody confirms: it is read, offered again, and the order says when it was stored', async () => {
+  vi.useFakeTimers();
+  let order: Record<string, unknown> = { status: 'PAID', orderVersion: 1 };
+  serve(() => order);
+  const works = request.getMockImplementation();
+  const cancellations = () => request.mock.calls.filter(([path]) => path.endsWith('/cancellation')).length;
+  request.mockImplementation((path, init) => {
+    if (path.endsWith('/cancellation')) throw new HttpError(503, 2_000, 'Not confirmed');
+    return works?.(path, init) ?? Promise.reject(new HttpError(404));
+  });
+  open(<OrderScreen id={ORDER_ID} />);
+  await next(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancelar pedido' }));
+  await next(5_100);
+  expect(dialog.getByRole('alert')).toHaveTextContent('No tuvimos confirmación y tu pedido sigue activo. Vuelve a cancelarlo para completar la cancelación.');
+  expect(dialog.getByRole('button', { name: 'Cancelar pedido' })).toBeEnabled();
+
+  // It was stored later: the normal read of the screen shows it, and nobody says that the store accepted it
+  order = { status: 'CANCELLED', orderVersion: 2, cancelledAt: '2026-12-26T17:09:00Z' };
+  await next(5_000);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByText(/La tienda ya aceptó/)).not.toBeInTheDocument();
+  expect(live()).toContain('Tu pedido cambió: Cancelado');
+  expect(cancellations()).toBe(1);
 });
 
 test('a status that this version does not know keeps the detail', async () => {

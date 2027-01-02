@@ -1,10 +1,15 @@
 import { HttpError } from '../api/errors';
 import { Observable } from '../state/observable';
 import type { Order } from './order';
-import { READ_SIDE_DELAYS_MS, readUntil } from './read-until';
+import { pause, READ_SIDE_DELAYS_MS, readUntil } from './read-until';
 
 /** The read side needs a moment to show what the write side already decided: about 3 s in total. */
 const CHECK_DELAYS_MS = [0, 300, 700, 1_000, 1_000];
+/**
+ * Code of the 503 of order-command-service when it could not stop the trip: the order did not change. Without it, nobody
+ * knows, and the action may be stored later than the answer.
+ */
+const DISPATCH_UNAVAILABLE = 'DISPATCH_UNAVAILABLE';
 /** For a 503 that does not say how long to wait */
 const RETRY_MS = 2_000;
 /** Title of the 409 of order-command-service when the courier already has the order */
@@ -17,9 +22,9 @@ export type ActionFailure =
   | 'conflict'
   /** The courier already has the order: it cannot be cancelled */
   | 'trip-started'
-  /** 503 with Retry-After: nothing changed, and it can be repeated in a moment */
+  /** 503 that says that nothing changed: it can be repeated in a moment */
   | 'unavailable'
-  /** No answer, and the order did not change */
+  /** Nobody confirmed the action, and the order has not changed */
   | 'unknown'
   | 'forbidden'
   | 'refused'
@@ -75,8 +80,12 @@ export class OrderAction extends Observable<ActionState> {
   private async explain(error: unknown): Promise<void> {
     // Without an answer, or with a failure of the server, the action may be done
     if (!(error instanceof HttpError)) return this.check('unknown');
-    if (error.status === 503 && error.retryAfterMs !== undefined) return this.wait(error.retryAfterMs || RETRY_MS);
-    if (error.status >= 500) return this.check('unknown');
+    if (error.status === 503 && error.code === DISPATCH_UNAVAILABLE) return this.wait(error.retryAfterMs || RETRY_MS);
+    if (error.status >= 500) {
+      // The change may still be on its way
+      if (error.retryAfterMs) await pause(error.retryAfterMs);
+      return this.check('unknown');
+    }
     if (error.status === 409 && error.title === TRIP_STARTED) {
       this.change({ step: 'failed', reason: 'trip-started' });
       await readUntil(this.readAgain, (order) => !this.rules.isPossible(order), READ_SIDE_DELAYS_MS);

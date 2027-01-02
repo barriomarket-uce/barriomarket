@@ -15,7 +15,7 @@ export const CANCELLATION_MESSAGES: Record<ActionFailure, string> = {
   changed: 'La tienda ya aceptó tu pedido y no se puede cancelar.',
   'trip-started': 'Tu pedido ya está en camino y no se puede cancelar.',
   conflict: 'Tu pedido cambió mientras lo cancelabas. Todavía puedes cancelarlo: vuelve a intentar.',
-  unknown: 'No tuvimos respuesta y tu pedido sigue activo. Puedes volver a intentar.',
+  unknown: 'No tuvimos confirmación y tu pedido sigue activo. Vuelve a cancelarlo para completar la cancelación.',
   unchecked: 'No sabemos si tu pedido se canceló. Vamos a revisarlo antes de volver a intentar.',
   unavailable: 'No pudimos cancelar tu pedido y sigue activo. Vuelve a intentar en unos segundos.',
   forbidden: 'Tu cuenta no puede cancelar este pedido.',

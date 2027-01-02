@@ -1,5 +1,6 @@
 import { advance, cancelButton, findInOrders, NEXT_READ, openStore, orderOfAnotherCustomer, placeOrder, unpaid } from './customer';
 import { expect, test } from './fixtures';
+import { actionsSent, loseTheAnswer } from './merchant';
 
 test('the store confirms the payment and accepts, and the screen changes by itself', async ({ page }) => {
   const id = await placeOrder(page);
@@ -25,6 +26,20 @@ test('a customer cancels an order and finds it in "Anteriores"', async ({ page }
   await page.getByRole('link', { name: 'Volver' }).click();
   await findInOrders(page, id);
   await expect(page.getByRole('region', { name: 'Anteriores' }).getByRole('listitem').filter({ hasText: `#${id.slice(0, 8)}` })).toContainText('Cancelado');
+});
+
+test('a cancellation that was stored although its answer is a 503: the order says so, and nobody blames the store', async ({ page }) => {
+  await placeOrder(page);
+  const sent = actionsSent(page, 'cancellation');
+  await loseTheAnswer(page, 'cancellation', { stored: true });
+  await cancelButton(page).click();
+  const dialog = page.getByRole('dialog', { name: '¿Cancelar tu pedido?' });
+  await dialog.getByRole('button', { name: 'Tarda mucho' }).click();
+  await dialog.getByRole('button', { name: 'Cancelar pedido' }).click();
+  await expect(page.getByText('Pedido cancelado: Tarda mucho')).toBeVisible(NEXT_READ);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('La tienda ya aceptó tu pedido y no se puede cancelar.')).toHaveCount(0);
+  expect(sent).toHaveLength(1);
 });
 
 test('the store rejects, and the customer reads the reason', async ({ page }) => {
