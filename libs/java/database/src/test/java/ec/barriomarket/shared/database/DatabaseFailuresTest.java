@@ -9,10 +9,12 @@ import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.UncategorizedDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.TransactionTimedOutException;
 
+import java.sql.SQLException;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,14 +30,24 @@ class DatabaseFailuresTest {
                 new CannotAcquireLockException("lock timeout"),
                 new PessimisticLockingFailureException("deadlock"),
                 new TransactionTimedOutException("out of time"),
-                new TransactionSystemException("the commit got no answer"));
+                new TransactionSystemException("the commit got no answer"),
+                // As JPA gives the rollback of a connection that the pool has closed
+                uncategorized(new IllegalStateException(new SQLException("Connection is closed"))),
+                uncategorized(new SQLException("This connection has been closed.", "08003")));
     }
 
     static Stream<RuntimeException> areErrorsOfTheService() {
         return Stream.of(
                 new DuplicateKeyException("unique constraint"),
                 new InvalidDataAccessApiUsageException("bad call"),
-                new IllegalStateException("bug"));
+                new IllegalStateException("bug"),
+                uncategorized(new SQLException("not supported", "0A000")),
+                uncategorized(new IllegalStateException("bug")));
+    }
+
+    private static RuntimeException uncategorized(Throwable cause) {
+        return new UncategorizedDataAccessException("uncategorized", cause) {
+        };
     }
 
     @ParameterizedTest

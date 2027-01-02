@@ -8,6 +8,7 @@ one of them.
 
 The services use the rule to decide between a `503`, which the caller may try again, and a `500`, which is an error of the
 service. A copy that drifts would answer `500` to a database that only needs a moment, and no test of the other services
-would notice. `order-command-service`, `inventory-service` and `payment-service` use it.
+would notice. The five Java services use it: `order-command-service`, `order-query-service`, `inventory-service`,
+`payment-service` and `auth-tenant-service`.
 
 What each service answers stays in the service: its exceptions, its codes and its texts are part of its API.
