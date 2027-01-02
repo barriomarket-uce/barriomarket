@@ -3,12 +3,15 @@
 //   - The values given are the examples of the path parameters with that name. Without them ZAP sends the name
 //     of the parameter, and the services answer 404 before they read anything.
 //   - A name with the prefix "body." is a property of the request bodies.
-// Usage: node infra/zap/openapi-copy.mjs <openapi.yaml> <copy.yaml> <http://gateway> [[body.]parameter=value...]
+//   - only=<path>: the copy has just that path, for a route that is scanned as another user. Without its first slash:
+//     with it, Git Bash turns the argument into a Windows path.
+// Usage: node infra/zap/openapi-copy.mjs <openapi.yaml> <copy.yaml> <http://gateway> [only=<path>] [[body.]parameter=value...]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isMap, parseDocument, visit } from 'yaml';
 
 const BODY = 'body.';
+const ONLY = 'only';
 
 /** Sets the example of every path parameter with that name. */
 function setInPaths(spec, name, value) {
@@ -46,7 +49,13 @@ export function scanCopy(text, target, examples = {}) {
     throw new Error('the spec must have one server, with the url /');
   }
   spec.setIn(['servers', 0, 'url'], `${target}/`);
-  for (const [name, value] of Object.entries(examples)) {
+  const { [ONLY]: only, ...values } = examples;
+  if (only !== undefined) {
+    const kept = `/${only}`;
+    if (!spec.hasIn(['paths', kept])) throw new Error(`the spec has no path ${kept}`);
+    for (const path of Object.keys(spec.toJS().paths)) if (path !== kept) spec.deleteIn(['paths', path]);
+  }
+  for (const [name, value] of Object.entries(values)) {
     const found = name.startsWith(BODY) ? setInBodies(spec, name.slice(BODY.length), value) : setInPaths(spec, name, value);
     if (found === 0) throw new Error(`the spec has no ${name}${name.startsWith(BODY) ? '' : ' in its paths'}`);
   }
