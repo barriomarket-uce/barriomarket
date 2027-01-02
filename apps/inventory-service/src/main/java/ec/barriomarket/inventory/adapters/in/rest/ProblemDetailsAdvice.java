@@ -1,9 +1,9 @@
 package ec.barriomarket.inventory.adapters.in.rest;
 
-import ec.barriomarket.inventory.adapters.common.DatabaseFailures;
 import ec.barriomarket.inventory.domain.exception.InvalidStockRequestException;
 import ec.barriomarket.inventory.domain.exception.StockChangedException;
 import ec.barriomarket.inventory.domain.exception.StockNotRegisteredException;
+import ec.barriomarket.shared.database.DatabaseFailures;
 import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.GroupNotAllowedException;
 import ec.barriomarket.shared.web.InvalidIdentityHeaderException;

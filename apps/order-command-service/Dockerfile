@@ -24,6 +24,7 @@ RUN --mount=type=cache,target=/root/.m2 \
  && sh mvnw -B -q -f libs/java/outbox/pom.xml install -DskipTests \
  && sh mvnw -B -q -f libs/java/web-identity/pom.xml install -DskipTests \
  && sh mvnw -B -q -f libs/java/kafka-consumer/pom.xml install -DskipTests \
+ && sh mvnw -B -q -f libs/java/database/pom.xml install -DskipTests \
  && cp -r /root/.m2/repository/ec/barriomarket /opt/project
 
 # Avro and gRPC contracts used by the code generators, then the service itself

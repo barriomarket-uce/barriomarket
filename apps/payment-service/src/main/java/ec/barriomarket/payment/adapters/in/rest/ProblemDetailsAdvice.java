@@ -1,6 +1,6 @@
 package ec.barriomarket.payment.adapters.in.rest;
 
-import ec.barriomarket.payment.adapters.common.DatabaseFailures;
+import ec.barriomarket.shared.database.DatabaseFailures;
 import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.GroupNotAllowedException;
 import ec.barriomarket.shared.web.InvalidIdentityHeaderException;

@@ -1,4 +1,4 @@
-package ec.barriomarket.inventory.adapters.common;
+package ec.barriomarket.shared.database;
 
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;

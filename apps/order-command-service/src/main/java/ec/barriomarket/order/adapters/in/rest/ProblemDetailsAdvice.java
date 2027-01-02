@@ -1,6 +1,5 @@
 package ec.barriomarket.order.adapters.in.rest;
 
-import ec.barriomarket.order.adapters.common.DatabaseFailures;
 import ec.barriomarket.order.domain.exception.CatalogUnavailableException;
 import ec.barriomarket.order.domain.exception.IdempotencyKeyReusedException;
 import ec.barriomarket.order.domain.exception.InsufficientStockException;
@@ -16,6 +15,7 @@ import ec.barriomarket.order.domain.exception.TenantSuspendedException;
 import ec.barriomarket.order.domain.exception.TripAlreadyStartedException;
 import ec.barriomarket.order.domain.exception.TripCancellationUnavailableException;
 import ec.barriomarket.order.ports.out.UnknownCommitException;
+import ec.barriomarket.shared.database.DatabaseFailures;
 import ec.barriomarket.shared.web.Group;
 import ec.barriomarket.shared.web.GroupNotAllowedException;
 import ec.barriomarket.shared.web.InvalidIdentityHeaderException;
