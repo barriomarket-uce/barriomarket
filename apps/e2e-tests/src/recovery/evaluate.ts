@@ -84,10 +84,10 @@ export interface Verdict {
   markdown: string;
 }
 
-const failed = (sample: Sample) => sample.outcome === 'error' || sample.outcome === 'wrong';
+const failed = (sample: Pick<Sample, 'outcome'>) => sample.outcome === 'error' || sample.outcome === 'wrong';
 
 /** Longest streak of one probe, in milliseconds. One that is open at the end lasts until endedAt. */
-export function longestStreak(samples: Sample[], endedAt: number): number {
+export function longestStreak(samples: Pick<Sample, 'sentAt' | 'outcome'>[], endedAt: number): number {
   let longest = 0;
   let since: number | undefined;
   for (const sample of [...samples].sort((a, b) => a.sentAt - b.sentAt)) {

@@ -11,6 +11,11 @@ export interface Fault {
   needsBaseline?: true;
 }
 
+/** What an outage must not do. purchase-recovery makes the three in a copy of the data of every run. */
+export const LOST_ORDER = 'an order that was lost';
+export const CHARGED_TWICE = 'an order that was charged twice';
+export const UNITS_KEPT = 'a closed order whose units were not given back';
+
 function change<T>(row: T | undefined, alter: (row: T) => void): boolean {
   if (row === undefined) return false;
   alter(row);
@@ -33,12 +38,24 @@ export const FAULTS: Fault[] = [
   { name: 'a paid order without a reservation', expected: 'is MISSING, expected CONFIRMED', alter: (copy) => remove(copy.reservations, ({ order }) => order === orderIn(copy, 'PAID', 'ACCEPTED', 'DELIVERED')?.id) },
   { name: 'a paid order that nobody paid', expected: 'with 0 payments captured', alter: (copy) => remove(copy.payments, ({ order, status }) => status === 'CAPTURED' && order === orderIn(copy, 'PAID', 'ACCEPTED', 'DELIVERED')?.id) },
   {
-    name: 'an order that was charged twice',
+    name: CHARGED_TWICE,
     expected: 'with 2 payments captured',
     alter: (copy) => change(paymentOf(copy, orderIn(copy, 'PAID', 'ACCEPTED', 'DELIVERED')?.id, 'CAPTURED'), (row) => {
       copy.payments.push({ ...row, id: 'second' });
       copy.charges.push({ payment: 'second', approved: true, refunded: false });
     }),
+  },
+  { name: LOST_ORDER, expected: 'and has no order', alter: (copy) => remove(copy.orders, ({ status }) => status === 'PAID' || status === 'ACCEPTED' || status === 'DELIVERED') },
+  {
+    name: UNITS_KEPT,
+    expected: 'units reserved, and its open reservations have',
+    // The reservation says that they are back, and the stock does not have them
+    alter: (copy) => {
+      const closed = copy.orders.filter(({ status }) => status === 'CANCELLED' || status === 'REJECTED').map(({ id }) => reservationOf(copy, id));
+      const given = closed.find((row) => row?.status === 'RELEASED' && row.lines.length > 0);
+      const [line] = given?.lines ?? [];
+      return change(copy.stock.find(({ tenant, sku }) => tenant === given?.tenant && sku === line?.sku), (row) => (row.reserved += line?.quantity ?? 0));
+    },
   },
   { name: 'a paid order with the reference of another payment', expected: 'and the captured one is', alter: (copy) => change(orderIn(copy, 'PAID', 'ACCEPTED', 'DELIVERED'), (row) => (row.payment = 'another')) },
   { name: 'a closed order that keeps its units', expected: 'is CONFIRMED, expected RELEASED or EXPIRED', alter: (copy) => change(reservationOf(copy, orderIn(copy, 'CANCELLED', 'REJECTED')?.id), (row) => (row.status = 'CONFIRMED')) },

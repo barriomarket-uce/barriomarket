@@ -4,7 +4,7 @@ import { loadConfig } from '../src/lib/config.js';
 import { CARDS } from '../src/lib/payment-client.js';
 import { findProblems, summary, type Snapshot } from '../src/purchase/consistency.js';
 import { ADJUSTED, BASELINE, buy, pay, setAvailable, signInUsers, units, untilOrder, untilPayment, untilUnits } from '../src/purchase/shopper.js';
-import { snapshotAtRest } from '../src/purchase/snapshot.js';
+import { composeSource, snapshotAtRest } from '../src/purchase/snapshot.js';
 
 // What happens when nobody pays in time (BM-62). In production the time is 15 minutes; docker-compose.expiry.yml makes
 // it 20 s, only here. Preconditions in README.md.
@@ -48,7 +48,7 @@ describe('An order that is not paid in time', () => {
 });
 
 it('(aj) stock, money and orders agree after every test of the stack', { timeout: 120_000 }, async () => {
-  const now = await snapshotAtRest({ brokers: loadConfig().kafkaBrokers });
+  const now = await snapshotAtRest(composeSource(loadConfig().kafkaBrokers));
   console.log(summary(now));
   // Without the file, the cases of e2e/ did not run on this stack: the units in the stores are not compared
   const baseline = existsSync(BASELINE) ? (JSON.parse(readFileSync(BASELINE, 'utf8')) as Snapshot) : undefined;
