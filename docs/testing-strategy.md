@@ -289,6 +289,8 @@ En ese caso los valores salen marcados como parciales y no se comparan con ning�
 | p95 de la proyección | 88,4 ms | No válido |
 | Código | 0 | 2, por el pod de `fleet-dispatch-engine` del nodo drenado |
 
+**Medido en QA (BM-65, 2027-01-02),** al 20 % de la tasa durante 1 min: 594 solicitudes, 0 errores y 0 respuestas 429; p95 HTTP de 275,2 ms y de Kong de 2 ms; 13 de 13 pedidos con repartidor; p99 de asignación de 48,4 ms y p95 de la proyección de 23,7 ms.
+
 **Drenado de un nodo con Kong y `order-command-service` (BM-54, kind, 2026-12-28):** 3 min de carga y el drenado a los 50 s. Límites, fijados antes de medir:
 
 | Medida | Límite | Antes (4 ejecuciones) | Con conexión de 300 ms (4 ejecuciones) |
@@ -301,7 +303,7 @@ En ese caso los valores salen marcados como parciales y no se comparan con ning�
 | Código 2 | Solo por un pod del nodo drenado | No se cumple: además, dos motivos falsos | Igual. Aceptado como excepción |
 
 - **La cuarta de después es la repetición** que se hizo al no cumplirse la condición del código 2. Dio lo mismo.
-- **Falta confirmarlo en AWS,** en el siguiente ciclo con drenado: máximo dentro de Kong, número de 504 y avisos de tiempo agotado hacia pods vivos.
+- **Falta confirmarlo en AWS,** en el ciclo de PROD de H4, que es el siguiente con drenado. BM-65 no drenó ningún nodo: máximo dentro de Kong, número de 504 y avisos de tiempo agotado hacia pods vivos.
 - Causa, costo en el p99, límites del registro y alternativa: [ADR-010](adr/ADR-010-kong-api-gateway-nlb.md).
 
 **Ejecución:** `prod-load.sh` comprueba antes de empezar que el clúster y las réplicas son los del perfil, hace todo y detiene al final cada proceso que inició (port-forwards y courier-sim). Los reportes quedan en `~/.bm-academy/prod-load/<RUN_ID>/`, fuera del repositorio.
@@ -323,7 +325,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 
 - **Imagen:** `ghcr.io/zaproxy/zaproxy:2.17.1`, fijada por digest en `scripts/academy/zap-scan.sh`.
 - **Alcance:** API scan (`zap-api-scan.py -f openapi`: pasivo y activo) de la OpenAPI de los cuatro servicios publicados por Kong: `order-command-service`, `order-query-service`, `auth-tenant-service` y `tracking-service` (BM-50). Los specs declaran el servidor relativo `/`; `infra/zap/openapi-copy.mjs` escribe una copia apuntando al objetivo.
-  - Desde entonces se suman `catalog-service` (BM-56) e `inventory-service` (BM-60). Este último se escanea con el SKU `SKU-ZAP`, que ninguna tienda vende: el `PUT` nunca cambia el stock de un producto real. Todavía no se ha escaneado.
+  - Desde entonces se suman `catalog-service` (BM-56) e `inventory-service` (BM-60). Este último se escanea con el SKU `SKU-ZAP`, que ninguna tienda vende: el `PUT` nunca cambia el stock de un producto real. Los dos se escanearon en QA en BM-65.
   - `payment-service` (BM-61) se escanea como `demo-customer`, con un pedido suyo cancelado sin pagar (BM-62): cada cobro responde 409, y la comprobación previa usa la tarjeta rechazada, así que no puede mover dinero. El script lo comprueba antes y, si recibe otra cosa, no escanea. En BM-61 se probó en local contra el Kong de Compose, con un pedido ya pagado: sin alertas altas ni medias y sin ningún cobro.
 - **La consulta de stock del cliente (BM-67)** se escanea aparte, como `demo-customer` y solo esa ruta: un comercio recibe 403, y sin el ID de una tienda real la respuesta es 400. Antes de escanear, `infra/zap/store-stock.mjs` exige un 200 con productos. Su reporte se llama `inventory-service-customer`. Con las siete APIs son ocho escaneos. Ensayado en kind con ZAP: 0 High y 0 Medium en 37 s.
 - **Fuera del alcance:** el WebSocket de `tracking-service` (`/ws/v1/tracking`). No está en su OpenAPI, y `zap-api-scan.py` no prueba mensajes de WebSocket. Su ticket de un solo uso y el acceso a pedidos ajenos los cubren las pruebas del servicio y la E2E (j).
@@ -337,6 +339,7 @@ Criterio QA de REQ-05: OWASP ZAP sin hallazgos High.
 - **Cabeceras de seguridad (BM-50):** los avisos 10021 (`X-Content-Type-Options`) y 90004 (`Cross-Origin-Resource-Policy`) ya no deben aparecer en la API, porque Kong pone las dos en todas sus respuestas ([ADR-010](adr/ADR-010-kong-api-gateway-nlb.md)). Si vuelven, falta `bm-security-headers` en alguna ruta. `test-kong-gateway.mjs` y `smoke.js` también las comprueban.
 - **Medido en QA (BM-50, 2026-12-28):** 0 High y 0 Medium en las cuatro APIs, sin 10021, 90004 ni 10036, en 15 min 22 s. Queda un Low, 100001: rutas que no son de la API y que responde la web.
 - **Medido en PROD (BM-51, 2026-12-28), contra el NLB:** el mismo resultado, en 12 min 18 s.
+- **Medido en QA (BM-65, 2027-01-02):** los ocho escaneos, con 0 High y 0 Medium y el mismo Low, en 18 min 59 s.
 - **Resultado:** reportes HTML y JSON por API en `~/.bm-academy/zap/<fecha>/`, fuera del repositorio. `zap-report.mjs` resume las alertas por riesgo y falla si alguna alerta **High** no tiene un `IGNORE` justificado.
 
 ```bash
@@ -379,6 +382,7 @@ Un 2xx con otro contenido, un 404 o un 405 cuenta como respuesta de otro servici
 - **Kong solo se borra detrás de un balanceador:** en PROD, o al final del ciclo de QA con `--only gateway` (§14). En kind, HAProxy ocupa el lugar del NLB: prueba el paso, no el NLB.
 - **Medido en QA (BM-50, 2026-12-28):** 0 errores en 4.057 solicitudes de los rollouts. Los pods borrados volvieron en 13,4 s (web y tracking), 17,1 s (`order-query-service`) y 22,4 s (`order-command-service`). De 1.265 pedidos, ninguno perdido ni duplicado.
 - **Medido en PROD (BM-51, 2026-12-28):** 0 errores en 3.330 solicitudes al borrar pods y en 7.241 de los rollouts. Al borrar un pod de Kong, 1 error en 2.561 (0,04 %), a los 31,5 s. De 2.414 pedidos, ninguno perdido ni duplicado.
+- **Medido en QA (BM-65, 2027-01-02):** 0 errores en 4.272 solicitudes de los rollouts. Los pods borrados volvieron en 12,2 s (tracking), 14,6 s (web), 22,3 s (`order-query-service`) y 27,2 s (`order-command-service`). De 1.317 pedidos, ninguno perdido ni duplicado.
 - `fleet-dispatch-engine` no recibe tráfico por Kong. Lo cubre el drenado de un nodo durante `prod-load.sh`, que exige un repartidor para cada pedido listo. Si el nodo tiene uno de los pods que se miden, las latencias de esa ejecución no valen y el código es 2 (§8). En BM-51, todos los pedidos listos tuvieron repartidor.
 - **Drenar un nodo con Kong y otro servicio** tiene su propio caso medido y sus límites en §8 (BM-54). Después de ese arreglo, `pod-recovery.sh` en kind dio 0 errores en 9.891 solicitudes, y de 1.692 pedidos ninguno se perdió ni se duplicó.
 
@@ -417,12 +421,13 @@ El costo depende de lo caliente que esté la JVM: un pod recién creado gasta mu
 - **Con una JVM muy usada puede no escalar.** En kind, tras varias cargas seguidas en el mismo pod, 35/s se quedaron en el 47 %. El script lo detecta e indica la tasa necesaria.
 - **Medido en QA (BM-50, 2026-12-28):** con 30/s pasó de 1 a 2 réplicas, pedida a los 201 s y lista a los 220 s. La CPU llegó al 270 % del request, más que en kind: una t3.medium es más lenta. 0 errores en 7.585 solicitudes y p95 de 126,0 ms.
 - **Medido en PROD (BM-51, 2026-12-28):** con 60/s pasó de 2 a 3 réplicas, pedida a los 187 s y lista a los 206 s, con la CPU hasta el 278 %. 0 errores en 14.295 solicitudes y p95 de 113,7 ms.
+- **Medido en QA (BM-65, 2027-01-02):** con 30/s, ya con pagos por evento, pasó de 1 a 2 réplicas, pedida a los 199 s y lista a los 218 s. Después llegó a tres. CPU hasta el 422 %, 0 errores en 4.919 solicitudes, p95 de 155,0 ms y 2.461 pagos sin fallos. Las 60/s de PROD con pagos por evento siguen sin medir en AWS.
 
 **Duración:** 1 min de subida y hasta 7 min de carga. Termina 1 min después de que la réplica nueva esté lista.
 
 **Falla si** no escala, si hay algún 429, si los errores llegan al 0,1 % o si el p95 llega a 500 ms. Cuando falta CPU, indica qué tasa haría falta. Los reportes, con la línea de tiempo cada 5 s, quedan en `~/.bm-academy/hpa-load/<RUN_ID>/`.
 
-**Orden en un ciclo:** las dos pruebas dejan miles de pedidos en el tablero de la tienda. Van después de los videos, primero `pod-recovery.sh` y justo después `hpa-load.sh`. Entre dos ejecuciones hay que esperar unos 5 min, hasta que el HPA vuelva a su mínimo.
+**Orden en un ciclo:** las dos pruebas dejan miles de pedidos en el tablero de la tienda. Van después de los videos, primero `pod-recovery.sh` y justo después `hpa-load.sh`. Entre dos ejecuciones hay que esperar a que el HPA vuelva a su mínimo: unos 5 min en BM-50, y 13 min 42 s en BM-65, que llegó a tres réplicas.
 
 ```bash
 bash scripts/academy/pod-recovery.sh --profile integration   # QA; --profile full en PROD
@@ -454,6 +459,7 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 - **`--gateway balancer`** mide por el NLB de la §14. Se usa si en QA el p95 llega a 300 ms por el `port-forward`.
 - **Medido en QA (BM-50, 2026-12-28), por `port-forward`:** p95 de 171 y 187 ms en dos ejecuciones, con todas las posiciones recibidas (607 y 589) y ninguna conexión cortada. No hizo falta repetirlo por el NLB.
 - **Medido en PROD (BM-51, 2026-12-28), por el NLB:** p95 de 96 a 98 ms en tres ejecuciones, con todas las posiciones recibidas (600, 596 y 594) y ninguna conexión cortada. La posición más lenta de la grabada tardó 423 ms.
+- **Medido en QA (BM-65, 2027-01-02), por `port-forward`:** p95 de 181 ms, con las 608 posiciones recibidas y ninguna conexión cortada.
 
 ## 13. Asignación concurrente (HU-01, BM-50)
 
@@ -478,6 +484,11 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 - **Nada más puede asignar pedidos mientras tanto,** ni quedar otro `courier-sim` en marcha.
 - **Medido en QA (BM-50, 2026-12-28):** p99 de 0,675 s con 30 pedidos en las dos ejecuciones; con 60, 1,480 y 1,900 s. Los 300 pedidos tuvieron repartidor, ninguno con dos viajes a la vez.
 - **Medido en PROD (BM-51, 2026-12-28), con 2 réplicas:** p99 de 0,410 y 0,477 s con 30 pedidos; con 60, 1,473 s en las dos. Otros 300 pedidos, todos con repartidor y ninguno con dos viajes a la vez.
+- **Medido en QA (BM-65, 2027-01-02): una de las dos ejecuciones no cumplió.** p99 de 1,275 s en la primera y 0,977 s en la segunda; con 60 pedidos, 2,465 y 2,440 s. Los 300 pedidos tuvieron repartidor, ninguno con dos viajes a la vez. La causa no se encontró ([detalle](evidence/EVIDENCE.md#hu-01-asignación-concurrente)).
+
+**Los valores de BM-50 y BM-51 no se pueden comparar directamente con los de BM-65.** Hasta BM-51, cada pedido de la ráfaga llevaba su propio punto de recogida. Desde BM-58 lo pone el servidor, y todos salen de la misma tienda: un solo punto. Es el caso más realista para un comercio, así que la prueba se queda como está, con el mismo límite de 1 s.
+
+**En el próximo ciclo:** dos ejecuciones, pase o no la primera, guardando el registro del motor, la CPU y los créditos de su nodo y la latencia de Redis. Antes de PROD se propone comparar en local 1 y 30 puntos de recogida ([pendientes](planning/sprint-4.md#pendiente-antes-del-ciclo-de-prod-de-h4)).
 
 ## 14. Balanceador de PROD, probado en QA (REQ-18, BM-50)
 
@@ -493,6 +504,8 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
 **Qué no se puede probar en local:** la creación del NLB en las subredes de QA, la lectura del atributo, los destinos sanos, su DNS y su borrado. En kind, HAProxy ocupa el lugar del NLB.
 
 **Medido en QA (BM-50, 2026-12-28):** todo lo anterior funcionó. El NLB tuvo sus 2 destinos sanos 1 min 53 s después de su dirección, con el balanceo entre zonas activado. Al borrar un pod de Kong hubo 2 errores en 2.556 solicitudes (0,08 %), con una racha de 0,1 s y el último a los 31,4 s. `down.sh` borró el NLB.
+
+**Medido en QA (BM-65, 2027-01-02):** con dos destinos sanos y el balanceo entre zonas activado, 0 errores en 2.549 solicitudes al borrar un pod de Kong, y el nuevo listo a los 35,0 s. `down.sh` borró el NLB.
 
 ## 15. Caídas durante la compra (ADR-017, BM-67)
 
@@ -529,7 +542,14 @@ Las dos se prueban antes en un clúster local con `--target kind` (`deploy/kind/
   | Reiniciar la base (21,3 s caída) | 664 respuestas 503 de 1.110 y ningún otro error; el último, 10,1 s después de volver; la respuesta más lenta, 4,1 s |
   | Consistencia | 0 problemas en los tres pasos |
 
-  En AWS hay que medirlo otra vez: una t3.medium arranca Java más lento, y el reinicio de una RDS dura otra cosa.
+- **Medido en QA (BM-65, 2027-01-02),** con los mismos límites y todo dentro de ellos:
+
+  | Paso | Resultado |
+  |---|---|
+  | Rollout de `inventory-service` | 0 errores en 1.881 solicitudes |
+  | Borrar su pod | 18,3 s hasta el nuevo; 344 respuestas 503 de 1.570 y ningún otro error; el último, a los 20,8 s |
+  | Reiniciar la RDS (aceptó conexiones a los 25,3 s) | 417 respuestas 503 de 1.134 y ningún otro error; el último, 8,9 s después de volver; la respuesta más lenta, 2,8 s |
+  | Consistencia | 0 problemas en los tres pasos |
 
 ```bash
 bash scripts/academy/purchase-recovery.sh --only inventory   # QA; --target kind en local
@@ -541,6 +561,8 @@ bash scripts/academy/purchase-recovery.sh --only database
 `scripts/academy/catalog-freshness.sh` publica 20 precios de un producto en Strapi, uno tras otro, y mide desde la respuesta de Strapi hasta que el precio nuevo sale por Kong. **Cada uno debe tardar menos de 1 s.** Abre Strapi con un port-forward, porque no tiene ruta pública, y lee su administrador del Secret sin mostrarlo. El precio queda como estaba.
 
 **Ensayado en kind (BM-67, 2027-01-02):** mediana de 31,8 ms y máximo de 50,6 ms.
+
+**Medido en QA (BM-65, 2027-01-02):** mediana de 150,3 y 133,7 ms y máximo de 174,5 y 174,3 ms en dos ejecuciones.
 
 ```bash
 bash scripts/academy/catalog-freshness.sh --profile integration   # --profile full en PROD; --target kind en local
@@ -556,17 +578,20 @@ Vale para QA (`--profile integration`) y para PROD (`--profile full`).
 | 2 | `up.sh` y leer su smoke | En QA, un smoke fallido solo deja un `WARN` |
 | 3 | Comprobación manual de la web | Con el tablero de la tienda casi vacío |
 | 4 | `catalog-freshness.sh` | Dura menos de un minuto y deja el precio como estaba |
-| 5 | `tracking-latency.sh` y después `assignment-burst.sh`, con sus videos | La ráfaga deja 150 pedidos en el tablero |
+| 5 | `tracking-latency.sh` y después `assignment-burst.sh` dos veces, con sus videos | Cada ráfaga deja 150 pedidos en el tablero |
 | 6 | `prod-load.sh` | Mide solo su carga, así que puede ir después de la ráfaga |
 | 7 | `zap-scan.sh` | Necesita un pedido `DELIVERED`, que dejan los pasos anteriores |
 | 8 | Solo en QA, `purchase-recovery.sh --only inventory` | Antes de la carga del HPA: cuando el HPA vuelve a su mínimo cierra un pod, y no puede caer dentro de esta prueba |
 | 9 | `pod-recovery.sh` y justo después `hpa-load.sh` | Dejan miles de pedidos. El segundo necesita pods recién creados: con una JVM muy usada puede no escalar |
-| 10 | Esperar a que el HPA vuelva a su mínimo, unos 5 o 6 min | Lo exigen los pasos 11 y 13 |
+| 10 | Esperar a que el HPA vuelva a su mínimo, de 5 a 14 min | Lo exigen los pasos 11 y 13 |
 | 11 | Solo en QA, `purchase-recovery.sh --only database` | Reinicia la base de todos los servicios |
-| 12 | Segunda ejecución de `up.sh --apps` | Después de la base: también confirma que todo quedó sano |
+| 12 | Segunda ejecución de `up.sh --apps`, y `terraform plan` de la pila persistente | Después de la base: también confirma que todo quedó sano. El plan solo lee, y debe decir `No changes` (REQ-12) |
 | 13 | En QA, `gateway-balancer.sh`. En PROD, drenar un nodo durante `prod-load.sh --duration 3m` | Son los que más cambian el clúster |
 | 14 | `down.sh` y la comprobación de huérfanos | Siempre, aunque falte algo |
 
+- **Después de End Lab hay que esperar al menos 30 minutos antes de otro Start Lab,** o no cerrar el laboratorio entre la preparación (paso 1) y el ciclo. En BM-65 se reinició enseguida y el laboratorio paró los nodos nuevos unos 14 minutos después. Es un margen prudente, no un valor medido: no está demostrado que el cierre anterior fuera la causa.
+- **El `terraform plan` de la pila persistente** se ejecuta con los comandos de [PROGRESS](PROGRESS.md#antes-de-bootstrapsh-en-bm-65). `up.sh` solo compara la pila efímera.
+- **Orden real de BM-65:** la prueba de inventario (paso 8) se hizo después del paso 10, porque su primer intento no empezó (BM-68). El orden recomendado no cambia.
 - **Después de cada medición se revisa el reloj** ([El reloj del equipo](#el-reloj-del-equipo)).
 - **Los scripts van en Git Bash.** Desde PowerShell, `bash` puede abrir el de WSL, donde no está `kubectl`.
 - **Ningún `courier-sim` de un paso anterior puede seguir en marcha:** acepta pedidos y estropea las medidas.

@@ -373,12 +373,24 @@ La migración V5 da 15 minutos a los pedidos `CREATED` que ya existían. No tien
 - **Sin `inventory-service` no se crean pedidos.** No entra en el readiness de `order-command-service`: aceptar, rechazar y cancelar siguen funcionando.
 - **Los pagos de una tienda van uno por uno,** porque comparten partición. Un pago que espera a inventario frena a los siguientes.
 
-### Para BM-65
+### Medido en QA (BM-65, 2027-01-02)
 
-- Confirmar en QA que el HPA escala con `hpa-load.sh` a 30 escrituras/s, su tasa de QA: son 20 solicitudes y 10 cobros por evento, con una sola réplica al empezar. Las 60/s, con dos réplicas, se confirman en el ciclo de PROD de H4.
-- Ver qué pasa al crear pedidos mientras se reinicia la única réplica de `inventory-service` en QA. `pod-recovery.sh` no la reinicia: lo hace `purchase-recovery.sh --only inventory` (BM-67). Una t3.medium arranca un servicio de Java bastante más lento que kind: si tarda más de los 10 s que sigue el pod viejo, habrá 503.
-- Mirar si RDS tiene paradas de más de 1 s al confirmar: darían 503 en pedidos y pagos. `purchase-recovery.sh --only database` (BM-67) reinicia la base y mide cada ruta.
-- Ejecutar el escaneo completo de ZAP: en local solo se prueba la preparación de su pedido. La consulta de stock del cliente se escanea aparte, con el token de un cliente y una tienda real (BM-67).
+Una réplica por servicio, en t3.medium. Todo dentro de sus límites ([resultados completos](../evidence/EVIDENCE.md#ciclo-de-qa-de-h4-bm-65-2027-01-02)).
+
+| Qué | Resultado |
+|---|---|
+| HPA con `hpa-load.sh` a 30 escrituras/s | De 1 a 2 réplicas, pedida a los 199 s y lista a los 218 s; 0 errores en 4.919 solicitudes y 2.461 cobros sin fallos |
+| Renovar `inventory-service` mientras se compra | 0 errores en 1.881 solicitudes |
+| Borrar su única réplica | El pod nuevo, listo a los 18,3 s. 344 respuestas 503 de 1.570, la última a los 20,8 s. Como se esperaba, tarda más que los 10 s que sigue el pod viejo |
+| Reiniciar la RDS | Aceptó conexiones a los 25,3 s. 417 respuestas 503 de 1.134, la última 8,9 s después. La más lenta: 2,8 s al pagar |
+| Pedidos, stock y dinero tras cada caída | Coinciden |
+| ZAP, también la consulta de stock como cliente | 0 High y 0 Medium en los ocho escaneos |
+
+**Sigue pendiente:**
+
+- el HPA a 60 escrituras/s, con dos réplicas, en el ciclo de PROD de H4;
+- una RDS congelada, que solo se probó en local (BM-66): en QA se reinició;
+- la consulta de stock a 50 lecturas/s en una t3.medium.
 
 ### Caídas probadas en Compose
 
@@ -510,7 +522,7 @@ Entre dos respuestas, la web se queda con la hora más reciente, comparada como 
 | Sin lecturas | 16,0 y 12,5 ms | 26,6 y 24,2 ms | 0 de 362 |
 | Con 50 lecturas/s | 14,1 y 12,8 ms | 15,6 y 24,9 ms | 0 de 361 |
 
-Las lecturas: p95 de 2,6 ms, p99 de 3,1 ms y ningún fallo en 6.002. Falta medirlo en una t3.medium.
+Las lecturas: p95 de 2,6 ms, p99 de 3,1 ms y ningún fallo en 6.002. Falta medirlo en una t3.medium: BM-65 no incluyó esa carga.
 
 **Descartado**
 
