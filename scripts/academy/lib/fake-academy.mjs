@@ -76,8 +76,8 @@ if (/get secret /.test(line)) {
   process.stdout.write(fs.readFileSync(jobLog, 'utf8'));
 } else if (/delete secret /.test(line)) {
   fs.rmSync(file(namespace, args[args.indexOf('secret') + 1]), { force: true });
-} else if (/get nodes --no-headers/.test(line)) {
-  console.log(Array.from({ length: 7 }, (_, i) => 'node-' + i + ' Ready').join('\\n'));
+} else if (/get nodes -o jsonpath=.*providerID/.test(line)) {
+  console.log(Array.from({ length: 7 }, (_, i) => 'node-' + i + '|aws:///us-east-1a/i-' + i + '|True').join('\\n'));
 } else if (/get nodes -o jsonpath/.test(line)) {
   console.log('3373000Ki 1930m 110');
 } else if (/config current-context/.test(line)) {
@@ -121,7 +121,9 @@ if (line.startsWith('eks describe-cluster-versions')) console.log('1.37');
 if (line.startsWith('ssm get-parameter')) console.log('seed-password');
 const { clusters, instances } = JSON.parse(process.env.FAKE_EC2 || '{"clusters":[],"instances":[]}');
 if (line.startsWith('eks list-clusters')) console.log(clusters.join('\\t'));
-if (line.startsWith('ec2 describe-instances')) {
+if (/^ec2 describe-instances .*InstanceId/.test(line)) {
+  for (let i = 0; i < 7; i++) console.log('i-' + i + '\\trunning\\t2027-01-02T00:00:00+00:00');
+} else if (line.startsWith('ec2 describe-instances')) {
   if (!instances) {
     console.error('An error occurred (RequestLimitExceeded) when calling the DescribeInstances operation');
     process.exit(254);
