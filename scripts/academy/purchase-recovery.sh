@@ -118,7 +118,7 @@ if [[ "$TARGET" == "kind" ]]; then
 else
   port_forward bm-messaging svc/bm-kafka-kafka-bootstrap 9092
   KAFKA_PORT="$PF_PORT"
-  port_forward "$APP_NAMESPACE" svc/auth-tenant-service 8080
+  port_forward "$APP_NAMESPACE" svc/auth-tenant-service 80
   TENANTS_URL="http://localhost:${PF_PORT}"
 fi
 JOB="purchase-recovery-${RUN_ID}"

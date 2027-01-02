@@ -4,7 +4,8 @@
 #      cost session.
 #   2. Detects the newest EKS version in STANDARD support.
 #   3. Applies infra/terraform/envs/academy-ephemeral (VPC, EKS with LabRole, RDS).
-#   4. Configures kubectl and waits for the nodes to be Ready.
+#   4. Configures kubectl and waits up to 20 minutes for the nodes of the profile (lib/nodes.sh). If one is lost, it
+#      says so and saves what AWS knows about it in ~/.bm-academy/nodes.
 #   5. Creates one Kubernetes Secret per service with its database credentials and runs
 #      infra/sql/bm-schemas.sql inside the cluster (11 schemas, one role per service). It stops if the database
 #      allows fewer connections than the services can use.
@@ -39,6 +40,8 @@ source "${SCRIPTS}/lib/secrets.sh"
 source "${SCRIPTS}/lib/database.sh"
 # shellcheck source=scripts/academy/lib/instances.sh
 source "${SCRIPTS}/lib/instances.sh"
+# shellcheck source=scripts/academy/lib/nodes.sh
+source "${SCRIPTS}/lib/nodes.sh"
 DB_ADMIN="bm_admin"
 
 PROFILE="integration"
@@ -93,7 +96,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,25p' "$0"
+      sed -n '2,20p' "$0"
       exit 0
       ;;
     *) fail "Unknown argument: $1" ;;
@@ -113,6 +116,7 @@ case "$PROFILE" in
 esac
 
 TOTAL_T0=$SECONDS
+UP_STARTED="$(date -u +%Y-%m-%dT%H:%M:%S)"
 
 # --- 1. Preconditions ---------------------------------------------------------
 phase_start "Preconditions"
@@ -188,12 +192,7 @@ phase_end
 phase_start "Cluster access"
 aws eks update-kubeconfig --region "$REGION" --name "$CLUSTER" --alias "$CLUSTER" >/dev/null
 log "kubectl context: $(kubectl config current-context)"
-for _ in $(seq 1 60); do
-  registered="$(kubectl get nodes --no-headers 2>/dev/null | wc -l | tr -d ' ')"
-  [[ "$registered" -ge "$NODES" ]] && break
-  sleep 10
-done
-kubectl wait --for=condition=Ready nodes --all --timeout=600s >/dev/null
+wait_nodes
 kubectl get nodes -L topology.kubernetes.io/zone
 phase_end
 

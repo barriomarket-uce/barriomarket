@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `test/BM-67-qa-cycle-tools` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-68-qa-cycle-scripts` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-67, los scripts que faltaban para el ciclo de QA (BM-65). BM-64 (restos del recorte y capacidad, PR #66 y #67), BM-66 (plazos de las rutas REST, PR #68), BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61), BM-62 (flujo completo de compra, PR #62 y #63) y BM-63 (pago, productos y stock en la web, PR #64 y #65) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-68, los arreglos de los scripts que fallaron en el ciclo de QA. El ciclo (BM-65) se hizo el 2027-01-02 con `c058177`; su evidencia va en la PR siguiente. BM-67 (scripts del ciclo, PR #69), BM-64 (restos del recorte y capacidad, PR #66 y #67), BM-66 (plazos de las rutas REST, PR #68), BM-54 (Kong al drenar, PR #54), BM-55 (Strapi, PR #55), BM-56 (`catalog-service`, PR #56), BM-57 (compra en varias tiendas, PR #57), BM-58 (pedido calculado por el servidor, PR #58), BM-59 (web con el catálogo real, PR #59), BM-60 (`inventory-service`, PR #60), BM-61 (`payment-service`, PR #61), BM-62 (flujo completo de compra, PR #62 y #63) y BM-63 (pago, productos y stock en la web, PR #64 y #65) están en `qa` y pendientes de confirmar en AWS. Lo construido hasta H3 (`apps/web` y los 5 servicios propios) está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 3.63 (6 ciclos QA y 2 de PROD, 13.19 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2027-01-02
 
@@ -45,7 +45,7 @@ El profesor no aprueba PRs durante las vacaciones. Cada hito se prueba una vez e
 - **Sprint 1 (H1 — Plataforma AWS):** cerrado.
 - **Sprint 2 (H2 — Núcleo transaccional):** cerrado el 2026-12-24 con sus 12 issues terminados.
 - **Sprint 3 (H3 — Logística en vivo + web):** cerrado el 2026-12-28, con BM-37 a BM-51 terminados. Plan y corte real en [`docs/planning/sprint-3.md`](planning/sprint-3.md).
-- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-67. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
+- **Sprint 4 (H4 — Catálogo, stock y pagos):** activo del 29 de diciembre de 2026 al 10 de enero de 2027, con BM-53 a BM-68. Orden, dependencias y decisiones en [`docs/planning/sprint-4.md`](planning/sprint-4.md).
 - **Convención:** cada rama, PR y commit lleva la clave del issue (rama `feat/BM-23-order-command-service`, título de PR `feat(order): add command service (BM-23)`, clave al final del asunto del commit).
 - **Automatización de Jira:** las reglas "PR to qa → In Review" y "PR merged to qa → Done" identifican el issue por la clave del **título** del PR, así que el título debe llevarla (por ejemplo `feat(order): add order command service (BM-23)`).
 - **PR de entrega `qa → main` (BM-16):** el PR #8 se cerró sin mergear. El release de H0 + H1 se mergeó en `main` con el PR #14 (2026-12-09, *Create a merge commit*, aprobado por el profesor). Los checkpoints de PROD de REQ-18 y REQ-22 se probaron en el ciclo de PROD (BM-25); el de REQ-22 se cumplió en BM-51 y el de REQ-18 sigue abierto por Payment.
@@ -1367,6 +1367,16 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **La comprobación de consistencia detecta** un pedido perdido, un pedido cobrado dos veces y un stock que no se devuelve: en una copia de los datos en cada ejecución, y una vez con los errores hechos en la base de kind.
   - **Dos defectos que encontró el ensayo, corregidos:** Git Bash convertía la ruta que `zap-scan.sh` pasa a ZAP en una de Windows, y una señal al script no paraba la prueba hasta que terminaba. Ahora se interrumpe en 1 s, sin dejar pods ni port-forwards, y en kind deja la base en marcha.
   - **Sin probar hasta BM-65:** la comprobación y el reinicio de la RDS reales, las rutas de `auth-tenant-service` por Kong y `zap-scan.sh` completo, que necesita Cognito.
+- 2027-01-02: **Arreglos de los scripts que fallaron en el ciclo de QA** (`fix/BM-68-qa-cycle-scripts`, BM-68). Ningún servicio ni límite cambia. No se marca ningún REQ.
+  - **`purchase-recovery.sh` pedía el puerto 8080 de `auth-tenant-service`,** que es el del contenedor; el Service publica el 80. Solo se usa así en AWS, por eso el ensayo en kind no lo detectó. Se corrigió en local durante el ciclo.
+  - **Prueba nueva, `ports.test.mjs`:** compara los puertos que piden los scripts con los que publican los Services. Falla con el 8080. El puerto de Kong está escrito en la prueba, porque su chart es externo.
+  - **`up.sh` vuelve a leer los nodos cada 10 s** y termina cuando los que pide el perfil están `Ready` y con su instancia en marcha. Antes, `kubectl wait --all` agotó 10 minutos y nombró un nodo que AWS ya había reemplazado. El plazo total sigue en 20 minutos.
+  - **Si se pierde un nodo,** lo avisa y guarda lo que AWS sabe de él en `~/.bm-academy/nodes`, sin la cuenta ni el usuario. Cada lectura tiene 10 s como máximo, y si falla solo se anota.
+  - **Quién paró los tres nodos a las 03:55:** el rol `vocareum`, que es del laboratorio, con `StopInstances`, según CloudTrail. No fueron los scripts ni AutoScaling. El porqué no está demostrado.
+  - **Hipótesis principal: el cierre del laboratorio anterior siguió en segundo plano.** Las horas encajan: End Lab entre las 03:37 y las 03:41, Start Lab a las 03:41 y la parada a las 03:55, unos 14 minutos después.
+    - A favor: es un rol del laboratorio, quitó la protección contra parada y paró las instancias una por una; fueron las únicas paradas desde el 2026-12-24, y no volvió a parar las sustitutas hasta las 04:12, cuando se consultó.
+    - En contra, o sin explicar: las instancias no existían al pulsar End Lab, así que el cierre tendría que haberlas buscado después. Una rutina del arranque nuevo daría los mismos datos. No hay otro reinicio rápido con el que comparar.
+  - **Sin probar en AWS** hasta el próximo ciclo. Si el laboratorio para los nodos después de esta espera, `up.sh` no lo detecta aquí.
 
 ---
 
