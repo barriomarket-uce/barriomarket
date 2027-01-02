@@ -27,6 +27,7 @@
 | BM-65 | Ciclo de QA del Sprint 4 con evidencia | H4 | BM-63, BM-64, BM-66, BM-67 |
 | BM-68 | Arreglos de los scripts que fallaron en el ciclo de QA | H4 | BM-67 |
 | BM-69 | Pruebas E2E que pagan un pedido cancelado | H4 | — |
+| BM-70 | Investigación y mejora de la asignación (HU-01) | H4 | BM-65 |
 
 **Si el sprint crece, BM-57 es la primera que sale.** En ese caso, cada cliente sigue atado a la tienda de su token: BM-59 y BM-65 muestran varias tiendas, pero un mismo cliente solo puede comprar en la suya.
 
@@ -60,13 +61,12 @@ Fuera del sprint: notificaciones, reportes, n8n, IA, apps móviles, escritorio, 
 
 ## Pendiente antes del ciclo de PROD de H4
 
-Sale del ciclo de QA ([resultados](../evidence/EVIDENCE.md#ciclo-de-qa-de-h4-bm-65-2027-01-02)). Las dos primeras filas no necesitan AWS o solo piden esperar.
+Sale del ciclo de QA ([resultados](../evidence/EVIDENCE.md#ciclo-de-qa-de-h4-bm-65-2027-01-02)). La comparación en local de HU-01 ya se hizo, en BM-70.
 
 | Qué | Por qué | Cómo |
 |---|---|---|
-| Comparar la ráfaga de HU-01 en local, con 1 y con 30 puntos de recogida | Es la hipótesis principal de por qué la asignación fue más lenta que en BM-50. Tarea aparte, propuesta y sin issue | En kind, varias ejecuciones de cada caso. Sin cambiar el límite ni la prueba del ciclo |
 | Parada de los nodos al empezar | El laboratorio paró los tres nodos nuevos. Puede repetirse | Esperar al menos 30 min entre End Lab y Start Lab, o no cerrar el laboratorio entre la preparación y el ciclo |
-| Margen de HU-01 | En QA falló una de dos ejecuciones: 1,275 y 0,977 s, con un límite de 1 s | Dos ejecuciones, con el registro del motor, la CPU y los créditos del nodo y la latencia de Redis |
+| Margen de HU-01, con el motor de BM-70 | En QA falló una de dos ejecuciones: 1,275 y 0,977 s, con un límite de 1 s. La causa completa no está demostrada, y BM-70 solo se midió en local ([ADR-004](../adr/ADR-004-go-fleet-dispatch-tracking.md#asignación-más-rápida-bm-70)) | Dos ejecuciones, con el registro del motor, la CPU y los créditos del nodo y la latencia de Redis |
 | HPA a 60 escrituras/s, de 2 a 3 réplicas | QA solo mide 30, de 1 a 2 | `hpa-load.sh --profile full` |
 | 6 nodos y dos réplicas por servicio | QA tiene 3 nodos y una réplica. `payment-service` e `inventory-service` no han estado en PROD | `up.sh --profile full` y `pod-recovery.sh` |
 | Drenado de un nodo | Confirma los 6 nodos (BM-64) y el arreglo de Kong (BM-54) | `prod-load.sh --duration 3m` mientras se drena |

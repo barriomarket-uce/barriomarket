@@ -179,10 +179,12 @@ func (busyGeo) Nearby(context.Context, domain.GeoPoint, float64, int) ([]domain.
 	return []domain.Candidate{{CourierID: "it-always-locked", DistanceKm: 1}}, nil
 }
 
-func (busyGeo) CandidateStats(context.Context, string) (int, float64, error) { return 0, 5, nil }
+func (busyGeo) CandidateStats(_ context.Context, ids []string) ([]ports.CourierStats, error) {
+	return make([]ports.CourierStats, len(ids)), nil
+}
 
-func (busyGeo) TryLock(context.Context, string, string, time.Duration) (bool, error) {
-	return false, nil
+func (busyGeo) LockFirstFree(context.Context, []string, string, time.Duration) (string, error) {
+	return "", nil
 }
 
 // beforeAssign runs a function between the commit of the acceptance and MarkAssigned.

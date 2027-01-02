@@ -14,9 +14,9 @@
 - **Plataforma de ejecución:** AWS Academy Learner Lab (`us-east-1`, LabRole, crédito USD 50 por laboratorio; 10 laboratorios disponibles, ver Sección 4). QA y PROD viven aquí; no existe otro entorno en la nube.
 - **Desarrollo diario:** Local con Docker Compose (`deploy/compose/`). No es un entorno de despliegue.
 - **Hito en curso:** H4 — Catálogo, pagos, automatización e IA (Sprint 4, plan en [`docs/planning/sprint-4.md`](planning/sprint-4.md))
-- **Rama activa:** `fix/BM-69-e2e-cancelled-payment` (PR hacia `qa`)
+- **Rama activa:** `fix/BM-70-dispatch-latency` (PR hacia `qa`)
 - **Requerimiento en curso:** REQ-04 y REQ-06 (H4). REQ-06 y REQ-11 cumplen su checkpoint de QA (BM-65). De H3 siguen abiertos en PROD REQ-15 (colas con DLQ) y REQ-18 (Payment). Ningún `[REQ-XX]` principal se marca.
-- **En construcción:** BM-69, dos pruebas E2E que pagan un pedido cancelado; ningún servicio cambia. BM-65, el ciclo de QA del Sprint 4, se hizo el 2027-01-02 con `c058177` y su evidencia está en `qa` (PR #71). BM-54 a BM-64, BM-66 y BM-67 ya se probaron en QA: [qué se confirmó y qué falta en PROD](#qué-confirmó-qa-y-qué-falta-en-prod-bm-65). BM-68 (arreglos de los scripts, PR #70) está en `qa` y sin probar en AWS. Lo construido hasta H3 está validado en QA (BM-50) y en PROD (BM-51).
+- **En construcción:** BM-70, la asignación de HU-01 más rápida; medida solo en local. BM-69 (pruebas E2E, PR #72) está en `qa`. BM-65, el ciclo de QA del Sprint 4, se hizo el 2027-01-02 con `c058177` y su evidencia está en `qa` (PR #71). BM-54 a BM-64, BM-66 y BM-67 ya se probaron en QA: [qué se confirmó y qué falta en PROD](#qué-confirmó-qa-y-qué-falta-en-prod-bm-65). BM-68 (arreglos de los scripts, PR #70) está en `qa` y sin probar en AWS. Lo construido hasta H3 está validado en QA (BM-50) y en PROD (BM-51).
 - **Consumo AWS Academy acumulado:** USD 4.36 (7 ciclos QA y 2 de PROD, 15.89 h, `cost-meter.sh report`; pila persistente: centavos al mes) / tope interno USD 20.00 (corte automático en USD 18.00)
 - **Última Actualización:** 2027-01-02
 
@@ -49,7 +49,7 @@ Resultados completos en [`EVIDENCE.md`](evidence/EVIDENCE.md#ciclo-de-qa-de-h4-b
 | BM-66, plazos de las rutas REST | Con la RDS reiniciándose, ninguna respuesta pasó de 2,8 s | Una base congelada sigue probada solo en local |
 | BM-67, scripts del ciclo | Todos se ejecutaron. `purchase-recovery.sh` necesitó el arreglo de BM-68 | Los que tienen `--profile full` |
 
-**HU-01 no cumplió su límite en una de las dos ejecuciones** (1,275 y 0,977 s, límite de 1 s). La causa no se encontró.
+**HU-01 no cumplió su límite en una de las dos ejecuciones** (1,275 y 0,977 s, límite de 1 s). La causa completa no está demostrada. BM-70 reduce el tiempo por pedido y falta medirlo en AWS.
 
 ### Flujo temporal de releases (2026-12-24)
 
@@ -1411,6 +1411,15 @@ Los slices 02 a 06 se probaron juntos en un solo ciclo. El tag va solo en el úl
   - **Los finales nuevos de (ai) no se forzaron.** En la ejecución completa salió el de siempre: 409 sin intento.
   - **E2E completo en Compose:** 37 casos, 220 pruebas de la web (5 omitidas en escritorio) y la fase de vencimiento, con pedidos, stock y dinero de acuerdo.
   - **El tercer caso ya estaba cubierto de forma controlada** en `PaymentRacesIT`, así que no se añaden pruebas de integración.
+- 2027-01-02: **La asignación de HU-01 es más rápida y no ofrece pedidos a quien ya tiene un viaje** (`fix/BM-70-dispatch-latency`, BM-70). Sin AWS. El límite de 1 s y la prueba del ciclo no cambian. No se marca ningún REQ. Medidas, decisión y riesgos en [ADR-004](adr/ADR-004-go-fleet-dispatch-tracking.md#asignación-más-rápida-bm-70).
+  - **La causa completa de BM-65 no está demostrada.** En kind, un solo punto de recogida frente a 30 no fue concluyente (entre 1,21 y 1,33 veces), y el pool de 3 conexiones quedó descartado. Falta confirmar la mejora en AWS.
+  - **Mosquitto:** `set_tcp_nodelay true`. Algunas confirmaciones tardaban unos 40 ms; ahora, ninguna pasa de 20 ms.
+  - **Motor:** lee a todos los candidatos en una ida a Redis y bloquea al primero libre en un solo paso. Desaparece `DISPATCH_WORKERS`.
+  - **Una carrera corregida:** el motor podía ofrecer un pedido a quien acababa de aceptar otro. La base nunca permitió dos viajes. La prueba que la fuerza falla con el código de `qa` y pasa con el nuevo.
+  - **`MarkAssigned`** dura como mucho 1 s, y el bloqueo, 2 s más que la oferta. Si el viaje termina mientras tanto, el repartidor queda libre.
+  - **Medido con reglas fijadas antes:** 24 ejecuciones válidas. Con 1 ms añadido a cada ida a Redis y a PostgreSQL, la media baja de 665 a 339 ms. Sin retraso, de 119 a 74 ms.
+  - **`assignment-burst.sh --target kind`, dos veces:** p99 de 0,277 y 0,155 s con 30 pedidos; los 300 tuvieron repartidor y ninguno tuvo dos viajes a la vez.
+  - **E2E completo en Compose:** 37 casos, 220 pruebas de la web (5 omitidas en escritorio) y la fase de vencimiento.
 
 ---
 

@@ -7,10 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
-
-	"golang.org/x/sync/errgroup"
 
 	"github.com/barriomarket/fleet-dispatch-engine/internal/domain"
 	"github.com/barriomarket/fleet-dispatch-engine/internal/ports"
@@ -20,18 +19,21 @@ import (
 type DispatchConfig struct {
 	RadiusKm       float64       // search radius around the pickup point (3 km)
 	MaxCandidates  int           // GEOSEARCH COUNT (50)
-	Workers        int           // concurrent candidate evaluations (errgroup limit)
 	Timeout        time.Duration // whole dispatch budget, from the trip lock to the broker ack (400 ms)
-	OfferTTL       time.Duration // offer lifetime, also the courier lock TTL (20 s)
+	OfferTTL       time.Duration // offer lifetime (20 s); the courier lock lasts lockMargin more
 	StaleSearching time.Duration // a trip in SEARCHING for longer is resumed by the reaper (5 s)
 }
+
+// lockMargin is how much longer than its offer the lock of a courier lasts. An answer in the last instant
+// still has to be stored (Timeout) and marked in Redis (markTimeout), and the courier must not look free
+// meanwhile. Normally the lock is released earlier, as soon as the offer is answered or expires.
+const lockMargin = 2 * time.Second
 
 // DefaultDispatchConfig returns the values of §5.1.2 and §3.2.3.
 func DefaultDispatchConfig() DispatchConfig {
 	return DispatchConfig{
 		RadiusKm:       3.0,
 		MaxCandidates:  50,
-		Workers:        8,
 		Timeout:        400 * time.Millisecond,
 		OfferTTL:       domain.OfferTTL,
 		StaleSearching: 5 * time.Second,
@@ -45,8 +47,6 @@ func (c DispatchConfig) Validate() error {
 		return errors.New("dispatch radius must be positive")
 	case c.MaxCandidates <= 0:
 		return errors.New("max candidates must be positive")
-	case c.Workers <= 0:
-		return errors.New("dispatch workers must be positive")
 	case c.Timeout <= 0:
 		return errors.New("dispatch timeout must be positive")
 	case c.OfferTTL <= 0:
@@ -233,11 +233,11 @@ func (s *DispatchService) afterCommit(ref tripRef, p proposal) {
 type scored struct {
 	candidate domain.Candidate
 	score     float64
-	ok        bool
 }
 
 // proposeNext runs inside the trip transaction: it ranks the candidates that have not received an
-// offer yet, locks the best free one, stores the offer and publishes it. The broker ack happens
+// offer yet, locks the best free one in one step, stores the offer and publishes it. If Redis fails the
+// attempt fails too, and the reaper retries the trip. The broker ack happens
 // before the commit, so a fast answer waits on the trip row lock until the offer is stored.
 func (s *DispatchService) proposeNext(ctx context.Context, trip *domain.Trip) (proposal, error) {
 	offered, err := s.Trips.OfferedCouriers(ctx, trip.ID)
@@ -268,60 +268,47 @@ func (s *DispatchService) proposeNext(ctx context.Context, trip *domain.Trip) (p
 		return s.fail(ctx, trip, len(offered))
 	}
 
-	for _, r := range ranked {
-		locked, err := s.Geo.TryLock(ctx, r.candidate.CourierID, trip.ID, s.cfg.OfferTTL)
-		if err != nil {
-			if ctx.Err() != nil {
-				return proposal{}, ctx.Err()
-			}
-			s.Log.Warn("courier lock failed", "courierId", r.candidate.CourierID, "tripId", trip.ID,
-				"orderId", trip.OrderID, "error", err)
-			continue
-		}
-		if !locked {
-			continue
-		}
-		p := proposal{outcome: outcomeProposed, courierID: r.candidate.CourierID, tripID: trip.ID, locked: true}
-		if err := s.offer(ctx, trip, r.candidate); err != nil {
-			s.releaseLock(ctx, p)
-			return proposal{}, err
-		}
-		return p, nil
+	ids := make([]string, len(ranked))
+	for i, r := range ranked {
+		ids[i] = r.candidate.CourierID
 	}
-	return proposal{outcome: outcomeDeferred}, nil
+	courierID, err := s.Geo.LockFirstFree(ctx, ids, trip.ID, s.cfg.OfferTTL+lockMargin)
+	if err != nil {
+		return proposal{}, fmt.Errorf("lock courier: %w", err)
+	}
+	if courierID == "" {
+		return proposal{outcome: outcomeDeferred}, nil
+	}
+	p := proposal{outcome: outcomeProposed, courierID: courierID, tripID: trip.ID, locked: true}
+	if err := s.offer(ctx, trip, ranked[slices.Index(ids, courierID)].candidate); err != nil {
+		s.releaseLock(ctx, p)
+		return proposal{}, err
+	}
+	return p, nil
 }
 
-// rank evaluates the candidates concurrently (fan-out with a bounded errgroup) and returns the
-// eligible ones sorted by score, best first (fan-in).
+// rank reads the state of the candidates and returns the eligible ones sorted by score, best first.
 func (s *DispatchService) rank(ctx context.Context, cands []domain.Candidate) ([]scored, error) {
-	results := make([]scored, len(cands))
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(s.cfg.Workers)
-	for i, c := range cands {
-		g.Go(func() error {
-			load, rating, err := s.Geo.CandidateStats(gctx, c.CourierID)
-			if err != nil {
-				if gctx.Err() != nil {
-					return gctx.Err()
-				}
-				s.Log.Warn("candidate skipped", "courierId", c.CourierID, "error", err)
-				return nil
-			}
-			c.ActiveLoad, c.Rating = load, rating
-			if domain.EnsureCanTakeTrip(c.ActiveLoad) != nil {
-				return nil
-			}
-			results[i] = scored{candidate: c, score: s.scoreFn(c), ok: true}
-			return nil
-		})
+	if len(cands) == 0 {
+		return nil, nil
 	}
-	if err := g.Wait(); err != nil {
+	ids := make([]string, len(cands))
+	for i, c := range cands {
+		ids[i] = c.CourierID
+	}
+	stats, err := s.Geo.CandidateStats(ctx, ids)
+	if err != nil {
 		return nil, fmt.Errorf("rank candidates: %w", err)
 	}
-	ranked := results[:0]
-	for _, r := range results {
-		if r.ok {
-			ranked = append(ranked, r)
+	ranked := make([]scored, 0, len(cands))
+	for i, c := range cands {
+		if err := stats[i].Err; err != nil {
+			s.Log.Warn("candidate skipped", "courierId", c.CourierID, "error", err)
+			continue
+		}
+		c.ActiveLoad, c.Rating = stats[i].ActiveLoad, stats[i].Rating
+		if domain.EnsureCanTakeTrip(c.ActiveLoad) == nil {
+			ranked = append(ranked, scored{candidate: c, score: s.scoreFn(c)})
 		}
 	}
 	sort.SliceStable(ranked, func(i, j int) bool {

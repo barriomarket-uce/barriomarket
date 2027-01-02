@@ -86,7 +86,7 @@ func startEngine(ctx context.Context, cfg config, log *slog.Logger) (_ *engine, 
 		Publisher: postgres.NewOutboxPublisher(e.pool, kafka.SerializeEvent),
 		Clock:     system.Clock{}, IDs: system.UUIDs{}, Metrics: metrics, Log: log,
 	}, app.DispatchConfig{
-		RadiusKm: cfg.DispatchRadiusKm, MaxCandidates: 50, Workers: cfg.DispatchWorkers,
+		RadiusKm: cfg.DispatchRadiusKm, MaxCandidates: 50,
 		Timeout: cfg.DispatchTimeout, OfferTTL: cfg.OfferTTL, StaleSearching: cfg.StaleSearching,
 	})
 	if err != nil {
@@ -135,7 +135,7 @@ func startEngine(ctx context.Context, cfg config, log *slog.Logger) (_ *engine, 
 			loop(loopCtx)
 		}()
 	}
-	log.Info("fleet-dispatch-engine started", "http", cfg.HTTPAddr, "grpc", cfg.GRPCAddr, "dispatchWorkers", cfg.DispatchWorkers,
+	log.Info("fleet-dispatch-engine started", "http", cfg.HTTPAddr, "grpc", cfg.GRPCAddr,
 		"dispatchTimeout", cfg.DispatchTimeout.String(), "offerTtl", cfg.OfferTTL.String())
 	return e, nil
 }

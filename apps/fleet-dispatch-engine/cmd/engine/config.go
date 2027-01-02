@@ -33,7 +33,6 @@ type config struct {
 	MQTTPassword string
 	MQTTWorkers  int
 
-	DispatchWorkers  int
 	DispatchTimeout  time.Duration
 	DispatchRadiusKm float64
 	OfferTTL         time.Duration
@@ -124,7 +123,6 @@ func loadConfig() (config, error) {
 		MQTTPassword: r.required("MQTT_PASSWORD"),
 		MQTTWorkers:  r.integer("MQTT_WORKERS", 16),
 
-		DispatchWorkers:  r.integer("DISPATCH_WORKERS", 8),
 		DispatchTimeout:  r.duration("DISPATCH_TIMEOUT", 400*time.Millisecond),
 		DispatchRadiusKm: r.float("DISPATCH_RADIUS_KM", 3),
 		OfferTTL:         r.duration("OFFER_TTL", 20*time.Second),

@@ -39,7 +39,7 @@ internal/adapters
 
 - `domain` depends on nothing.
 - `ports` depends only on `domain`.
-- `app` depends on `domain`, `ports` and `errgroup`.
+- `app` depends on `domain` and `ports`.
 - Each adapter depends on `domain`, `ports` and its own libraries, never on another adapter.
 - `cmd` may use everything.
 
@@ -79,10 +79,13 @@ trip (`ASSIGNED` or `IN_TRANSIT`). This is a domain rule, also enforced by a par
    - A duplicate event is ignored, because `trips.order_id` is `UNIQUE`.
 2. **Search (400 ms budget).**
    - `GEOSEARCH` within 3 km, `COUNT 50`, nearest first, over couriers that are `ONLINE` only.
-   - An errgroup (`DISPATCH_WORKERS`) reads each candidate's load and rating.
+   - One Redis pipeline reads the load and the rating of every candidate.
    - Candidates are scored with `Score` (distance, load and rating) and sorted.
 3. **Offer.**
-   - Lock the best free courier (`SET NX PX 20000`).
+   - One Lua script locks the first courier of the sorted list without a lock or an active trip. Both are checked in
+     the same step, so a courier that just accepted another trip gets no offer (BM-70). With none free, the trip waits
+     in `SEARCHING` for the reaper.
+   - The lock lasts 2 s more than the offer, so an answer in the last instant still finds it.
    - Store the trip as `PROPOSED` together with the `trip_offers` row.
    - Publish the offer with QoS 1 to `couriers/{id}/offers` and wait for the PUBACK.
 4. **Answer** on `couriers/{id}/offer-responses`.
@@ -230,10 +233,10 @@ Same rule as order-command-service (BM-31):
 | Variable | Default | |
 |---|---|---|
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | required | Secret `db-fleet-dispatch-engine` in AWS Academy |
-| `DB_PORT`, `DB_SSLMODE`, `DB_MAX_CONNS` | `5432`, `require`, `5` | |
+| `DB_PORT`, `DB_SSLMODE`, `DB_MAX_CONNS` | `5432`, `require`, `3` | |
 | `KAFKA_BOOTSTRAP_SERVERS`, `SCHEMA_REGISTRY_URL`, `REDIS_ADDR`, `MQTT_URL` | required | |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | required | Secret `mqtt-fleet-dispatch-engine` |
-| `DISPATCH_WORKERS`, `DISPATCH_TIMEOUT`, `DISPATCH_RADIUS_KM` | `8`, `400ms`, `3` | |
+| `DISPATCH_TIMEOUT`, `DISPATCH_RADIUS_KM` | `400ms`, `3` | |
 | `OFFER_TTL`, `STALE_SEARCHING`, `REAPER_INTERVAL`, `REAPER_BATCH` | `20s`, `5s`, `1s`, `20` | |
 | `MQTT_WORKERS`, `HTTP_ADDR`, `GRPC_ADDR`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` | `16`, `:8080`, `:9090`, `INFO`, `20s` | |
 

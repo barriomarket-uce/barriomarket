@@ -13,6 +13,8 @@ data:
     password_file /mosquitto/auth/passwd
     persistence false
     max_queued_messages 1000
+    # Without it, an acknowledgement can wait about 40 ms for the TCP one of the previous packet (BM-70)
+    set_tcp_nodelay true
 ---
 apiVersion: apps/v1
 kind: Deployment

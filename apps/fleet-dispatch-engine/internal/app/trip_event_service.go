@@ -17,7 +17,7 @@ var _ ports.TripEventUseCase = (*DispatchService)(nil)
 // finds the trip DELIVERED and only repeats the release.
 //
 // The app is not told about a cancellation, so the courier keeps reporting a cancelled trip. Those
-// events change nothing, but they repeat the release in case it failed (releaseIfCancelled).
+// events change nothing, but they repeat the release in case it failed (releaseIfEnded).
 func (s *DispatchService) HandleTripEvent(ctx context.Context, courierID, tripID string, event domain.TripEvent) error {
 	var (
 		applied bool

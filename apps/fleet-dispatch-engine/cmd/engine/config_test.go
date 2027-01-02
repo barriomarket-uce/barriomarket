@@ -43,10 +43,10 @@ func TestLoadConfigFailsWithoutSecrets(t *testing.T) {
 func TestLoadConfigRejectsBadValues(t *testing.T) {
 	setRequired(t)
 	t.Setenv("DISPATCH_TIMEOUT", "fast")
-	t.Setenv("DISPATCH_WORKERS", "0")
+	t.Setenv("REAPER_BATCH", "0")
 	t.Setenv("LOG_LEVEL", "LOUD")
 	_, err := loadConfig()
-	if err == nil || !strings.Contains(err.Error(), "DISPATCH_TIMEOUT") || !strings.Contains(err.Error(), "DISPATCH_WORKERS") ||
+	if err == nil || !strings.Contains(err.Error(), "DISPATCH_TIMEOUT") || !strings.Contains(err.Error(), "REAPER_BATCH") ||
 		!strings.Contains(err.Error(), "LOG_LEVEL") {
 		t.Fatalf("got %v", err)
 	}

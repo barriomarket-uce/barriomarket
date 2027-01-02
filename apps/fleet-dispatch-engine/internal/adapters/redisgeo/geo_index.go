@@ -2,14 +2,13 @@
 //
 //	fleet:geo:available        GEO set with the couriers that are ONLINE (GEOSEARCH for HU-01)
 //	fleet:courier:{courierId}  HASH status, load, trip, rating, lat, lon, lastSeen (24 h TTL, refreshed)
-//	fleet:lock:courier:{id}    STRING with the trip id holding an offer to the courier (PX = offer TTL)
+//	fleet:lock:courier:{id}    STRING with the trip id holding an offer to the courier (PX, longer than the offer)
 //
 // Multi-key updates run in Lua scripts so they are atomic.
 package redisgeo
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -85,36 +84,77 @@ func (s *Store) Nearby(ctx context.Context, origin domain.GeoPoint, radiusKm flo
 	return out, nil
 }
 
-// CandidateStats reads the active load and the rating (DefaultRating when unknown).
-func (s *Store) CandidateStats(ctx context.Context, courierID string) (int, float64, error) {
-	vals, err := s.rdb.HMGet(ctx, CourierKey(courierID), "load", "rating").Result()
-	if err != nil {
-		return 0, 0, err
+// CandidateStats reads the active load and the rating of every courier in one pipeline. A courier without
+// data counts as free, with DefaultRating.
+func (s *Store) CandidateStats(ctx context.Context, courierIDs []string) ([]ports.CourierStats, error) {
+	if len(courierIDs) == 0 {
+		return nil, nil
 	}
-	load, rating := 0, domain.DefaultRating
+	replies := make([]*redis.SliceCmd, len(courierIDs))
+	if _, err := s.rdb.Pipelined(ctx, func(p redis.Pipeliner) error {
+		for i, id := range courierIDs {
+			replies[i] = p.HMGet(ctx, CourierKey(id), "load", "rating")
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]ports.CourierStats, len(courierIDs))
+	for i, reply := range replies {
+		out[i] = parseStats(reply.Val())
+	}
+	return out, nil
+}
+
+// parseStats converts the load and the rating of a courier hash.
+func parseStats(vals []any) ports.CourierStats {
+	stats := ports.CourierStats{Rating: domain.DefaultRating}
+	var err error
 	if v, ok := vals[0].(string); ok {
-		if load, err = strconv.Atoi(v); err != nil {
-			return 0, 0, fmt.Errorf("courier %s load %q: %w", courierID, v, err)
+		if stats.ActiveLoad, err = strconv.Atoi(v); err != nil {
+			return ports.CourierStats{Err: fmt.Errorf("load %q: %w", v, err)}
 		}
 	}
 	if v, ok := vals[1].(string); ok {
-		if rating, err = strconv.ParseFloat(v, 64); err != nil {
-			return 0, 0, fmt.Errorf("courier %s rating %q: %w", courierID, v, err)
+		if stats.Rating, err = strconv.ParseFloat(v, 64); err != nil {
+			return ports.CourierStats{Err: fmt.Errorf("rating %q: %w", v, err)}
 		}
 	}
-	return load, rating, nil
+	return stats
 }
 
-// TryLock runs SET fleet:lock:courier:{id} tripID NX PX ttl: it never overwrites another lock.
-func (s *Store) TryLock(ctx context.Context, courierID, tripID string, ttl time.Duration) (bool, error) {
-	err := s.rdb.SetArgs(ctx, LockKey(courierID), tripID, redis.SetArgs{Mode: "NX", TTL: ttl}).Err()
-	if errors.Is(err, redis.Nil) {
-		return false, nil
+// lockFirstFreeScript locks the first courier of the list without a lock or an active trip. Both are
+// checked in the same step: MarkAssigned sets the trip and deletes the lock at once, so no courier looks
+// free in between. It returns the position in the list, or 0.
+// KEYS: the locks, then the courier hashes in the same order. ARGV: trip id, ttl (ms), max active trips.
+var lockFirstFreeScript = redis.NewScript(`
+local n = #KEYS / 2
+for i = 1, n do
+  if redis.call('EXISTS', KEYS[i]) == 0 then
+    local load = tonumber(redis.call('HGET', KEYS[n + i], 'load') or 0)
+    if load and load < tonumber(ARGV[3]) then
+      redis.call('SET', KEYS[i], ARGV[1], 'PX', ARGV[2])
+      return i
+    end
+  end
+end
+return 0`)
+
+// LockFirstFree reserves the first free courier of the list for the trip.
+func (s *Store) LockFirstFree(ctx context.Context, courierIDs []string, tripID string, ttl time.Duration) (string, error) {
+	n := len(courierIDs)
+	if n == 0 {
+		return "", nil
 	}
-	if err != nil {
-		return false, err
+	keys := make([]string, 2*n)
+	for i, id := range courierIDs {
+		keys[i], keys[n+i] = LockKey(id), CourierKey(id)
 	}
-	return true, nil
+	position, err := lockFirstFreeScript.Run(ctx, s.rdb, keys, tripID, ttl.Milliseconds(), domain.MaxActiveTrips).Int()
+	if err != nil || position == 0 {
+		return "", err
+	}
+	return courierIDs[position-1], nil
 }
 
 // releaseScript deletes the lock only if it still belongs to the trip (compare and delete).
