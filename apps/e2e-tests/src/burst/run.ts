@@ -11,7 +11,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import area from '../../dispatch-area.json' with { type: 'json' };
-import { acceptedOrder, acceptedOrders, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
+import { acceptedOrder, acceptedOrders, fillStock, orderOf, sleep, type Tokens } from '../lib/gateway-orders.js';
 import { listOrdersSince, required, signIn, tenantOf } from '../lib/gateway-session.js';
 import { randomPoint } from '../lib/geo.js';
 import { addHistograms, counterValue, histogramSince, parseHistogram, type Histogram } from '../lib/histogram.js';
@@ -98,6 +98,8 @@ async function main(): Promise<number> {
     customer: await signIn(required('PROD_LOAD_CUSTOMER_USERNAME'), required('PROD_LOAD_CUSTOMER_PASSWORD')),
     owner: await signIn(required('PROD_LOAD_OWNER_USERNAME'), required('PROD_LOAD_OWNER_PASSWORD')),
   };
+  // Each run sells 300 units of one product, and the store starts with 1,000
+  await fillStock(tokens.owner);
   const rounds: Round[] = [];
   for (const [index, { kind, size }] of ROUNDS.entries()) {
     log(`Round ${index + 1} of ${ROUNDS.length} (${kind}): ${size} orders`);
