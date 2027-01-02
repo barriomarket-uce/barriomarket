@@ -62,8 +62,9 @@ export async function untilOrder(orderId: string, status: string, timeoutMs = EV
   expect(body?.status, `order ${orderId}`).toBe(status);
   return body as OrderView;
 }
+export const readPayment = (orderId: string) => send<Payment>('demo-customer', 'GET', `/payments/${orderId}`);
 export async function untilPayment(orderId: string, code: string, timeoutMs = EVENT_TIMEOUT_MS): Promise<Payment> {
-  const { body } = await pollUntil(() => send<Payment>('demo-customer', 'GET', `/payments/${orderId}`), (answer) => answer.body?.code === code, { timeoutMs, intervalMs: 250 });
+  const { body } = await pollUntil(() => readPayment(orderId), (answer) => answer.body?.code === code, { timeoutMs, intervalMs: 250 });
   expect(body?.code, `payment of ${orderId}`).toBe(code);
   return body as Payment;
 }
