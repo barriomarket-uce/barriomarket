@@ -1,7 +1,7 @@
 # ADR-013 — Ejecución en AWS Academy: LabRole sin IRSA, Managed Node Group, servicios in-cluster y ciclo de vida efímero
 
 - **Estado:** Aceptada
-- **Fecha:** 2026-11-17 (tamaño por perfil, HPA, Cluster Autoscaler y CI de Maven el 2026-12-11, BM-35; cierre de pods y reparto entre zonas el 2026-12-27, BM-49; límites del laboratorio y capacidad el 2027-01-01, BM-64)
+- **Fecha:** 2026-11-17 (tamaño por perfil, HPA, Cluster Autoscaler y CI de Maven el 2026-12-11, BM-35; cierre de pods y reparto entre zonas el 2026-12-27, BM-49; límites del laboratorio y capacidad el 2027-01-01, BM-64; medido en QA el 2027-01-02, BM-65)
 - **Requerimientos relacionados:** REQ-05, REQ-11, REQ-12, REQ-18, REQ-22
 
 ## Contexto
@@ -99,19 +99,33 @@ Esta decisión rige ambos entornos y es el marco del resto de ADRs.
 
 Los tamaños y los límites están en `scripts/academy/cluster-size.json`. De ahí los leen `up.sh` y `capacity.mjs`.
 
-| Perfil | min / desired / max | Memoria pedida en uso normal | Conexiones a la RDS, en el peor caso |
+| Perfil | min / desired / max | Memoria pedida en uso normal, calculada | Conexiones a la RDS, en el peor caso |
 |---|---|---|---|
 | QA (`integration`) | 3 / 3 / 3 | 78 % | 35 de 70 |
 | PROD (`full`) | 6 / 6 / 7 | 55 % | 65 de 70 |
+
+**Medido en QA (BM-65, 2027-01-02).** PROD sigue siendo un cálculo.
+
+| Qué | Medido |
+|---|---|
+| Memoria pedida en todo el clúster | 77,8 % (7.688 de 9.881 MiB) |
+| Memoria pedida en cada nodo | 85, 67 y 79 %, con 0 pods en `Pending` |
+| `max_connections` de la RDS | 79: alcanza para QA (35) y para PROD (74 con las 9 reservadas) |
+| Apicurio | 291 y 297 MiB de 512, sin reinicios |
+| Arranque | `order-command-service`, 26 s; los otros de Java, 16 a 21 s; Strapi, 48 s. Sin reinicios |
+| Instancias EC2 y node group | 3 instancias; `MINIMAL`, con 1 nodo no disponible como máximo |
+
+- **El límite del 80 % es de todo el clúster, no de cada nodo.** A un nodo solo se le exige que quepan sus pods.
 
 - **Por qué 6 nodos:** con 4, el nodo que queda en una zona no puede alojar una réplica de cada servicio y los pods con volumen. Pasó en BM-51 al drenar uno, y el cálculo lo reproduce.
 - **El autoscaler no basta para eso:** la zona del nodo nuevo la elige AWS.
 - **`capacity.mjs`, en CI:** renderiza los charts y los manifiestos y simula 300 repartos por caso, siempre los mismos. Falla si no cabe algo en uso normal, con `hpa-load.sh`, en un despliegue gradual o, en PROD, con todos los HPA al máximo o al drenar un nodo. Si no puede descargar un chart, termina con otro código (3) y lo dice.
 - **No garantiza que nunca quede un pod en `Pending`:** con 18.000 repartos del drenado de PROD aparecieron hasta 2. Con todos los HPA al máximo son 19 de 1.800; ese caso solo informa.
-- **Instancias:** antes de Terraform, `up.sh` suma las que no son de este clúster y el máximo de nodos, y se detiene si pasan de 9. El grupo se actualiza con `MINIMAL`, que retira un nodo antes de crear el nuevo: PROD llega a 8. Con la estrategia por defecto podía llegar a 11.
+- **Instancias:** antes de Terraform, `up.sh` suma las que no son de este clúster y el máximo de nodos, y se detiene si pasan de 9. El grupo se actualiza con `MINIMAL` (confirmado en QA, aunque sin actualizar ningún nodo), que retira un nodo antes de crear el nuevo: PROD llega a 8. Con la estrategia por defecto podía llegar a 11.
 - **Conexiones: 3 por réplica** en los seis servicios con PostgreSQL. Strapi sigue en 5. Con 5 por réplica, PROD necesitaba 103. Se midió con 5, 4 y 3 (log de BM-64 en `docs/PROGRESS.md`).
-- **El límite de la base es prudente, no medido:** se cuenta con 79 conexiones, de las que se dejan libres 9. `up.sh` lee `max_connections` y se detiene si no alcanza.
-- **Apicurio:** 384 MiB pedidos y 512 de límite. Con 384 de límite, la misma carga llegaba a 375.
+- **El límite de la base está medido (BM-65):** admite 79 conexiones, las que se calculaban, y se dejan libres 9. `up.sh` lee `max_connections` y se detiene si no alcanza.
+- **Apicurio:** 384 MiB pedidos y 512 de límite. Con 384 de límite, la misma carga llegaba a 375. En QA usó hasta 297 (BM-65).
+- **El laboratorio puede parar los nodos.** En BM-65, su rol `vocareum` paró los tres recién creados y `up.sh` falló. No se sabe por qué ni si se repetirá, tampoco en PROD. Desde BM-68, `up.sh` no espera a un nodo reemplazado y guarda los datos de la parada ([registros e hipótesis](../evidence/EVIDENCE.md#parada-de-los-nodos)).
 
 **4. Datos y mensajería in-cluster (§13.5)**
 
@@ -155,7 +169,7 @@ Como todos los pods podrían heredar los permisos de `LabRole`, se aplican tres 
 
 **Positivas**
 
-- Todo el sistema se construye, valida y presenta dentro del laboratorio, con un gasto proyectado de ≈ USD 15,16 (Sección 4 de `docs/PROGRESS.md`).
+- Todo el sistema se construye, valida y presenta dentro del laboratorio, con un gasto proyectado de ≈ USD 18,44, de un tope de 20 (Sección 4 de `docs/PROGRESS.md`).
 - Los mismos contratos, imágenes y estructura hexagonal se usan en local, QA y PROD; cambiar de entorno es configuración (ADR-002).
 - *Database per Service* se mantiene con aislamiento por esquema y credencial.
 

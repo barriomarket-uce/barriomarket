@@ -14,6 +14,11 @@ Registro de los videos que evidencian cada requerimiento `[REQ-XX]`. Un requerim
 | EV-H3-01 | 2026-12-28 | H3 | REQ-15 (HU-01, asignación concurrente) | QA | [video](https://drive.google.com/file/d/1GkHMND-yHI-PVU0JXl-uLmI9Ut_F_raQ/view?usp=sharing) | `1ab073c` (rama `qa`; documentado en `docs/BM-50-qa-cycle-h3`) | 2 h 23 min (`up.sh` 27 min 30 s, `down.sh` 9 min 9 s) | 0.64 | 48.00 ("Used $2 of $50" al cerrar) |
 | EV-H3-02 | 2026-12-28 | H3 | REQ-15 (HU-02, seguimiento en vivo) | QA | [video](https://drive.google.com/file/d/1-gVM2aGGwJMR_UfJYoxVTAtK_sQLH1wj/view?usp=sharing) | `1ab073c` (rama `qa`; documentado en `docs/BM-50-qa-cycle-h3`) | 2 h 23 min (`up.sh` 27 min 30 s, `down.sh` 9 min 9 s) | 0.64 | 48.00 ("Used $2 of $50" al cerrar) |
 | EV-H3-03 | 2026-12-28 | H3 | REQ-15 (HU-01 y HU-02) | PROD | [video](https://drive.google.com/file/d/17VbmV9zWhVcEpGZVEwXaEsAoCefdRDJ1/view?usp=sharing) | `c871a47` (rama `qa`; documentado en `docs/BM-51-prod-cycle-h3`) | 2 h 6 min (`up.sh` 30 min 46 s, `down.sh` 17 min 3 s) | 0.71 | 47.80 ("Used $2.2 of $50" al cerrar) |
+| EV-H4-01 | 2027-01-02 | H4 | REQ-06 (compra completa) | QA | [video](https://drive.google.com/file/d/1m-CJuccIMMR6nfFRtOWZ_vLjguqf8LKU/view?usp=sharing) | `c058177` (rama `qa`; documentado en `docs/BM-65-qa-cycle-h4`) | 2 h 42 min (`up.sh` 27 min 36 s, fallido, y 12 min 42 s; `down.sh` 8 min 57 s) | 0.73 | 46.70 ("Used $3.3 of $50" tras End Lab) |
+| EV-H4-03 | 2027-01-02 | H4 | Ninguno se marca con él (stock del comercio, ADR-017) | QA | [video](https://drive.google.com/file/d/16StLLieHJZwiUs_dK_6AJwtLZn2MM2DS/view?usp=sharing) | `c058177` (rama `qa`; documentado en `docs/BM-65-qa-cycle-h4`) | 2 h 42 min (`up.sh` 27 min 36 s, fallido, y 12 min 42 s; `down.sh` 8 min 57 s) | 0.73 | 46.70 ("Used $3.3 of $50" tras End Lab) |
+| EV-H4-04 | 2027-01-02 | H4 | REQ-06 (caché del catálogo) | QA | [video](https://drive.google.com/file/d/1Q8_cwZ1tjR5C1Z4fCG723kfO8C0jwKQW/view?usp=sharing) | `c058177` (rama `qa`; documentado en `docs/BM-65-qa-cycle-h4`) | 2 h 42 min (`up.sh` 27 min 36 s, fallido, y 12 min 42 s; `down.sh` 8 min 57 s) | 0.73 | 46.70 ("Used $3.3 of $50" tras End Lab) |
+
+`EV-H4-02` está reservado para n8n e IA.
 
 - **Entorno:** `Local` (Docker Compose), `QA` (`scripts/academy/up.sh --profile integration`) o `PROD` (`scripts/academy/up.sh --profile full`).
 - **Commit:** SHA corto del commit demostrado.
@@ -416,6 +421,302 @@ Se repitió con consultas directas a AWS en la región, con el mismo resultado: 
 - **Colas de RabbitMQ con DLQ, Pact y GraphQL (REQ-14 y REQ-15):** no existen todavía.
 - **Plugin correlation-id de Kong (REQ-14):** no está configurado.
 - **Respaldo → Lambda → Athena (REQ-12) y restauración (REQ-19 y REQ-24):** no estaban en este ciclo.
+
+## Ciclo de QA de H4 (BM-65, 2027-01-02)
+
+- **Commit probado:** `c058177`, con las 10 imágenes publicadas por `academy-publish` desde `qa`.
+- **Clúster:** Kubernetes 1.37, 3 nodos t3.medium: dos en `us-east-1a` y uno en `us-east-1b`.
+- **Costo:** 2.70 h y USD 0.73, según `cost-meter.sh`. Es un solo ciclo para los tres videos.
+- **Saldo:** el laboratorio mostraba "Used $3.3 of $50" tras End Lab: quedan USD 46.70. Es lo usado en total, no el costo de esta sesión, y no cuadra con los USD 4.36 acumulados del medidor ([detalle](../PROGRESS.md#44-consumo-real)).
+- **Cierre:** los videos no incluyen `down.sh`. Queda registrado aquí con la salida del script.
+- **Reportes completos:** en el equipo del desarrollador, fuera del repositorio.
+- **Reloj:** ninguna medición tuvo saltos de hora.
+
+### Los tres fallos del ciclo
+
+1. **El primer `up.sh` terminó con código 1,** a los 27 min 36 s. El laboratorio paró los tres nodos recién creados, AWS los reemplazó y el script se quedó esperando a uno que ya no existía ([detalle](#parada-de-los-nodos)). El segundo pasó en 12 min 42 s, pero encontró la infraestructura ya creada. **No hubo un `up.sh` completo en una sola ejecución.**
+2. **HU-01 no cumplió su límite en la primera ejecución:** p99 de 1,275 s, con un límite de 1 s. La repetición dio 0,977 s. En BM-50 fueron 0,675 s, con otra ráfaga ([detalle](#hu-01-asignación-concurrente)).
+3. **`purchase-recovery.sh --only inventory` no empezó la primera vez.** Pedía el puerto 8080 del Service de `auth-tenant-service`, que publica el 80. En kind no se usa esa parte del script, por eso el ensayo no lo vio. Se cambió esa línea en local durante el ciclo, con la aprobación del desarrollador. Las pruebas de inventario y de la base se hicieron, por tanto, con `c058177` más esa línea. El arreglo definitivo es BM-68 (PR #70).
+
+### Pasos
+
+Horas de Ecuador (UTC-5).
+
+| Paso | Inicio | Fin | Duración | Resultado |
+|---|---|---|---|---|
+| `terraform plan` de la pila persistente y `bootstrap.sh` | — | 03:26:04 | — | 2 recursos nuevos y 6 borrados, los previstos |
+| `academy-publish` | 03:26:14 | 03:36:23 | 10 min 9 s | 10 de 10 imágenes |
+| End Lab y Start Lab | Después de las 03:37 | 03:41 | — | Laboratorio iniciado de nuevo |
+| `up.sh`, 1.ª | 03:43:19 | 04:10:55 | 27 min 36 s | **Falla** (código 1) |
+| `up.sh`, 2.ª | 04:12:11 | 04:24:53 | 12 min 42 s | Correcto; smoke completo |
+| Prueba manual y videos | 04:25 | 04:58 | ≈ 33 min | Todo correcto |
+| `catalog-freshness.sh`, grabada | 04:51 | — | — | Pasa |
+| `catalog-freshness.sh` `0102095853` | 04:58:53 | 04:59:28 | 35 s | Pasa |
+| `tracking-latency.sh` `0102095942` | 04:59:41 | 05:01:36 | 1 min 55 s | Pasa |
+| `assignment-burst.sh`, 1.ª `0102100138` | 05:01:37 | 05:04:00 | 2 min 23 s | **Falla** (código 1) |
+| `prod-load.sh` `0102100401` | 05:04:01 | 05:06:06 | 2 min 5 s | Pasa |
+| `assignment-burst.sh`, 2.ª `0102100628` | 05:06:28 | 05:08:48 | 2 min 20 s | Pasa |
+| `zap-scan.sh` | 05:08:50 | 05:27:49 | 18 min 59 s | Pasa |
+| `purchase-recovery.sh --only inventory`, 1.ª | 05:27:51 | 05:29:09 | 1 min 18 s | **No empezó** (código 1) |
+| `pod-recovery.sh` `0102102945` | 05:29:45 | 05:35:40 | 5 min 55 s | Pasa |
+| `hpa-load.sh` `0102103542` | 05:35:42 | 05:41:11 | 5 min 29 s | Pasa; vuelve a 1 réplica a las 05:54:53 |
+| `purchase-recovery.sh --only inventory`, 2.ª `0102105510` | 05:55:10 | 05:59:05 | 3 min 55 s | Pasa |
+| `purchase-recovery.sh --only database` `0102105906` | 05:59:06 | 06:02:19 | 3 min 13 s | Pasa |
+| `up.sh --apps`, otra vez | 06:02:34 | 06:08:23 | 5 min 49 s | Correcto; smoke completo |
+| `gateway-balancer.sh` `0102111344` | 06:09:05 | 06:16:26 | 7 min 21 s | Pasa |
+| `down.sh` | 06:16:41 | 06:25:38 | 8 min 57 s | Código 0, sin recursos huérfanos |
+
+- **Cambio de orden:** la prueba de inventario va antes de `pod-recovery.sh`. Aquí fue después del HPA, porque su primer intento no empezó.
+- **Fases del primer `up.sh`:** Terraform 17 min 24 s, y unos 10 min esperando a los nodos hasta el fallo.
+- **Fases del segundo:** precondiciones 8 s, versión de EKS 1 s, Terraform 19 s, acceso al clúster 7 s, esquemas y Secrets 1 min 26 s, plataforma 5 min 49 s, identidad del gateway 26 s, microservicios 4 min 3 s y smoke 22 s.
+
+### Prueba manual de la web, con Cognito real
+
+Por `port-forward` a Kong. El desarrollador informa de que **todo salió bien, sin ningún error**. El guion:
+
+- comprar en dos tiendas, La Espiga y El Vecino;
+- un pago rechazado y otro aprobado en el mismo pedido;
+- el comercio rechaza un pedido pagado y el cliente ve el reembolso;
+- el comercio ajusta el stock y marca un producto como agotado, y el cliente lo ve;
+- un pedido sin pagar vence y su stock vuelve.
+
+Videos: `EV-H4-01` (compra completa), `EV-H4-03` (stock del comercio) y `EV-H4-04` (caché del catálogo).
+
+### Capacidad y arranques
+
+| Medida | Valor | Límite o previsión |
+|---|---|---|
+| Memoria pedida, en todo el clúster | 77,8 % (7.688 de 9.881 MiB) | ≤ 80 % |
+| Memoria pedida en cada nodo | 85, 67 y 79 % | Sin límite propio |
+| Pods en `Pending` | 0 | 0 |
+| Conexiones que admite la RDS | 79 | QA necesita 35, y PROD, 74 con las 9 reservadas |
+| Instancias EC2 | 3, a las 05:00 y a las 06:16 | ≤ 4 |
+| Node group | `MINIMAL`, 1 nodo no disponible como máximo | Igual |
+| Apicurio | 291 y 297 MiB de 512, 0 reinicios | 0 reinicios |
+| Arranque de `order-command-service` | 26 s | < 300 s |
+| Arranque de los otros cuatro de Java | 16 a 21 s | < 180 s |
+| Arranque de Strapi | 48 s | < 300 s |
+| Arranque de `catalog-service`, los dos de Go y la web | 11 s, 8 s y 4 s | |
+
+- **El límite del 80 % es de todo el clúster, no de cada nodo.** Sale de `capacity.mjs`, que divide lo pedido entre la memoria de los tres nodos y calculaba un 78 %. Por eso un nodo al 85 % no lo incumple. A cada nodo solo se le exige que quepan sus pods, y ninguno quedó en `Pending`.
+- **Ningún servicio se reinició** al arrancar.
+
+### Caché del catálogo (`EV-H4-04`, REQ-06)
+
+Desde la respuesta de Strapi hasta que el precio nuevo sale por Kong, con 20 cambios por ejecución. **Cada uno debe tardar menos de 1 s.**
+
+| Ejecución | Mediana | Máximo |
+|---|---|---|
+| Grabada, a las 04:51 | 150,3 ms | 174,5 ms |
+| `0102095853` | 133,7 ms | 174,3 ms |
+
+### HU-02, seguimiento en vivo
+
+| Medida | Valor | Límite |
+|---|---|---|
+| p50 | 95 ms | |
+| **p95** | **181 ms** | < 300 ms |
+| p99, y máximo | 183 y 185 ms | |
+| Posiciones recibidas | 608 de 608 | ≥ 95 % |
+| Conexiones, y cortadas | 20, 0 | 0 cortadas |
+| Recorrido en DynamoDB, por pedido | 31 puntos o más | ≥ 27 |
+| Hueco más largo del recorrido | 1001 ms | ≤ 3000 ms |
+
+### HU-01, asignación concurrente
+
+| Medida | 1.ª | 2.ª | Límite |
+|---|---|---|---|
+| **p99, 3 rondas de 30 pedidos** | **1,275 s** | **0,977 s** | < 1 s |
+| p50, 3 rondas de 30 | 0,367 s | 0,281 s | |
+| p99, ronda de 60 | 2,465 s | 2,440 s | Sin límite |
+| Pedidos con repartidor | 150 de 150 | 150 de 150 | Todos |
+| Repartidores con dos viajes a la vez | 0 | 0 | 0 |
+| Resultado | **Falla** | Pasa, por 23 ms | |
+
+**Los valores de BM-50 y BM-51 no se pueden comparar directamente con estos.** Hasta entonces cada pedido de la ráfaga llevaba su propio punto de recogida. Desde BM-58 lo pone el servidor, así que todos salen de la misma tienda. La prueba de ahora es la más realista para un comercio, y se queda como está, con el mismo límite de 1 s.
+
+Por ronda de 30 pedidos, las dos ejecuciones de cada ciclo:
+
+| Ronda | Media, BM-50 | Media, BM-65 | p99, BM-50 | p99, BM-65 | Rechazos, BM-50 | Rechazos, BM-65 |
+|---|---|---|---|---|---|---|
+| 1 | 0,191 y 0,211 s | 0,419 y 0,251 s | 0,470 y 0,675 s | **1,425** y 0,725 s | 4 y 9 | 31 y 25 |
+| 2 | 0,180 y 0,213 s | 0,448 y 0,416 s | 0,390 y 0,675 s | 0,989 y 0,985 s | 7 y 7 | 50 y 63 |
+| 3 | 0,245 y 0,200 s | 0,446 y 0,419 s | 0,725 y 0,675 s | 0,989 y 0,985 s | 11 y 11 | 70 y 76 |
+
+El p99 es una interpolación entre los límites del histograma.
+
+**Medido:**
+
+- **El exceso viene de la primera ronda:** 2 de sus 30 pedidos tardaron entre 1 y 1,5 s. En las otras cinco rondas, ninguno pasó de 1 s.
+- **Las seis rondas fueron más lentas, de media, que cualquiera de BM-50.**
+- **Puntos de recogida distintos en cada ronda:** 30 en BM-50 y 1 en BM-65.
+- **Con poca carga la asignación fue rápida:** p99 de 48,4 ms en `prod-load.sh`, con 13 pedidos.
+- El motor no registró avisos ni errores.
+
+**Hipótesis, sin demostrar:**
+
+- **La principal es el punto de recogida único.** El motor ordena a los repartidores, sobre todo por cercanía, y prueba uno por uno. Si todos los pedidos salen del mismo sitio, todos empiezan por los mismos: los que ya tienen otra oferta y los que rechazan. Explicaría la subida general y los rechazos.
+- El pool de conexiones del motor bajó de 5 a 3 en BM-64.
+- Los créditos de CPU de los nodos eran bajos, entre 5 y 13.
+
+**La causa del fallo no se encontró.** Ninguna hipótesis explica que la primera ejecución fallara y la segunda no. Tampoco son solo los rechazos: la ronda que falló tuvo menos que las dos siguientes. En kind, con un solo punto de recogida y el pool de 3, pasó con un p99 por ronda de hasta 0,712 s.
+
+**Qué medir en el próximo ciclo, sin cambiar el límite ni el código:**
+
+- el registro completo del motor en cada ráfaga: la hora de cada oferta publicada da el tiempo de cada pedido;
+- la CPU y los créditos del nodo del motor, cada pocos segundos;
+- la latencia de Redis durante la ráfaga;
+- siempre dos ejecuciones, pase o no la primera.
+
+Antes de PROD queda propuesta, como tarea aparte, la comparación en local con 1 y con 30 puntos de recogida ([pendientes](../planning/sprint-4.md#pendiente-antes-del-ciclo-de-prod-de-h4)).
+
+### Carga por Kong (`prod-load.sh`, al 20 % durante 1 min)
+
+| Medida | Valor | Límite |
+|---|---|---|
+| Solicitudes, errores y respuestas 429 | 594, 0 y 0 | < 0,1 % y 0 |
+| p95 HTTP | 275,2 ms | < 500 ms |
+| p95 de `X-Kong-Proxy-Latency` | 2 ms | < 10 ms |
+| Pagos aprobados, y fallidos | 13, 0 | 0 fallidos |
+| Pedidos con repartidor | 13 de 13 | Todos |
+| p99 de asignación (13 observaciones) | 48,4 ms | < 1 s |
+| p95 del retraso de la proyección (225 observaciones) | 23,7 ms | < 500 ms |
+
+### OWASP ZAP 2.17.1
+
+Ocho escaneos: las siete APIs y, aparte, la consulta de stock del cliente.
+
+| API | High | Medium | Low | Informativos |
+|---|---|---|---|---|
+| `order-command-service` | 0 | 0 | 1 | 2 |
+| `order-query-service` | 0 | 0 | 1 | 2 |
+| `auth-tenant-service` | 0 | 0 | 1 | 3 |
+| `tracking-service` | 0 | 0 | 1 | 2 |
+| `catalog-service` | 0 | 0 | 1 | 3 |
+| `inventory-service` | 0 | 0 | 1 | 2 |
+| `payment-service` | 0 | 0 | 1 | 2 |
+| `inventory-service`, como cliente | 0 | 0 | 1 | 2 |
+
+- El Low es el 100001 en todos, el mismo de BM-50. 119 reglas en PASS en cada uno.
+- El pedido usado siguió `DELIVERED`, con la misma versión.
+- El WebSocket de `tracking-service` queda fuera del escaneo.
+
+### Recuperación de pods (1 réplica por servicio)
+
+| Paso | Solicitudes | Errores | Racha más larga | Réplicas listas |
+|---|---|---|---|---|
+| Línea base | 424 | 0 | — | — |
+| Borrar `web` | 706 | 82 | 8,9 s | 14,6 s |
+| Rollout de `web` | 822 | 0 | — | 18,9 s |
+| Borrar `order-query-service` | 925 | 242 | 21,0 s | 22,3 s |
+| Rollout de `order-query-service` | 1110 | 0 | — | 28,8 s |
+| Borrar `order-command-service` | 1066 | 118 | 23,9 s | 27,2 s |
+| Rollout de `order-command-service` | 1416 | 0 | — | 39,5 s |
+| Borrar `tracking-service` | 635 | 0 | — | 12,2 s |
+| Rollout de `tracking-service` | 924 | 0 | — | 22,5 s |
+
+- **Rollouts:** 0 errores en 4.272 solicitudes (límite, 0,1 %).
+- **Borrados:** 442 errores en 3.332 solicitudes, todos 503. Con una sola réplica solo hay límite de tiempo: 30 s en la web y tracking, 90 s en Java.
+- **Pedidos:** 1.317 aceptados, 0 perdidos y 0 duplicados.
+
+### HPA de `order-command-service` (de 1 a 2 réplicas)
+
+| Medida | Valor | Límite |
+|---|---|---|
+| Carga | 30 escrituras/s, 4.919 solicitudes | |
+| Réplica nueva pedida, y lista | A los 199 s, a los 218 s | 8 min |
+| CPU antes de la carga, y máxima | 36 %, 422 % del request | Objetivo del HPA: 60 % |
+| Errores, y respuestas 429 | 0, 0 | < 0,1 %, 0 |
+| p95 | 155,0 ms | < 500 ms |
+| Pagos aprobados, y fallidos | 2.461, 0 | 0 fallidos |
+| p95 del pago | 120,0 ms | Sin límite aquí |
+
+Pidió una tercera réplica a los 261 s, al final de la carga, y llegó a tres. Tardó 13 min 42 s en volver a una.
+
+### Caídas durante la compra (`purchase-recovery.sh`)
+
+| Paso | Solicitudes | Fallos | Vuelta a la normalidad | Límite |
+|---|---|---|---|---|
+| Rollout de `inventory-service` | 1881 | 0 | Pod listo a los 30,0 s | Racha < 1 s y ≤ 0,1 % |
+| Borrar su único pod | 1570 | 344, todos 503 | Pod listo a los 18,3 s; último fallo a los 20,8 s | Solo 503, y el último a los ≤ 90 s |
+| Reiniciar la RDS | 1134 | 417, todos 503 | Aceptó conexiones a los 25,3 s; último fallo, 8,9 s después | Solo 503, y todo normal a los ≤ 40 s de aceptar conexiones |
+
+- **Respuesta más lenta durante el reinicio de la RDS, por Kong:** 2,8 s al pagar y 2,3 s en las lecturas (límite, 10 s), y 1,4 s en los cambios (15 s).
+- **`auth-tenant-service` sin pasar por Kong:** 2,3 s al leer la tienda y 2,3 s al cambiar el plan (8,2 y 13,2 s).
+- **Ningún pod se reinició** con la caída de la base.
+- **Consistencia:** 194, 159 y 101 pedidos creados en cada paso. Pedidos, stock y dinero coinciden con la foto anterior, y la comprobación detectó los tres errores puestos a propósito en una copia.
+
+### Aislamiento de los esquemas (REQ-11)
+
+- **11 esquemas,** comprobados por `up.sh` a las 04:14 y otra vez en la ejecución de las 06:02.
+- **Permisos, a las 06:08:** se consultó `has_schema_privilege` de los 12 roles sobre los 11 esquemas. Cada uno de los 11 roles de servicio solo puede usar el suyo y crear en él. `svc_backup`, el de las copias, tiene acceso a todos y no crea en ninguno.
+- **Alcance:** se comprobó por permisos. No se entró con el rol de un servicio a leer las tablas de otro, ni se revisaron los permisos tabla por tabla.
+
+### Terraform y segunda ejecución de `up.sh`
+
+- **Pila efímera:** Terraform no encontró cambios a las 04:12 ni a las 06:02.
+- **Pila persistente:** su único plan fue el de `bootstrap.sh`, con 2 altas y 6 bajas. **No se repitió después,** así que no se demuestra que no haya diferencias en DynamoDB, Cognito, ECR o S3 (REQ-12).
+- **`up.sh --apps` otra vez:** los 31 Secrets quedaron iguales y el smoke, completo.
+- **Límite de Kong en el smoke:** 28 y 12 respuestas 429 en las dos ráfagas de 150.
+
+### Kong como en PROD (`gateway-balancer.sh`)
+
+- Un pod de Kong en cada zona y dos destinos sanos en el NLB.
+- `load_balancing.cross_zone.enabled = true`.
+
+| Paso, por el NLB | Solicitudes | Errores | Réplicas listas |
+|---|---|---|---|
+| Línea base | 423 | 0 | — |
+| Borrar un pod de Kong | 2549 | 0 | 35,0 s |
+
+525 pedidos aceptados, 0 perdidos y 0 duplicados.
+
+### Parada de los nodos
+
+| Hora | Hecho |
+|---|---|
+| 03:37:42 | La preparación termina y ya se puede pulsar End Lab |
+| 03:41 | Laboratorio iniciado de nuevo |
+| 03:53:54 | Se crean las tres instancias |
+| 03:55:03 a 03:55:05 | El rol `vocareum`, del laboratorio, llama a `StopInstances` una vez por instancia, según CloudTrail |
+| 03:55:57 a 03:59:57 | Auto Scaling las retira y lanza las sustitutas |
+| 04:00:32 | La última sustituta está `Ready` |
+| 04:10:55 | `up.sh` agota su espera y falla |
+
+- **Motivo que dio AWS:** `Client.UserInitiatedShutdown`. Solo dice que alguien llamó a la API. No fueron los scripts ni Auto Scaling.
+- **Hipótesis principal, sin demostrar:** el cierre del laboratorio anterior siguió en segundo plano y paró los nodos del nuevo. El desarrollador pulsó End Lab y, en cuanto el laboratorio se puso en rojo, Start Lab.
+  - **A favor:** las horas encajan, es un rol del laboratorio, les quitó la protección contra parada, y fueron las únicas paradas desde el 2026-12-24. Tampoco volvió a parar nodos hasta las 04:12, la última consulta.
+  - **En contra:** las instancias no existían al pulsar End Lab, así que el cierre tendría que haberlas buscado después. Una rutina del arranque nuevo dejaría los mismos datos, y no hay otro reinicio rápido con el que comparar.
+- **Tampoco está demostrado** que `kubectl wait` se quedara con la lista inicial de nodos: encaja con los datos, pero no se reprodujo.
+- **Puede repetirse, también en PROD.** Desde BM-68, `up.sh` no espera a un nodo reemplazado y guarda los datos de la parada. Además, se deja un margen entre End Lab y Start Lab ([orden del ciclo](../testing-strategy.md#orden-en-un-ciclo)).
+
+### Cierre (`down.sh`)
+
+`down.sh` terminó en 8 min 57 s, con código de salida 0 y 29 recursos destruidos: limpieza de Kubernetes 1 min 6 s, `terraform destroy` 7 min 24 s y comprobación de huérfanos 17 s.
+
+| Comprobación | Resultado |
+|---|---|
+| Clúster EKS | none |
+| Instancias EC2 del clúster | none |
+| Instancia RDS | none |
+| NAT Gateways | none |
+| Elastic IPs | none |
+| Volúmenes EBS (CSI) | none |
+| Volúmenes EBS (clúster) | none |
+| VPC | none |
+| Balanceadores en la VPC | none |
+| Interfaces de red en la VPC | none |
+
+Se repitió con consultas directas a AWS en `us-east-1` y `us-west-2`, con el mismo resultado. El costo usa la tarifa de QA, que no incluye los pocos minutos del NLB.
+
+### Qué quedó sin medir
+
+- **Registrar, suspender y reactivar tiendas durante el corte de la RDS:** lo cubre `RequestTimeLimitsIT`, no este ciclo.
+- **Una RDS congelada:** solo se probó el reinicio. El caso congelado está probado en local (BM-66).
+- **El WebSocket de seguimiento en ZAP:** no está en su OpenAPI.
+- **`terraform plan` de la pila persistente, sin cambios (REQ-12).**
+- **La consulta de stock a 50 lecturas/s en una t3.medium** ([ADR-017](../adr/ADR-017-flujo-de-compra.md)).
+- **Lo propio de PROD:** 6 nodos, dos réplicas, drenado de un nodo y HPA a 60 escrituras/s. La lista está en [pendientes](../planning/sprint-4.md#pendiente-antes-del-ciclo-de-prod-de-h4).
 
 ## Convención de nombres de los videos
 

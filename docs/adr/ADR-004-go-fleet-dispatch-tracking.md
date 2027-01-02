@@ -116,7 +116,7 @@ En AWS Academy ambos servicios comparten nodos t3.medium (4 GiB) con la platafor
 
 Añadir particiones o réplicas ayuda cuando hay muchos comercios, pero no a uno solo.
 
-**Medido** con `assignment-burst.sh`, con todos los pedidos de un comercio marcados como listos a la vez, en 4 ejecuciones en kind, 2 en QA y 2 en PROD:
+**Medido** con `assignment-burst.sh`, con todos los pedidos de un comercio marcados como listos a la vez, en 4 ejecuciones en kind, 2 en QA y 2 en PROD. En las de BM-65, otras 2 en QA, los pedidos comparten además el punto de recogida:
 
 | Entorno | Ráfaga | p99 de `dispatch_assignment_seconds` | Pedidos con repartidor |
 |---|---|---|---|
@@ -126,8 +126,10 @@ Añadir particiones o réplicas ayuda cuando hay muchos comercios, pero no a uno
 | QA (t3.medium) | 60 pedidos | 1,480 y 1,900 s | 120 de 120 |
 | PROD (t3.medium, 2 réplicas) | 3 × 30 pedidos | 0,410 y 0,477 s | 180 de 180 |
 | PROD (t3.medium, 2 réplicas) | 60 pedidos | 1,473 s en las dos | 120 de 120 |
+| QA, BM-65 (un solo punto de recogida) | 3 × 30 pedidos | **1,275** y 0,977 s | 180 de 180 |
+| QA, BM-65 (un solo punto de recogida) | 60 pedidos | 2,465 y 2,440 s | 120 de 120 |
 
-El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa la capacidad con un solo comercio. En QA y en PROD, el límite se cumple con 30 y no se cumpliría con 60: un comercio con tantos pedidos listos a la vez esperaría hasta unos 2 s por la primera oferta. Medidas completas en `EVIDENCE.md`: [QA](../evidence/EVIDENCE.md#ciclo-de-qa-de-h3-bm-50-2026-12-28) y [PROD](../evidence/EVIDENCE.md#ciclo-de-prod-de-h3-bm-51-2026-12-28).
+El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa la capacidad con un solo comercio. Con un punto de recogida por pedido (BM-50 y BM-51), el límite se cumplió con 30 y no se cumpliría con 60. Con uno solo, que es el caso real de un comercio desde BM-58, en BM-65 se cumplió en una de dos ejecuciones, y con 60 la espera llegó a unos 2,5 s. La causa no se ha encontrado ([detalle](../evidence/EVIDENCE.md#hu-01-asignación-concurrente)), y los dos grupos no se comparan directamente. Medidas completas en `EVIDENCE.md`: [QA](../evidence/EVIDENCE.md#ciclo-de-qa-de-h3-bm-50-2026-12-28) y [PROD](../evidence/EVIDENCE.md#ciclo-de-prod-de-h3-bm-51-2026-12-28).
 
 **La segunda réplica de PROD no acelera la ráfaga de un comercio:** en la carga de BM-51, una sola réplica asignó los 120 pedidos. Al drenar el nodo de la réplica que asignaba, siguió el pod que la sustituyó, no la otra, y los 179 pedidos listos tuvieron repartidor.
 
@@ -140,7 +142,7 @@ El límite de OBJ-01 (p99 < 1 s) se exige con ráfagas de 30. La de 60 informa l
 | Procesar en paralelo los pedidos de una partición | No cambia el tópico ni la clave | El offset solo se confirma hasta el último pedido seguido ya terminado, y complica el cierre y los reintentos |
 | Reducir el tiempo por pedido | Mejora todos los casos | La búsqueda, la oferta y su confirmación por MQTT van en la misma transacción, que evita ofertas sin guardar |
 
-Ninguna hace falta hoy: 30 pedidos listos en el mismo instante es mucho para un comercio local.
+Ninguna se implementa por ahora: 30 pedidos listos en el mismo instante es mucho para un comercio local, y antes hay que encontrar la causa de lo medido en BM-65.
 
 ## tracking-service (BM-46)
 
