@@ -72,6 +72,11 @@ jobs:
           cache: true
           cache-dependency-path: apps/*/go.sum
 
+      # The scripts of AWS Academy are checked against the Services of the charts (academy-scripts)
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
       - run: node tools/npm/npm-ci.mjs
 
       - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
